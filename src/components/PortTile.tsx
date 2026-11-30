@@ -5,7 +5,7 @@ import { cx } from './ui';
 /** The front panel the port sockets sit in; follows the theme. */
 export function PortPanel({ children }: { children: ComponentChildren }) {
   return (
-    <div class="inline-flex flex-wrap gap-1 rounded-xl bg-port-panel p-2 ring-1 ring-line" aria-label="Ports">
+    <div class="inline-flex flex-wrap gap-1 rounded-md bg-port-panel p-2 ring-1 ring-line" aria-label="Ports">
       {children}
     </div>
   );

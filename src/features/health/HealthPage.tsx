@@ -70,7 +70,7 @@ export function HealthPage() {
           <div class="flex items-center gap-4">
             <span
               class={cx(
-                'grid size-12 shrink-0 place-items-center rounded-2xl',
+                'grid size-12 shrink-0 place-items-center rounded-lg',
                 s.risk ? 'bg-bad-soft text-bad' : s.warn ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok',
               )}
             >

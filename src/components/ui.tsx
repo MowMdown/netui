@@ -54,7 +54,7 @@ export function Card({
   icon?: ComponentChildren;
 }) {
   return (
-    <section class={cx('rounded-2xl border border-line bg-surface shadow-card', flush && 'overflow-hidden', cls)}>
+    <section class={cx('rounded-lg border border-line bg-surface shadow-card', flush && 'overflow-hidden', cls)}>
       {(title || actions) && (
         <header class={cx('flex h-14 items-center justify-between gap-2 px-5', flush && 'border-b border-line')}>
           <h2 class="flex items-center gap-2.5 text-sm font-semibold">

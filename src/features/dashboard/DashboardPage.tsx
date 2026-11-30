@@ -65,11 +65,11 @@ function Tile({ icon, tone, wide, children }: { icon: ComponentChildren; tone: s
   return (
     <div
       class={cx(
-        'flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card lg:flex-row lg:items-center',
+        'flex min-w-0 flex-col gap-3 rounded-lg border border-line bg-surface p-4 shadow-card lg:flex-row lg:items-center',
         wide && 'col-span-2 sm:col-span-1',
       )}
     >
-      <span class={cx('grid size-10 shrink-0 place-items-center rounded-xl', tone)}>{icon}</span>
+      <span class={cx('grid size-10 shrink-0 place-items-center rounded-md', tone)}>{icon}</span>
       {children}
     </div>
   );
