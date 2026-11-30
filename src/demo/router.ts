@@ -1275,6 +1275,12 @@ export class DemoRouter {
       },
       'netui.devices.credentials': () => ({ username: 'netui_gw', password: 'demo-ap-password' }),
       'netui.devices.call': (a) => this.relay(a),
+      // Reads only on the router (its READS table); the demo relays whatever is asked.
+      'netui.devices.batch': (a) => {
+        const calls = Array.isArray(a.calls) ? (a.calls as Args[]) : [];
+        if (!calls.length || calls.length > 32) return { error: 'invalid calls' };
+        return { results: calls.map((c) => this.relay({ ...c, mac: a.mac })) };
+      },
       'netui.firmware.status': () => this.firmwareStatus(this.gw),
       'netui.firmware.check': () => this.firmwareCheck(this.gw),
       'netui.firmware.upgrade': (a) => this.firmwareUpgrade(this.gw, str(a.version) ?? NEXT_VERSION),
@@ -1442,6 +1448,7 @@ const WRITES = new Set([
   'netui.devices.adopt',
   'netui.devices.forget',
   'netui.devices.call',
+  'netui.devices.batch',
   'netui.devices.sync',
   'netui.devices.rename',
   'netui.devices.credentials',
