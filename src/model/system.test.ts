@@ -87,7 +87,7 @@ describe('clock and hardware', () => {
     expect(clockSkew(1_000, 1_600_000)).toBe(-600);
   });
 
-  it('summarises the recorded board', () => {
+  it('summarizes the recorded board', () => {
     const f = wrxFixtures('plain');
     const d = systemDetails(f.systemBoard(), f.systemInfo());
     expect(d).toMatchObject({

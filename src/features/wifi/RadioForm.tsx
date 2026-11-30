@@ -29,7 +29,7 @@ export function pct(x: number): string {
 const surveys = new Map<string, { at: number; data: IwinfoSurveyEntry[] }[]>();
 
 /**
- * Utilisation of a radio's in-use channel from iwinfo survey, polled every
+ * Utilization of a radio's in-use channel from iwinfo survey, polled every
  * 10 s. The counters are cumulative, so each poll is compared with the one
  * before; the first shows the average since the counters started.
  */
@@ -111,7 +111,7 @@ export function RadioForm({
             <Detail
               rows={[
                 ['Channel', radio.live?.channel ? `${radio.live.channel} (${radio.live.frequency} MHz)` : 'Not broadcasting'],
-                ['Channel utilisation', load ? pct(load.busy) : undefined],
+                ['Channel utilization', load ? pct(load.busy) : undefined],
                 ['Noise floor', noise ? `${noise} dBm` : undefined],
                 ['Transmit power', radio.live?.txpower !== undefined ? `${radio.live.txpower} dBm` : undefined],
                 ['Clients', String(clients)],

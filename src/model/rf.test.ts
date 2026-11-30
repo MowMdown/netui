@@ -24,7 +24,7 @@ describe('normalizeScan (DL-WRX36 recordings)', () => {
     expect(five[0]).toMatchObject({ bssid: '02:00:00:00:00:00', ssid: 'neighbor-0', band: '5g', channel: 36, signal: -82, mesh: true, radio: 'phy0-ap0' });
   });
 
-  it('reads 160 MHz from the VHT second centre, 80 MHz otherwise', () => {
+  it('reads 160 MHz from the VHT second center, 80 MHz otherwise', () => {
     // center_freq_1 42 / center_freq_2 50: the 160 MHz channel 36-64.
     expect(five[0]).toMatchObject({ width: 160, center: 5250 });
     const eighty = scan5.results.find((e) => e.vht_operation?.channel_width === 80 && !e.vht_operation.center_freq_2)!;
@@ -34,7 +34,7 @@ describe('normalizeScan (DL-WRX36 recordings)', () => {
   });
 
   it('treats "20 or 40" as 20 MHz without a secondary channel', () => {
-    // Every 2.4 GHz neighbour here is 20 MHz: "no secondary", or HT width 20.
+    // Every 2.4 GHz neighbor here is 20 MHz: "no secondary", or HT width 20.
     expect(new Set(two.map((n) => n.width))).toEqual(new Set([20]));
     expect(two.find((n) => n.channel === 1)).toMatchObject({ width: 20, center: 2412 });
   });
@@ -71,7 +71,7 @@ describe('channel occupancy and recommendation', () => {
 
   it('falls back to a DFS block when no other 5 GHz block is quieter, and says so', () => {
     const occ = channelOccupancy(five, bandSlots('5g', survey5.results));
-    // 36-48 and 149-161 are both crowded; 132-144 has no neighbours at all.
+    // 36-48 and 149-161 are both crowded; 132-144 has no neighbors at all.
     const rec = recommendChannel('5g', 36, 80, occ, survey5.results);
     expect(rec).toMatchObject({ channel: 132, dfs: true });
     expect(rec!.reason).toMatch(/DFS/);
@@ -79,7 +79,7 @@ describe('channel occupancy and recommendation', () => {
   });
 });
 
-describe('survey utilisation (DL-WRX36 recordings)', () => {
+describe('survey utilization (DL-WRX36 recordings)', () => {
   it('reads the in-use channel with the unsigned noise byte as dBm', () => {
     const l5 = channelLoad(survey5.results, 5180)!;
     expect(l5.busy).toBeCloseTo(2692 / 37988);

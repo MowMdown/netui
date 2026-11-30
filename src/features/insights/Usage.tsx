@@ -153,7 +153,7 @@ export function UsageInsights() {
           onChange={(on) => void apply.start(keepOps(config.data!, on), { returnTo: '/insights' })}
         />
         <p class="text-xs text-muted">
-          Applications are recognised by port (HTTPS, DNS, …). Traffic the router itself sends, like speed tests and updates,
+          Applications are recognized by port (HTTPS, DNS, …). Traffic the router itself sends, like speed tests and updates,
           counts as "This router".
         </p>
       </Card>

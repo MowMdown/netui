@@ -42,7 +42,7 @@ redact='walk(if type == "object" then with_entries(
      and (.value | type == "string")
   then .value = "REDACTED" else . end) else . end)'
 
-# Scan results list the neighbours' networks: keep the radio facts, replace
+# Scan results list the neighbors' networks: keep the radio facts, replace
 # names and BSSIDs with stable placeholders (locally administered MACs).
 anonymize_scan='.results |= (to_entries | map(.value + {
   ssid: (if .value.ssid then "neighbor-\(.key)" else .value.ssid end),

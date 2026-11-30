@@ -88,7 +88,7 @@ describe('country', () => {
   });
 });
 
-describe('channel utilisation', () => {
+describe('channel utilization', () => {
   it('reads unsigned survey noise as dBm', () => {
     expect([146, 151, 159, -95, 0].map(signedNoise)).toEqual([-110, -105, -97, -95, 0]);
   });

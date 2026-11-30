@@ -111,7 +111,7 @@ export function countryOptions(list: IwinfoCountry[] | undefined, current: strin
 }
 
 // ---------------------------------------------------------------------------
-// Channel utilisation from iwinfo survey.
+// Channel utilization from iwinfo survey.
 
 /** Survey noise is reported as an unsigned byte; 146 means -110 dBm. */
 export function signedNoise(n: number): number {
@@ -128,7 +128,7 @@ export interface ChannelLoad {
 }
 
 /**
- * Utilisation of the in-use channel. Counters are cumulative, so with a
+ * Utilization of the in-use channel. Counters are cumulative, so with a
  * previous sample the result covers the interval between the two; without
  * one it is the average since the counters started.
  */

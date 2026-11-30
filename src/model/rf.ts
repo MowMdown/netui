@@ -2,7 +2,7 @@ import type { IwinfoScanEntry, IwinfoSurveyEntry } from '../api/types';
 import { isDfs } from './radio';
 import type { Band } from './wifi';
 
-// WiFi environment: neighbouring networks from
+// WiFi environment: neighboring networks from
 // `iwinfo scan`, how crowded each channel is, and whether a quieter one
 // exists.
 
@@ -15,7 +15,7 @@ export interface Neighbor {
   mhz: number;
   /** Channel width in MHz (20/40/80/160; 8080 is reported as 160). */
   width: number;
-  /** Centre frequency of the whole (possibly bonded) channel, MHz. */
+  /** Center frequency of the whole (possibly bonded) channel, MHz. */
   center: number;
   signal: number;
   security: string;
@@ -27,11 +27,11 @@ export interface Neighbor {
 const GHZ_BAND: Record<number, Band> = { 2: '2g', 5: '5g', 6: '6g' };
 
 /**
- * Width and centre from the HT/VHT operation elements, as iwinfo encodes
+ * Width and center from the HT/VHT operation elements, as iwinfo encodes
  * them: HT channel_width 2040 only means "may use 40", so 40 MHz needs a
  * secondary channel; VHT channel_width 40 means "20 or 40 as per HT", 80
- * means 80 or more, and a second centre 8 channels from the first is the
- * 160 MHz signalling (centre of the 160 is center_freq_2).
+ * means 80 or more, and a second center 8 channels from the first is the
+ * 160 MHz signalling (center of the 160 is center_freq_2).
  */
 export function scanWidth(e: IwinfoScanEntry): { width: number; center: number } {
   const ht = e.ht_operation;
@@ -97,7 +97,7 @@ export interface ChannelSlot {
 }
 
 /**
- * Per 20 MHz channel, how many neighbours overlap it. A bonded network counts
+ * Per 20 MHz channel, how many neighbors overlap it. A bonded network counts
  * on every channel it spans; on 2.4 GHz a 20 MHz network also partly covers
  * the channels next to it.
  */
@@ -148,7 +148,7 @@ export function blockStart(channel: number, width: number): number {
  * 1/6/11 on 2.4 GHz and blocks of the radio's width on 5 GHz, non-DFS ones
  * first (DFS channels go quiet for a minute on start and move on radar);
  * channels above 165 are new in U-NII-4 and many clients cannot use them. A block scores as
- * its worst 20 MHz channel: neighbour load plus the survey's busy time
+ * its worst 20 MHz channel: neighbor load plus the survey's busy time
  * (minus our own transmit time) where the radio dwelt long enough to measure.
  */
 export function recommendChannel(
@@ -163,7 +163,7 @@ export function recommendChannel(
     const s = survey?.find((x) => x.mhz === mhz);
     return s && s.active_time >= 100 ? Math.max(0, s.busy_time - (s.tx_time ?? 0)) / s.active_time : 0;
   };
-  // A fully busy channel weighs like four strong neighbours.
+  // A fully busy channel weighs like four strong neighbors.
   const slotScore = (o: ChannelSlot) => o.load + 4 * busy(o.mhz);
   const w = band === '5g' ? width : 20;
   const blocks = new Map<number, ChannelSlot[]>();

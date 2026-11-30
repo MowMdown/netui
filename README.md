@@ -92,8 +92,8 @@ OpenWrt 24.10, a router without internet access or adding access points, see
 |---|---|
 | ![Dashboard](docs/screenshots/dashboard.png) **Dashboard**: gateway health, internet throughput, the last speed test, ports, WiFi, top clients and recent events | ![Review changes](docs/screenshots/apply-review.png) **Every change is reviewed** and applied with a safety timer: if it cuts netui off, the router undoes it |
 | ![Topology](docs/screenshots/topology.png) **Topology**: internet, gateway, ports, radios, access points and the clients on each | ![Devices](docs/screenshots/devices.png) **Devices**: the gateway and adopted access points with their uplink (cable or mesh), and routers ready to adopt |
-| ![An access point's panel](docs/screenshots/access-point.png) **An access point's panel**: its firmware, add-ons, radios (channel and power per access point) and WiFi clients | ![WiFi settings](docs/screenshots/wifi.png) **WiFi**: SSIDs, radios with live utilisation and noise, wireless mesh, client steering |
-| ![Client details](docs/screenshots/client-connections.png) **Client devices**: live activity, usage and open connections per client | ![Insights](docs/screenshots/insights.png) **Insights**: channel utilisation, nearby networks per channel and a channel suggestion |
+| ![An access point's panel](docs/screenshots/access-point.png) **An access point's panel**: its firmware, add-ons, radios (channel and power per access point) and WiFi clients | ![WiFi settings](docs/screenshots/wifi.png) **WiFi**: SSIDs, radios with live utilization and noise, wireless mesh, client steering |
+| ![Client details](docs/screenshots/client-connections.png) **Client devices**: live activity, usage and open connections per client | ![Insights](docs/screenshots/insights.png) **Insights**: channel utilization, nearby networks per channel and a channel suggestion |
 | ![Usage history](docs/screenshots/usage.png) **Usage history**: download and upload per device and per application, by month | ![Internet](docs/screenshots/internet.png) **Internet**: the WAN with a warning when the provider shares its address (carrier-grade NAT), a second connection for failover, speed tests |
 | ![VPN](docs/screenshots/vpn.png) **VPN**: a WireGuard server and its clients, Tailscale, and a VPN service for chosen devices that blocks their internet if the tunnel drops | ![Ad blocking](docs/screenshots/ad-blocking.png) **Ad blocking and content filtering** for every device on the network |
 | ![Diagnostics](docs/screenshots/diagnostics.png) **Diagnostics**: a one-click connection check that says what to fix, plus ping, traceroute and DNS lookup from the router | ![System](docs/screenshots/system.png) **System**: firmware updates built with your add-ons, backup and restore |
@@ -232,7 +232,7 @@ From then on every WiFi change on the gateway is copied to all access points.
 Each access point has its own details page under **Devices**: its uplink,
 the WiFi clients on it (also shown on **Client Devices** and in **Topology**),
 and its radios. Channel, width and transmit power can be set per access point,
-so neighbouring access points do not have to share a channel; changes apply
+so neighboring access points do not have to share a channel; changes apply
 with the same 30-second safety net as on the gateway.
 
 #### Client steering

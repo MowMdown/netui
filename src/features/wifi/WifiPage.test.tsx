@@ -282,7 +282,7 @@ describe('WiFi', () => {
     expect(router.configs.wireless!.radio1!.channel).toBe('1');
   });
 
-  it('shows live state and channel utilisation when iwinfo reports no SSID', async () => {
+  it('shows live state and channel utilization when iwinfo reports no SSID', async () => {
     resetRouter({ wireless: wrx() });
     liveWrx();
     renderApp('#/settings/wifi');

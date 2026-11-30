@@ -165,7 +165,7 @@ export function dnsSettingsOps(d: DnsSettings, dhcp: UciConfig): UciOp[] {
   // Only touch noresolv when the servers change, so editing the domain does
   // not stop a hand-made "ISP plus extra servers" setup from using the ISP.
   if (!doh.length && plain.join(' ') !== d.servers.join(' ')) after.noresolv = d.servers.length ? '1' : '';
-  // `local` normally mirrors the domain ("/lan/"); follow it unless customised.
+  // `local` normally mirrors the domain ("/lan/"); follow it unless customized.
   if (d.domain !== prevDomain && (!local || local === `/${prevDomain}/`)) after.local = d.domain ? `/${d.domain}/` : '';
   return diffSection('dhcp', d.section, s, after);
 }

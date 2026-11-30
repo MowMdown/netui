@@ -166,7 +166,7 @@ function own_addresses() {
 	return split(sh("ip -4 -o addr show | awk '{print $4}' | cut -d/ -f1"), '\n');
 }
 
-// LAN hosts worth probing: DHCP leases plus the LAN's neighbour table. Never
+// LAN hosts worth probing: DHCP leases plus the LAN's neighbor table. Never
 // the WAN side: that is someone else's network.
 function lan_hosts() {
 	const lan = connect()?.call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
@@ -204,7 +204,7 @@ function lan_subnet() {
 // Current address of a device: its newest DHCP lease by MAC in the LAN
 // (adoption switches the AP to DHCP; moving its LAN onto a VLAN changes its
 // DHCP client ID, so it can hold two leases for a while; leases on other
-// networks are not where it listens), else its neighbour entry, else the last
+// networks are not where it listens), else its neighbor entry, else the last
 // one seen.
 function address_of(dev) {
 	const in_lan = lan_subnet();

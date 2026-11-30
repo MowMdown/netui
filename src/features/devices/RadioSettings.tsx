@@ -70,7 +70,7 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
           <Spinner />
         ) : (
           <>
-            <Field label="Channel" stacked hint="Different channels on neighbouring access points avoid interfering with each other.">
+            <Field label="Channel" stacked hint="Different channels on neighboring access points avoid interfering with each other.">
               {(id) => (
                 <select id={id} class="input" disabled={locked} value={draft.channel} onChange={(e) => setDraft({ ...draft, channel: e.currentTarget.value })}>
                   {channels.map((c) => (

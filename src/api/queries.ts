@@ -541,7 +541,7 @@ export const useConntrack = (enabled = true) =>
   });
 
 /**
- * Neighbouring networks per radio. Scanning takes the radio off-channel for a
+ * Neighboring networks per radio. Scanning takes the radio off-channel for a
  * few seconds, so it never runs on its own: results stay cached in memory
  * until `scan()` is called again.
  */

@@ -129,7 +129,7 @@ The bar on the left (along the bottom on a phone) has the main sections:
 | **Topology** | A map: internet, router, access points, and which device is connected where. |
 | **Devices** | Your router and any extra access points. |
 | **Client Devices** | Every phone, laptop, TV and gadget on your network. |
-| **Insights** | WiFi channels and neighbouring networks, traffic, and usage history. |
+| **Insights** | WiFi channels and neighboring networks, traffic, and usage history. |
 | **System Log** | What happened on the router, in plain events. |
 | **Settings** | Everything you can change, in tabs: WiFi, Networks, Ports, Internet, Firewall & Security, VPN, Routing & DNS, System, Diagnostics. |
 
@@ -314,7 +314,7 @@ belongs to one person).
 
 Paused devices stay on the WiFi and can still reach other devices on the same
 network; they just cannot reach the internet or your other networks. Devices
-are recognised by their MAC address: a phone that uses a private address for
+are recognized by their MAC address: a phone that uses a private address for
 your WiFi keeps it as long as it does not forget the network.
 
 ## 9. Safety: ad blocking, filtering and the firewall
@@ -483,7 +483,7 @@ first time, restart the router once.
   speed test and recent events.
 - **Topology:** who is connected where, at a glance.
 - **Insights → WiFi Environment:** how busy each WiFi channel is and which
-  neighbouring networks use it. Use **Scan** and follow the suggestion if
+  neighboring networks use it. Use **Scan** and follow the suggestion if
   your channel is crowded.
 - **Insights → Traffic:** what is using your connection right now.
 - **Insights → Usage history:** how much each device and each application
@@ -604,7 +604,7 @@ is one; you can add more for better coverage.
 **Band (2.4 GHz / 5 GHz).** WiFi radio frequencies. 2.4 GHz reaches further
 through walls; 5 GHz is faster at shorter range.
 
-**Channel.** A slice of a band. Neighbouring WiFi on the same channel slows
+**Channel.** A slice of a band. Neighboring WiFi on the same channel slows
 yours down.
 
 **DHCP.** How devices get an address automatically when they join the

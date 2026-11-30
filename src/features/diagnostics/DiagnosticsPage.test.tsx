@@ -51,7 +51,7 @@ describe('Diagnostics', () => {
     expect(execs()).toContain('/bin/ping -c 3 -W 2 9.9.9.9');
   });
 
-  it('pings a host and summarises the answers; refuses option-like targets', async () => {
+  it('pings a host and summarizes the answers; refuses option-like targets', async () => {
     router.overrides.push((c) => (c.object === 'file' ? rec.pingOk : undefined));
     renderApp('#/settings/diagnostics');
     const card = (await screen.findByRole('heading', { name: 'Tools' })).closest('section')!;

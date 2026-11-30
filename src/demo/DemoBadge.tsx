@@ -6,7 +6,7 @@ import { Button } from '../components/ui';
 // same: only utilities the app already uses work here; the rest is inline.
 
 const CSS =
-  // Top centre, in the header's empty middle: drawers and dialogs keep their buttons at the bottom.
+  // Top center, in the header's empty middle: drawers and dialogs keep their buttons at the bottom.
   '.netui-demo{position:fixed;top:.6rem;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;align-items:center;max-width:min(24rem,calc(100vw - 1.5rem))}' +
   '.netui-demo>div{margin-top:.5rem}';
 

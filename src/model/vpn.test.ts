@@ -388,7 +388,7 @@ describe('getWgInstances recorded on the DL-WRX36 (server made by netui, one cli
   });
 });
 
-describe('getWgInstances normalisation (synthetic sample: no connected peer has been recorded)', () => {
+describe('getWgInstances normalization (synthetic sample: no connected peer has been recorded)', () => {
   it('maps live peers by public key', () => {
     const s = withServer();
     const net = staged(s.network, s.firewall, [

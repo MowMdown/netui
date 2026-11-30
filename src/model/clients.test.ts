@@ -79,7 +79,7 @@ describe('mergeClients (recorded fixtures)', () => {
     expect(byMac.has('ae:3d:8c:24:1e:4a')).toBe(false); // WAN gateway, 10.231.0.1
   });
 
-  it('includes a neighbour on the LAN that has no lease', () => {
+  it('includes a neighbor on the LAN that has no lease', () => {
     const host = byMac.get('9a:3d:59:1b:de:92')!;
     expect(host.ip).toBe('10.231.1.1');
     expect(host.leaseExpires).toBeUndefined();

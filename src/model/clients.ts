@@ -58,7 +58,7 @@ export interface Client {
   limit?: SpeedLimit;
   /** Locally administered MAC, usually a phone's per-network random address. */
   randomMac: boolean;
-  /** IPv6 addresses from host hints (neighbour table). */
+  /** IPv6 addresses from host hints (neighbor table). */
   ip6?: string[];
   /** Has live connections in the router's connection table (set by the traffic model's hook). */
   active?: boolean;
@@ -212,7 +212,7 @@ export function isOffline(c: Client): boolean {
 }
 
 /**
- * Without a neighbour table in the ACL there is no way to tell a wired client
+ * Without a neighbor table in the ACL there is no way to tell a wired client
  * from a wireless one that is currently disassociated, so "wired" means "not
  * associated to our radios right now".
  */

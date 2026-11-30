@@ -1,4 +1,4 @@
-// The demo router's netui.history: the plugin's behaviour over the demo's
+// The demo router's netui.history: the plugin's behavior over the demo's
 // committed configs, in memory (a reload starts over, like the rest).
 
 import type { HistoryEntry, UciConfig } from '../api/types';

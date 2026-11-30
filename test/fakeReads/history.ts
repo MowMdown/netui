@@ -1,4 +1,4 @@
-// netui.history for component tests: the plugin's behaviour over the fake
+// netui.history for component tests: the plugin's behavior over the fake
 // router's committed configs (shapes as in
 // test/fixtures/ubus/dl-wrx36/plain/netui.history.*.json).
 

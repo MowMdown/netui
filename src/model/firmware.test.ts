@@ -36,7 +36,7 @@ describe('firmware check', () => {
     expect(down).toMatchObject({ verdict: 'blocked', errors: ['Some packages would be downgraded.'] });
   });
 
-  it('strips colours and cursor movement', () => {
+  it('strips colors and cursor movement', () => {
     expect(logLines('\x1b[1A\x1b[KStatus:   \x1b[32mqueued\x1b[0m - 1 ahead of you\r\n')).toEqual(['Status:   queued - 1 ahead of you']);
   });
 });

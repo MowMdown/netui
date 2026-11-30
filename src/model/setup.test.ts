@@ -17,7 +17,7 @@ import {
 const freshWifi = (): UciConfig => structuredClone(fresh.values);
 
 describe('first-run setup', () => {
-  it('recognises WiFi as a fresh install leaves it, and nothing else', () => {
+  it('recognizes WiFi as a fresh install leaves it, and nothing else', () => {
     expect(isFreshWifi(freshWifi())).toBe(true);
     expect(isFreshWifi(structuredClone(configured.values))).toBe(false);
     const named = freshWifi();

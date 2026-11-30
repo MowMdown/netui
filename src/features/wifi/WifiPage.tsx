@@ -268,7 +268,7 @@ export function WifiPage() {
                     <th>Channel</th>
                     <th>Width</th>
                     <th>Tx power</th>
-                    <th>Utilisation</th>
+                    <th>Utilization</th>
                     <th>Noise</th>
                     <th>Clients</th>
                     <th>Country</th>

@@ -17,11 +17,11 @@ beforeEach(() => {
 const scans = () => router.calls.filter((c) => c.object === 'iwinfo' && c.method === 'scan');
 
 describe('Insights: WiFi environment', () => {
-  it('scans each radio only when asked and lists the neighbours', async () => {
+  it('scans each radio only when asked and lists the neighbors', async () => {
     renderApp('#/insights');
     const scan = await screen.findByRole('button', { name: 'Scan' });
     expect(await screen.findByText('Not scanned yet.', { exact: false })).toBeTruthy();
-    // Utilisation from the survey shows without a scan.
+    // Utilization from the survey shows without a scan.
     expect(await screen.findByText('7%')).toBeTruthy();
     expect(scans()).toEqual([]);
 

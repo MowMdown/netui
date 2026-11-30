@@ -24,7 +24,7 @@
 // added, removed or disabled through apply alone would not reach the kernel
 // (LuCI's own hint says "Restart wireguard interface to apply changes").
 // restartOps() flips `mtu` between unset and 1420, which is WireGuard's
-// default MTU, so the interface is set up again with no change in behaviour.
+// default MTU, so the interface is set up again with no change in behavior.
 // A removed client must stop working, so this is not optional.
 
 import type { InterfaceDump, UciConfig, UciSection, UciValue, WgInstances } from '../api/types';
@@ -567,7 +567,7 @@ export function deleteServerOps(server: Pick<VpnServer, 'iface'>, ctx: { network
  * Force netifd to set the interface up again so peer changes take effect
  * (see the header). Flips mtu between unset and the default; a custom MTU is
  * left alone and fwmark is flipped between unset and 0x0 (no mark) instead.
- * Returns [] when both are customised: the change then waits for the next
+ * Returns [] when both are customized: the change then waits for the next
  * interface restart, and the UI says so.
  */
 export function restartOps(iface: string, network: UciConfig): UciOp[] {

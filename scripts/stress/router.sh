@@ -13,8 +13,8 @@
 cd "$(dirname "$0")" || exit 1
 
 LEASES=/tmp/dhcp.leases
-# Fake hosts are only ever lease lines, never neighbour entries: a permanent
-# neighbour entry on an address in use takes that host off the network.
+# Fake hosts are only ever lease lines, never neighbor entries: a permanent
+# neighbor entry on an address in use takes that host off the network.
 FAKE=netui-stress-
 
 bg_start() {

@@ -107,7 +107,7 @@ function WifiEnvironment() {
       </div>
       <Card
         flush
-        title={`Neighbouring networks${neighbors.length ? ` (${neighbors.length})` : ''}`}
+        title={`Neighboring networks${neighbors.length ? ` (${neighbors.length})` : ''}`}
         actions={
           <Segmented
             label="Band"
@@ -144,7 +144,7 @@ function RadioCard({ radio, neighbors, scanned }: { radio: WifiDeviceState & { b
       <div class="grid grid-cols-3 gap-4">
         <Stat label="Channel" value={info.channel ?? '—'} hint={[info.htmode, info.frequency && `${info.frequency} MHz`].filter(Boolean).join(' · ')} />
         <div class="min-w-0">
-          <div class="text-xs text-muted">Utilisation</div>
+          <div class="text-xs text-muted">Utilization</div>
           <div class="text-xl font-semibold tabular-nums">{load ? formatPercent(load.busy) : '—'}</div>
           {load && <Meter value={load.busy} tone={load.busy > 0.6 ? 'bad' : load.busy > 0.3 ? 'warn' : 'ok'} />}
           {load?.tx !== undefined && <div class="mt-1 text-xs text-muted">{formatPercent(load.tx)} our own transmit</div>}

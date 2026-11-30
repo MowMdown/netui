@@ -77,7 +77,7 @@ describe('validateLimit and helpers', () => {
     expect(validateLimit({ download: '20000', upload: '' })).toMatch(/at most/);
   });
 
-  it('summarises and spots hardware offloading', () => {
+  it('summarizes and spots hardware offloading', () => {
     expect(limitSummary({ download: '10', upload: '2' })).toBe('10 Mbit/s down, 2 Mbit/s up');
     expect(limitSummary({ download: '', upload: '2' })).toBe('2 Mbit/s up');
     const cfg = fw();

@@ -6,7 +6,7 @@ import { Modal } from './overlay';
 import { Banner, Button, Spinner, cx } from './ui';
 
 // Review-and-apply dialog for the apply/rollback flow. Purely presentational:
-// all behaviour comes from the ApplyController passed in.
+// all behavior comes from the ApplyController passed in.
 
 export interface ChangeLine {
   kind: 'add' | 'set' | 'remove';

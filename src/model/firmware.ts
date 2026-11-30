@@ -34,7 +34,7 @@ export interface FirmwareView {
   newerRelease?: string;
 }
 
-// owut colours its output and redraws status lines with cursor movement.
+// owut colors its output and redraws status lines with cursor movement.
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 

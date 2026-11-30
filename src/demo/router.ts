@@ -672,7 +672,7 @@ export class DemoRouter {
 
   private hints() {
     const out: Record<string, { name?: string; ipaddrs: string[]; ip6addrs: string[] }> = {};
-    // Addresses come from the neighbour table, which forgets devices that left.
+    // Addresses come from the neighbor table, which forgets devices that left.
     const t = now();
     for (const c of CLIENTS) out[upper(c.mac)] = { name: `${c.name}.lan`, ipaddrs: this.where(c, t) ? [this.ipOf(c)] : [], ip6addrs: [] };
     out[upper(ROUTER_MAC)] = { name: 'home-router.lan', ipaddrs: ['192.168.1.1'], ip6addrs: [] };
@@ -1499,7 +1499,7 @@ const PACKAGE_NAMES: Record<AddonKey, string> = {
   https: 'luci-ssl',
 };
 
-/** Neighbouring networks: a handful, at the strengths and channels of a block of flats. */
+/** Neighboring networks: a handful, at the strengths and channels of a block of flats. */
 function scan(band: Band) {
   const five = band === '5g';
   const template = (five ? scan5 : scan2).results[0]!;
