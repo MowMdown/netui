@@ -19,13 +19,19 @@ access points and more, step by step.
 
 ## Quick start
 
-On a router running OpenWrt 25.12 with internet access, over ssh:
+On a router running OpenWrt 25.12 with internet access: download
+`netui-0.4.4-r1.apk` from the [latest release](https://github.com/msjonker/netui/releases/latest)
+on your computer, then copy it to the router and install it:
 
 ```sh
-cd /tmp && wget https://github.com/msjonker/netui/releases/download/v0.4.4/netui-0.4.4-r1.apk
-apk update && apk add --allow-untrusted netui-0.4.4-r1.apk
+scp -O netui-0.4.4-r1.apk root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+apk update && apk add --allow-untrusted /tmp/netui-0.4.4-r1.apk
 netui-passwd
 ```
+
+Download on your computer, not on the router: OpenWrt's `wget` currently
+hangs on GitHub download links.
 
 Then open **https://192.168.1.1/netui/** and sign in as `netui`. LuCI stays
 installed and keeps working, and `apk del netui` removes netui again. For
@@ -153,12 +159,8 @@ scp -O netui_0.4.4-r1_all.ipk root@192.168.1.1:/tmp/    # OpenWrt 24.10
 ```
 
 `-O` is needed because OpenWrt's SSH server (dropbear) does not support the newer
-SFTP-based copy. If your router already has internet access you can instead
-download on the router itself:
-
-```sh
-cd /tmp && wget https://github.com/msjonker/netui/releases/download/v0.4.4/netui-0.4.4-r1.apk
-```
+SFTP-based copy. Downloading on the router itself does not work at the moment:
+OpenWrt's `wget` hangs on GitHub download links.
 
 ### 3. Install it
 
