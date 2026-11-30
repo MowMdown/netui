@@ -1,8 +1,8 @@
 import { useMemo } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import { Link } from 'wouter-preact';
-import { firstError, useInterfaces, useSystemBoard, useSystemInfo, useThroughput } from '../../api/queries';
-import { findUplink, networkLabel, normalizeSystem, uplinkOnline } from '../../model/network';
+import { firstError, useInterfaces, useSystemBoard, useSystemInfo, useThroughput, useUci } from '../../api/queries';
+import { findUplink, lanUplink, networkLabel, normalizeSystem, uplinkOnline, wanNetworks } from '../../model/network';
 import { clientAddresses, displayName, isOffline } from '../../model/clients';
 import { averageExperience } from '../../model/experience';
 import { topClientsByUsage } from '../../model/traffic';
@@ -127,6 +127,9 @@ function HealthStrip() {
 function InternetCard() {
   const ifaces = useInterfaces();
   const uplink = ifaces.data ? findUplink(ifaces.data) : undefined;
+  // An access point reaches the internet through a LAN network (another router's).
+  const firewall = useUci('firewall');
+  const viaLan = !!ifaces.data && !!lanUplink(ifaces.data, wanNetworks(firewall.data));
   // From the router's view the WAN port receives downloads.
   const tp = useThroughput(uplink?.device);
   const online = uplinkOnline(uplink, tp.query.data);
@@ -164,7 +167,11 @@ function InternetCard() {
             </span>
           }
         />
-        <Stat label="WAN IP" value={<span class="text-base">{uplink?.address ?? '—'}</span>} hint={uplink?.proto} />
+        <Stat
+          label={viaLan ? `${networkLabel(uplink!.name)} IP` : 'WAN IP'}
+          value={<span class="text-base">{uplink?.address ?? '—'}</span>}
+          hint={viaLan ? 'access point' : uplink?.proto}
+        />
         <Stat
           label="Uptime"
           value={<span class="text-base">{uplink?.uptime != null ? formatDuration(uplink.uptime) : '—'}</span>}

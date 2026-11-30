@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { Link } from 'wouter-preact';
 import type { DeviceStatus, InterfaceStatus, UciConfig } from '../../api/types';
+import { networkLabel, type Uplink } from '../../model/network';
 import { useApply } from '../../api/useApply';
 import { validateWan, wanDraft, wanOps, type Wan, type WanDraft } from '../../model/internet';
 import { formatDuration } from '../../lib/format';
@@ -36,12 +37,15 @@ export function WanStatusCard({
   live,
   live6,
   port,
+  unused,
   onEdit,
 }: {
   wan: Wan;
   live?: InterfaceStatus;
   live6?: InterfaceStatus;
   port?: DeviceStatus;
+  /** The router reaches the internet through its LAN (an access point). */
+  unused?: boolean;
   onEdit: () => void;
 }) {
   // Static interfaces stay up without a cable (netifd force_link).
@@ -49,7 +53,8 @@ export function WanStatusCard({
   const v4 = live?.['ipv4-address']?.[0];
   const v6 = live6?.['ipv6-address']?.[0] ?? live?.['ipv6-address']?.[0];
   const gateway = live?.route?.find((r) => r.target === '0.0.0.0' && r.mask === 0)?.nexthop;
-  const tone = online ? 'ok' : live?.pending ? 'warn' : 'bad';
+  const idle = unused && !online;
+  const tone = online ? 'ok' : live?.pending ? 'warn' : idle ? 'neutral' : 'bad';
   return (
     <Card
       title={
@@ -60,7 +65,7 @@ export function WanStatusCard({
       actions={
         <>
           <Pill tone={tone}>
-            <Dot tone={tone} /> {online ? 'Online' : live?.pending ? 'Connecting' : 'Offline'}
+            <Dot tone={tone} /> {online ? 'Online' : live?.pending ? 'Connecting' : idle ? 'Not used' : 'Offline'}
           </Pill>
           <Button onClick={onEdit}>Edit</Button>
         </>
@@ -72,7 +77,7 @@ export function WanStatusCard({
         <Stat label="Uptime" value={online && live?.uptime != null ? formatDuration(live.uptime) : '—'} />
         <Stat label="Connection" value={PROTO_LABEL[wan.proto] ?? wan.proto} hint={wan.vlan ? `VLAN ${wan.vlan}` : undefined} />
       </div>
-      {!online && !live?.pending && (
+      {!online && !live?.pending && !idle && (
         <p class="pb-3">
           <Link class="text-accent hover:underline" href="/settings/diagnostics">
             Run a connection check
@@ -100,6 +105,45 @@ export function WanStatusCard({
               'Disabled'
             ),
           ],
+        ]}
+      />
+    </Card>
+  );
+}
+
+/**
+ * An access point's connection: the default route is on a LAN network (another
+ * router hands it out), so this stands in for the WAN as the internet status.
+ */
+export function LanUplinkCard({ uplink, online }: { uplink: Uplink; online: boolean }) {
+  const tone = online ? 'ok' : 'bad';
+  return (
+    <Card
+      title={
+        <span class="inline-flex items-center gap-2">
+          <IconGlobe size={16} class="text-muted" /> Internet through the LAN
+        </span>
+      }
+      actions={
+        <Pill tone={tone}>
+          <Dot tone={tone} /> {online ? 'Online' : 'Offline'}
+        </Pill>
+      }
+    >
+      <p class="pb-4 text-muted">
+        This router works as an access point: it reaches the internet through another router on its {networkLabel(uplink.name)}{' '}
+        network, so its WAN is not used.
+      </p>
+      <div class="grid grid-cols-2 gap-4 pb-4 sm:grid-cols-4">
+        <Stat label="IPv4 address" value={uplink.address ?? '—'} hint={uplink.prefix != null ? `/${uplink.prefix}` : undefined} />
+        <Stat label="Gateway" value={uplink.gateway ?? '—'} />
+        <Stat label="Uptime" value={online && uplink.uptime != null ? formatDuration(uplink.uptime) : '—'} />
+        <Stat label="Connection" value={PROTO_LABEL[uplink.proto] ?? uplink.proto} />
+      </div>
+      <Detail
+        rows={[
+          ['Network', networkLabel(uplink.name)],
+          ['DNS servers', uplink.dns.length ? uplink.dns.join(', ') : undefined],
         ]}
       />
     </Card>

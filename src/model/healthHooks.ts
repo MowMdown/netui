@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
-import { useUci } from '../api/queries';
+import { useClockStatus, useUci } from '../api/queries';
 import { useRootPassword } from '../api/users';
 import { getSession } from '../api/ubus';
 import { runChecks, type Check } from './health';
@@ -29,6 +29,7 @@ export function useHealthChecks() {
   const upnpd = useUci('upnpd');
   const sqm = useUci('sqm');
   const root = useRootPassword(admin);
+  const clock = useClockStatus();
   const [ignored, setIgnored] = useState(readIgnored);
 
   const all = useMemo<Check[] | undefined>(
@@ -42,8 +43,9 @@ export function useHealthChecks() {
         sqm: sqm.data,
         rootPassword: admin ? root.data : undefined,
         protocol: location.protocol,
+        timeServices: clock.data?.running,
       }),
-    [firewall.data, wireless.data, system.data, upnpd.data, sqm.data, root.data, admin],
+    [firewall.data, wireless.data, system.data, upnpd.data, sqm.data, root.data, admin, clock.data],
   );
 
   const checks = useMemo(

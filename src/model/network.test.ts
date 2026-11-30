@@ -4,6 +4,7 @@ import {
   uplinkOnline,
   attachedSubnets,
   findUplink,
+  lanUplink,
   localSubnets,
   networkLabel,
   normalizeNetworks,
@@ -21,6 +22,8 @@ import {
   validateNetwork,
 } from './network';
 import * as extras from './network';
+import type { InterfaceDump } from '../api/types';
+import labApDump from '../../test/fixtures/ubus/ap/tl-wdr4300/network.interface.dump.json';
 import { FakeRouter, stageOn } from '../../test/fakeRouter';
 
 describe('findUplink', () => {
@@ -44,6 +47,28 @@ describe('findUplink', () => {
     wan.up = false;
     wan.route = [];
     expect(findUplink(dump)).toMatchObject({ name: 'wan', up: false, gateway: undefined });
+  });
+});
+
+describe('lanUplink', () => {
+  it('finds the LAN uplink of an access point (adopted Lab AP: no WAN at all)', () => {
+    expect(lanUplink(labApDump as InterfaceDump, new Set(['wan', 'wan6']))).toMatchObject({
+      name: 'lan',
+      proto: 'dhcp',
+      device: 'br-lan.1',
+      address: '192.168.1.174',
+      gateway: '192.168.1.1',
+    });
+  });
+
+  it('also with a WAN that is set up but has no cable', () => {
+    const dump = structuredClone(labApDump) as InterfaceDump;
+    dump.interface.push({ ...fixtures.ifaceDump().interface.find((i) => i.interface === 'wan')!, up: false, route: [] });
+    expect(lanUplink(dump, new Set(['wan', 'wan6']))?.name).toBe('lan');
+  });
+
+  it('is undefined on a router that routes through its WAN', () => {
+    expect(lanUplink(fixtures.ifaceDump(), wanNetworks(fixtures.uci.firewall()))).toBeUndefined();
   });
 });
 

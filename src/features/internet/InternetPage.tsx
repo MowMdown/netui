@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'preact/hooks';
 import { firstError, useDevices, useInterfaces, useUci } from '../../api/queries';
 import { normalizeWan, wanExposure, wanL3Device } from '../../model/internet';
+import { lanUplink, uplinkOnline, wanNetworks } from '../../model/network';
 import { NatNotice } from '../../components/NatNotice';
 import { IconExternal } from '../../components/icons';
 import { Card, LoadError, Page, Spinner } from '../../components/ui';
 import { DdnsCard, SqmCard, UpnpCard } from './Services';
-import { WanDrawer, WanStatusCard } from './Wan';
+import { LanUplinkCard, WanDrawer, WanStatusCard } from './Wan';
 import { SpeedTestCard } from './SpeedTest';
 import { MultiWanCard } from './MultiWan';
 import { AddonCard } from '../../components/InstallAddon';
@@ -41,6 +42,7 @@ export function InternetPage() {
   const live6 = ifaces.data?.interface.find((i) => i.interface === wan?.v6?.section || i.interface === `${wan?.section}_6`);
   const port = wan ? devices.data?.[wan.port] : undefined;
   const l3 = wan ? wanL3Device(wan, ifaces.data) : undefined;
+  const viaLan = ifaces.data ? lanUplink(ifaces.data, wanNetworks(firewall.data)) : undefined;
   // Optional features whose package is missing: offered for install below.
   const missing = (
     [
@@ -58,9 +60,10 @@ export function InternetPage() {
       ) : (
         <div class="grid max-w-4xl grid-cols-1 gap-4">
           <NatNotice exposure={wanExposure(wan, ifaces.data)} />
+          {viaLan && <LanUplinkCard uplink={viaLan} online={uplinkOnline(viaLan, devices.data)} />}
           {wan ? (
-            <WanStatusCard wan={wan} live={live} live6={live6} port={port} onEdit={() => setEditing(true)} />
-          ) : (
+            <WanStatusCard wan={wan} live={live} live6={live6} port={port} unused={!!viaLan} onEdit={() => setEditing(true)} />
+          ) : viaLan ? null : (
             <Card title="Primary (WAN1)">
               <p class="text-muted">
                 No WAN interface found. <LuciLink href="network/network">Set one up in LuCI</LuciLink>

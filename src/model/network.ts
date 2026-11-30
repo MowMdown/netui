@@ -54,6 +54,18 @@ export function findUplink(dump: InterfaceDump): Uplink | undefined {
 }
 
 /**
+ * The uplink when this router works as an access point: the default route is
+ * on a network outside the WAN zone (a LAN that another router gives a
+ * gateway) and no WAN network has one, so the WAN port is not how it reaches
+ * the internet. Undefined on a router that routes through its WAN.
+ */
+export function lanUplink(dump: InterfaceDump, wan: Set<string>): Uplink | undefined {
+  const routed = dump.interface.filter((i) => i.up && defaultRoute(i));
+  if (!routed.length || routed.some((i) => wan.has(i.interface))) return undefined;
+  return findUplink({ interface: routed });
+}
+
+/**
  * Online means up with a default route and, when the device is known, a
  * carrier. Static interfaces stay "up" with no cable (netifd force_link), so
  * up + gateway alone would report an unplugged WAN as online.

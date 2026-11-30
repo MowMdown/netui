@@ -693,6 +693,12 @@ export interface AdblockStatus {
   version?: string | null;
 }
 
+/** `netui.services clock` (bench-v2/netui.services.clock*.json): procd services keeping the clock. */
+export interface ClockStatus {
+  /** Of sysntpd (the built-in client), chronyd, ntpd, openntpd: those running. */
+  running: string[];
+}
+
 /** One device openNDS knows, from `ndsctl json` (bench-v2/gateway.ndsctl.json.*). Times in Unix seconds, data in kB. */
 export interface PortalClient {
   mac: string;

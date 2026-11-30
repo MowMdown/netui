@@ -44,6 +44,8 @@ export interface HealthInput {
   rootPassword?: boolean;
   /** location.protocol of the page. */
   protocol: string;
+  /** Time services procd runs (sysntpd, chronyd, ...); undefined when unknown. */
+  timeServices?: string[];
 }
 
 const SEVERITY_ORDER: Record<Severity, number> = { risk: 0, warn: 1, info: 2 };
@@ -323,8 +325,14 @@ function offload(fw: UciConfig, sqm: UciConfig | undefined): Check {
   return { id: 'offload', label: 'Traffic shaping, speed limits and pauses are not bypassed by hardware offloading', findings };
 }
 
-function time(system: UciConfig | undefined): Check {
+// Time services installed in place of the built-in client (procd names).
+const OTHER_CLOCKS: Record<string, string> = { chronyd: 'chrony', ntpd: 'ntpd', openntpd: 'OpenNTPD' };
+
+function time(system: UciConfig | undefined, services: string[] | undefined): Check {
   const findings: Finding[] = [];
+  const other = services?.find((s) => s in OTHER_CLOCKS);
+  // The system config only describes the built-in client; another service has its own.
+  if (other) return { id: 'ntp', label: `The clock is kept right from time servers (${OTHER_CLOCKS[other]})`, findings };
   const ntp = system && sectionsOfType(system, 'timeserver')[0];
   if (system && (!ntp || !bool(ntp.enabled, true) || !list(ntp.server).length)) {
     findings.push({
@@ -375,7 +383,7 @@ export function runChecks(input: HealthInput): Check[] {
     upnp(input.upnpd),
     dmz(fw),
     offload(fw, input.sqm),
-    time(input.system),
+    time(input.system, input.timeServices),
   ];
   for (const c of checks) c.findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
   return checks;

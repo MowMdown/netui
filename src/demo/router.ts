@@ -1309,6 +1309,7 @@ export class DemoRouter {
         this.adblockBusyUntil = now() + 4;
         return {};
       },
+      'netui.services.clock': () => ({ running: ['sysntpd'] }),
       'netui.services.portal': () => {
         if (!this.installed.portal) return { installed: false };
         const on = str(Object.values(u.committed('opennds')).find((s) => s['.type'] === 'opennds')?.enabled) === '1';

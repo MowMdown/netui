@@ -5,6 +5,8 @@ import wrxWireless from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.wireles
 import wrxSystem from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.system.json';
 import wrxUpnp from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.upnpd.json';
 import wrxSqm from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.sqm.json';
+import clockChrony from '../../test/fixtures/ubus/bench-v2/netui.services.clock.chrony.json';
+import clockBuiltIn from '../../test/fixtures/ubus/bench-v2/netui.services.clock.json';
 import { allFindings, runChecks, summary, type HealthInput } from './health';
 
 const values = (f: unknown): UciConfig => structuredClone((f as UciGet).values) as UciConfig;
@@ -136,6 +138,16 @@ describe('runChecks', () => {
     const i = input({ system: sys });
     expect(ids(i)).toEqual(['ntp']);
     expect(find(i, 'ntp')!.fix!.ops).toEqual([{ op: 'unset', config: 'system', section: ntp['.name'], options: ['enabled'] }]);
+  });
+
+  it('trusts another time service in place of the built-in client', () => {
+    const sys = values(wrxSystem);
+    Object.values(sys).find((x) => x['.type'] === 'timeserver')!.enabled = '0';
+    const checks = runChecks(input({ system: sys, timeServices: clockChrony.running }));
+    expect(checks.flatMap((c) => c.findings)).toEqual([]);
+    expect(checks.find((c) => c.id === 'ntp')!.label).toBe('The clock is kept right from time servers (chrony)');
+    // Only the built-in client running (it would be, with its config on) keeps the check.
+    expect(ids(input({ system: sys, timeServices: clockBuiltIn.running }))).toEqual(['ntp']);
   });
 
   it('notes a DMZ', () => {

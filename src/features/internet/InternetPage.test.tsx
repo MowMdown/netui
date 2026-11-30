@@ -57,6 +57,34 @@ describe('Internet', () => {
     });
   });
 
+  it('shows an access point\'s connection through the LAN, and its WAN as not used', async () => {
+    // The tester's setup: WAN set up but unplugged, the LAN gets an address and gateway from the main router.
+    router.live.ifaceDump = () => {
+      const d = structuredClone(rec.dump);
+      Object.assign(d.interface.find((i) => i.interface === 'lan')!, {
+        proto: 'dhcp',
+        'ipv4-address': [{ address: '192.168.1.174', mask: 24 }],
+        route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1', source: '192.168.1.174/32' }],
+        'dns-server': ['192.168.1.1'],
+      });
+      return d;
+    };
+    renderApp('#/settings/internet');
+    const lan = await card('Internet through the LAN');
+    expect(within(lan).getByText('Online')).toBeTruthy();
+    expect(within(lan).getByText('192.168.1.174')).toBeTruthy();
+    const wan = await card('Primary (WAN1)');
+    expect(within(wan).getByText('Not used')).toBeTruthy();
+    expect(within(wan).queryByText('Offline')).toBeNull();
+    expect(within(wan).queryByText(/connection check/)).toBeNull();
+  });
+
+  it('shows an unplugged WAN as offline on a router that routes through it', async () => {
+    renderApp('#/settings/internet');
+    expect(within(await card('Primary (WAN1)')).getByText('Offline')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Internet through the LAN' })).toBeNull();
+  });
+
   it('tags the WAN with a VLAN and keeps wan6 on the same device', async () => {
     renderApp('#/settings/internet');
     fireEvent.click(within(await card('Primary (WAN1)')).getByRole('button', { name: 'Edit' }));

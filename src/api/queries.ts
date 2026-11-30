@@ -327,6 +327,15 @@ export const usePortalStatus = (enabled = true) =>
     queryFn: () => read<import('./types').PortalStatus>('netui.services', 'portal'),
   });
 
+/** Which time services run (Health Check): another one can replace the built-in client. */
+export const useClockStatus = (enabled = true) =>
+  useQuery({
+    queryKey: ['netui.services', 'clock'],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: () => read<import('./types').ClockStatus>('netui.services', 'clock'),
+  });
+
 /** mwan3's view of each WAN: online, offline or not tracked (mwan3 installed). */
 export const useMwanStatus = (enabled = true) =>
   useQuery({

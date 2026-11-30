@@ -19,6 +19,9 @@
 //                  /ready), and the last error since it started (its log file).
 //                  Never the token: procd's service data has it on the command
 //                  line, which is why this is not `service list`.
+//   clock          which time services procd is running (Health Check): the
+//                  built-in client (sysntpd) or one installed in its place
+//                  (chrony, ntpd, openntpd). Names only, no command lines.
 
 'use strict';
 
@@ -223,6 +226,25 @@ methods.tunnel = {
 			locations: up ? log.locations : [],
 			error: log.error,
 		};
+	}
+};
+
+// procd service names of the time daemons OpenWrt packages.
+const CLOCKS = [ 'sysntpd', 'chronyd', 'ntpd', 'openntpd' ];
+
+methods.clock = {
+	call: function() {
+		const u = connect();
+		const on = [];
+		for (let name in CLOCKS) {
+			const inst = u?.call('service', 'list', { name })?.[name]?.instances ?? {};
+			for (let k, i in inst)
+				if (i?.running) {
+					push(on, name);
+					break;
+				}
+		}
+		return { running: on };
 	}
 };
 

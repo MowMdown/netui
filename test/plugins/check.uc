@@ -165,6 +165,12 @@ const single = call('netui.devices', 'call', { mac: '02:4e:55:00:00:01', object:
 check(type(t.r?.error) == 'string' && t.r.error == single.r?.error, 'batch to a device that does not answer fails as a whole, like call',
 	`${t.r?.error}, ${t.ms} ms`);
 
+// --- Time services ----------------------------------------------------------
+// No procd here: no service is running, and the call must still answer.
+
+const clock = call('netui.services', 'clock').r;
+check(type(clock?.running) == 'array', 'clock lists the running time services', sprintf('%J', clock));
+
 // --- rpcd survived all of it -------------------------------------------------
 
 check(rpcd_pid() == pid, 'rpcd never restarted');
