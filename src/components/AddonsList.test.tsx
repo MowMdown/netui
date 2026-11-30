@@ -4,6 +4,7 @@ import { resetRouter, router } from '../../test/fakeRouter';
 import { recorded, seedDevices } from '../../test/fakeReads/devices';
 import { seedPackages } from '../../test/fakeReads/packages';
 import { renderApp } from '../../test/renderApp';
+import { applyReviewed } from '../../test/applyFlow';
 
 vi.mock('../api/ubus', async (orig) => (await import('../../test/fakeRouter')).fakeUbusModule(await orig()));
 
@@ -38,6 +39,25 @@ describe('Add-ons on the System page', () => {
     expect(await within(dialog).findByText('Wake-on-LAN is removed.', {}, { timeout: 8000 })).toBeTruthy();
     expect(await within(list).findByRole('button', { name: 'Install Wake-on-LAN' })).toBeTruthy();
   }, 12_000);
+
+  it('removes Tailscale after an apply that deletes the zone netui added for it', async () => {
+    seedPackages(router, '', { tailscale: true });
+    const sec = (name: string, type: string, v: Record<string, string | string[]>) =>
+      ({ '.anonymous': false, '.index': 99, '.name': name, '.type': type, ...v });
+    router.configs.network!.tailscale = sec('tailscale', 'interface', { proto: 'none', device: 'tailscale0' });
+    router.configs.firewall!.netui_tailscale_zone = sec('netui_tailscale_zone', 'zone', { name: 'tailscale', network: ['tailscale'], input: 'ACCEPT', masq: '1' });
+    const list = await systemList();
+    fireEvent.click(within(list).getByRole('button', { name: 'Remove Tailscale' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Tailscale?' });
+    expect(await within(dialog).findByText(/firewall zone netui added for Tailscale/)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    // Nothing is removed until the config change is confirmed.
+    expect(router.calls.some((c) => c.object === 'netui.packages' && c.method === 'remove')).toBe(false);
+    await applyReviewed();
+    expect(router.configs.network!.tailscale).toBeUndefined();
+    expect(router.configs.firewall!.netui_tailscale_zone).toBeUndefined();
+    expect(await within(dialog).findByText('Tailscale is removed.', {}, { timeout: 8000 })).toBeTruthy();
+  }, 15_000);
 
   it('never offers to remove the full WiFi package', async () => {
     seedPackages(router, '', { mesh: true });

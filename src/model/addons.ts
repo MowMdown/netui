@@ -1,4 +1,6 @@
-import type { AddonKey, PackagesJob } from '../api/types';
+import type { AddonKey, PackagesJob, UciConfig } from '../api/types';
+import type { UciOp } from '../api/uci';
+import { removeTailscaleOps } from './tailscale';
 
 // What each add-on is for, in the words the install dialog and the Add-ons
 // list use. Sizes are the storage each needs once installed (measured with
@@ -68,6 +70,23 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
  * before installing (what it needs plus 1 MB to spare). Unknown free space
  * fits: the router still checks.
  */
+/**
+ * Config netui itself added for an add-on's feature (not the package's own
+ * settings), deleted through apply/rollback before the gateway removes the
+ * add-on. Removing it outside netui leaves it; the feature's card offers it.
+ */
+const CLEANUP: Partial<Record<AddonKey, (ctx: { network: UciConfig; firewall: UciConfig }) => UciOp[]>> = {
+  // An interface and a masquerading zone that accepts input, for a device
+  // that no longer exists.
+  tailscale: removeTailscaleOps,
+};
+
+export const hasCleanup = (addon: AddonKey) => !!CLEANUP[addon];
+
+export function addonCleanupOps(addon: AddonKey, ctx: { network: UciConfig; firewall: UciConfig }): UciOp[] {
+  return CLEANUP[addon]?.(ctx) ?? [];
+}
+
 export function fits(info: AddonInfo, freeKib: number | null | undefined): boolean {
   if (freeKib == null) return true;
   return freeKib >= (info.minMb ?? info.mb) * 1024 + 1024;

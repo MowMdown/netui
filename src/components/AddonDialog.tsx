@@ -1,8 +1,10 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import { addonJob, packagesKey, usePackages } from '../api/packages';
+import { useUci } from '../api/queries';
 import type { AddonKey } from '../api/types';
-import { ADDONS, fits, jobError, jobStep } from '../model/addons';
+import { useApply } from '../api/useApply';
+import { ADDONS, addonCleanupOps, fits, hasCleanup, jobError, jobStep } from '../model/addons';
 import { Modal } from './overlay';
 import { Banner, Button, Spinner } from './ui';
 
@@ -11,7 +13,9 @@ const mb = (kib: number) => (kib < 10 * 1024 ? `${(kib / 1024).toFixed(1)} MB` :
 /**
  * Install or remove one add-on: what it is and what it needs, then the
  * router's progress, then the result. A finished install re-reads everything
- * so the feature appears where the user clicked.
+ * so the feature appears where the user clicked. Removing an add-on from the
+ * gateway first deletes the config netui added for it (reviewed and applied
+ * like any change), then removes the package once that is confirmed.
  */
 export function AddonDialog({
   addon,
@@ -38,6 +42,15 @@ export function AddonDialog({
   const done = !!mine && !mine.running && mine.exit === 0;
   const failed = !!mine && !mine.running && mine.exit !== null && mine.exit !== 0;
   const busy = started && !done && !failed && !error;
+  const apply = useApply();
+  const cleans = action === 'remove' && !mac && hasCleanup(addon);
+  const network = useUci('network', cleans);
+  const firewall = useUci('firewall', cleans);
+  const loadingCleanup = cleans && (network.isPending || firewall.isPending);
+  const cleanup =
+    cleans && network.data && firewall.data
+      ? addonCleanupOps(addon, { network: network.data, firewall: firewall.data })
+      : [];
 
   // Layout effect: Preact runs plain effects a frame later, and a quick Close
   // would unmount the dialog before the refresh starts.
@@ -45,7 +58,7 @@ export function AddonDialog({
     if (done) void qc.invalidateQueries();
   }, [done]);
 
-  const start = async () => {
+  const runJob = async () => {
     setError(null);
     try {
       await addonJob(action, addon, mac);
@@ -54,6 +67,11 @@ export function AddonDialog({
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
+  };
+
+  const start = () => {
+    if (cleanup.length) void apply.start(cleanup, { disruptive: true, onConfirmed: () => void runJob() });
+    else void runJob();
   };
 
   const free = status.data?.free;
@@ -73,7 +91,7 @@ export function AddonDialog({
         ) : (
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant={action === 'install' ? 'primary' : 'danger'} disabled={noRoom} onClick={() => void start()}>
+            <Button variant={action === 'install' ? 'primary' : 'danger'} disabled={noRoom || loadingCleanup || apply.busy} onClick={start}>
               {verb}
             </Button>
           </>
@@ -91,7 +109,15 @@ export function AddonDialog({
                 needs to be online.
               </p>
             ) : (
-              <p class="text-muted">Its settings stay on the router, so installing it again brings them back.</p>
+              <>
+                <p class="text-muted">Its settings stay on the router, so installing it again brings them back.</p>
+                {cleanup.length > 0 && (
+                  <p class="text-muted">
+                    The network interface and firewall zone netui added for {info.label} are removed first; you review
+                    that change before anything happens.
+                  </p>
+                )}
+              </>
             )}
             {noRoom ? (
               <Banner tone="bad" role="alert">
