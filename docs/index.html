@@ -74,6 +74,7 @@
   .copy{font:inherit;font-size:.82rem;font-weight:700;color:var(--ink-dim);background:transparent;border:1px solid var(--line);border-radius:7px;padding:.25rem .65rem;cursor:pointer}
   .copy:hover{color:var(--ink);border-color:var(--accent)}
   pre{margin:0;padding:1rem 1.1rem;overflow-x:auto;font:.9rem/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#dbe7f5}
+  .term pre{font-size:.85rem}
   pre .p{color:var(--cyan);user-select:none}
   .after{margin-top:1.5rem;display:grid;grid-template-columns:repeat(3,1fr);gap:1.25rem}
   .after .card b{color:var(--cyan)}
@@ -213,26 +214,26 @@
 <section class="alt" id="install">
   <div class="wrap">
     <h2>Install in a few minutes</h2>
-    <p class="sub">Download the package for your OpenWrt version from the <a href="https://github.com/msjonker/netui/releases/latest">latest release</a>, copy it to the router and install it. Not sure which version you have? Run <code>grep DISTRIB_RELEASE /etc/openwrt_release</code> on the router.</p>
+    <p class="sub">Sign in to the router, download the package for your OpenWrt version and install it. The router needs internet access; without it, download the file from the <a href="https://github.com/msjonker/netui/releases/latest">latest release</a> and copy it over with <code>scp -O</code>. Not sure which version you have? Run <code>grep DISTRIB_RELEASE /etc/openwrt_release</code> on the router.</p>
     <div class="steps">
       <div class="term">
         <header><h3>OpenWrt 25.x and snapshots</h3><small>apk package</small></header>
         <div class="cmd"><span class="lbl">On your computer</span><button class="copy" type="button">Copy</button></div>
-<pre><span class="p">$ </span>scp -O netui-<span class="v">0.4.4</span>-r1.apk root@192.168.1.1:/tmp/
-<span class="p">$ </span>ssh root@192.168.1.1</pre>
+<pre><span class="p">$ </span>ssh root@192.168.1.1</pre>
         <div class="cmd"><span class="lbl">Then, on the router</span><button class="copy" type="button">Copy</button></div>
-<pre><span class="p"># </span>apk update
-<span class="p"># </span>apk add --allow-untrusted /tmp/netui-<span class="v">0.4.4</span>-r1.apk
+<pre><span class="p"># </span>cd /tmp
+<span class="p"># </span>wget https://msjonker.github.io/netui/download/netui.apk
+<span class="p"># </span>apk update &amp;&amp; apk add --allow-untrusted netui.apk
 <span class="p"># </span>netui-passwd</pre>
       </div>
       <div class="term">
         <header><h3>OpenWrt 24.10</h3><small>ipk package</small></header>
         <div class="cmd"><span class="lbl">On your computer</span><button class="copy" type="button">Copy</button></div>
-<pre><span class="p">$ </span>scp -O netui_<span class="v">0.4.4</span>-r1_all.ipk root@192.168.1.1:/tmp/
-<span class="p">$ </span>ssh root@192.168.1.1</pre>
+<pre><span class="p">$ </span>ssh root@192.168.1.1</pre>
         <div class="cmd"><span class="lbl">Then, on the router</span><button class="copy" type="button">Copy</button></div>
-<pre><span class="p"># </span>opkg update
-<span class="p"># </span>opkg install /tmp/netui_<span class="v">0.4.4</span>-r1_all.ipk
+<pre><span class="p"># </span>cd /tmp
+<span class="p"># </span>wget https://msjonker.github.io/netui/download/netui.ipk
+<span class="p"># </span>opkg update &amp;&amp; opkg install netui.ipk
 <span class="p"># </span>netui-passwd</pre>
       </div>
     </div>
@@ -342,14 +343,13 @@
 <dialog id="zoom"><img alt=""></dialog>
 
 <script>
-  // Show the latest release in the download buttons and install commands.
+  // Show the latest release in the download buttons.
   fetch('https://api.github.com/repos/msjonker/netui/releases/latest')
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(rel => {
       const v = String(rel.tag_name || '').replace(/^v/, '');
       if (!/^\d+(\.\d+)*$/.test(v)) return;
       document.querySelectorAll('.ver').forEach(e => { e.textContent = 'v' + v; });
-      document.querySelectorAll('pre .v').forEach(e => { e.textContent = v; });
     })
     .catch(() => {});
 

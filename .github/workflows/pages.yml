@@ -2,7 +2,10 @@ name: Pages
 
 # Publishes docs/ (the project page, screenshots and user guide) to GitHub
 # Pages, with the demo build (npm run build:demo: the UI against a simulated
-# router) under demo/. Needs Settings > Pages > Source set to "GitHub Actions".
+# router) under demo/, and the latest release's packages under download/.
+# Needs Settings > Pages > Source set to "GitHub Actions". The Release workflow
+# runs this one after publishing (a release made with the workflow token
+# triggers no other workflow by itself).
 
 on:
   push:
@@ -38,6 +41,25 @@ jobs:
         run: |
           cp -r docs site
           cp -r dist-demo site/demo
+      # OpenWrt's wget (uclient-fetch) hangs on github.com download links: their
+      # Content-Security-Policy header line is longer than its 4 KB buffer. The
+      # latest release's packages are mirrored here under fixed names instead,
+      # so a router can download them itself.
+      - name: Latest release's packages under download/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p site/download
+          cd site/download
+          gh release download --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.apk' --pattern '*.ipk' --pattern SHA256SUMS
+          sha256sum -c SHA256SUMS
+          mv netui-agent-[0-9]*.apk netui-agent.apk
+          mv netui-agent_[0-9]*.ipk netui-agent.ipk
+          mv netui-[0-9]*.apk netui.apk
+          mv netui_[0-9]*.ipk netui.ipk
+          sha256sum netui.apk netui.ipk netui-agent.apk netui-agent.ipk > SHA256SUMS
+          ls -l
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:

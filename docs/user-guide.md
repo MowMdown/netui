@@ -50,15 +50,17 @@ yours is different, use your own wherever you see it.
 
 ## 2. Install netui
 
-Installing means copying one file to the router and running two commands on
-it. You type the commands in a **terminal**:
+Installing means signing in to the router and typing a few commands there.
+You type them in a **terminal**:
 
 - **Windows:** open *PowerShell* (search for it in the Start menu).
 - **macOS:** open *Terminal* (in Applications → Utilities).
 - **Linux:** open your terminal app.
 
-The commands below use `ssh` (to run a command on the router) and `scp` (to
-copy a file to it). Both come with Windows 10 and later, macOS and Linux.
+The commands below use `ssh`, which signs you in to the router. It comes with
+Windows 10 and later, macOS and Linux. The router needs internet access for
+the installation: if it has none yet, connect its internet port to your modem
+first.
 
 1. **Find out which file you need.** In the terminal, type:
 
@@ -71,35 +73,31 @@ copy a file to it). Both come with Windows 10 and later, macOS and Linux.
    OpenWrt; if you never set one, it just lets you in). Look at the line that
    starts with `DISTRIB_RELEASE`:
 
-   | It says | Download this file |
+   | It says | You need |
    |---|---|
-   | `25.12…` or `SNAPSHOT` | `netui-0.4.4-r1.apk` |
-   | `24.10…` | `netui_0.4.4-r1_all.ipk` |
+   | `25.12…` or `SNAPSHOT` | `netui.apk` |
+   | `24.10…` | `netui.ipk` |
 
-2. **Download the file** from the
-   [releases page](https://github.com/msjonker/netui/releases/latest) into your
-   Downloads folder.
-
-3. **Copy it to the router.** In the terminal, go to your Downloads folder
-   (`cd Downloads`) and type the line for your file:
-
-   ```sh
-   scp -O netui-0.4.4-r1.apk root@192.168.1.1:/tmp/       # 25.12 or SNAPSHOT
-   scp -O netui_0.4.4-r1_all.ipk root@192.168.1.1:/tmp/   # 24.10
-   ```
-
-4. **Install it.** Sign in to the router and install:
+2. **Download it to the router.** Sign in to the router, then type the
+   `wget` line for your file:
 
    ```sh
    ssh root@192.168.1.1
-   apk add --allow-untrusted /tmp/netui-0.4.4-r1.apk      # 25.12 or SNAPSHOT
-   opkg install /tmp/netui_0.4.4-r1_all.ipk               # 24.10
+   cd /tmp
+   wget https://msjonker.github.io/netui/download/netui.apk    # 25.12 or SNAPSHOT
+   wget https://msjonker.github.io/netui/download/netui.ipk    # 24.10
    ```
 
-   If it reports missing packages, the router needs internet access to fetch
-   them: connect it to your modem first.
+   This is always the latest version of netui.
 
-5. **Choose a password for netui.** Still signed in to the router, type:
+3. **Install it.** Still signed in to the router, type the line for your file:
+
+   ```sh
+   apk update && apk add --allow-untrusted netui.apk    # 25.12 or SNAPSHOT
+   opkg update && opkg install netui.ipk                # 24.10
+   ```
+
+4. **Choose a password for netui.** Still signed in to the router, type:
 
    ```sh
    netui-passwd
@@ -110,7 +108,7 @@ copy a file to it). Both come with Windows 10 and later, macOS and Linux.
    It is separate from the router's root password on purpose: netui can only
    do what netui needs.
 
-6. Type `exit` to leave the router.
+5. Type `exit` to leave the router.
 
 ## 3. Sign in and find your way around
 
@@ -370,10 +368,11 @@ If WiFi does not reach every room, add another OpenWrt router as an **access
 point** (an extra WiFi transmitter for the same network). netui manages it
 from your main router, so you set everything up in one place.
 
-1. **Prepare the second router.** Install the `netui-agent` file on it the
-   same way you installed netui ([step 2](#2-install-netui)), then sign in to
-   it and run `netui-agent prepare`. This changes nothing yet; it only makes
-   the router ready to be adopted.
+1. **Prepare the second router.** Install `netui-agent` on it the same way
+   you installed netui ([step 2](#2-install-netui)), with `netui-agent.apk` or
+   `netui-agent.ipk` in place of `netui.apk` or `netui.ipk`. Then, still
+   signed in to it, run `netui-agent prepare`. This changes nothing yet; it
+   only makes the router ready to be adopted.
 2. **Plug it in.** Connect any of its ports to a LAN port of your main router
    with a cable.
 3. **Adopt it.** Open **Devices** in netui. After a few seconds it appears
@@ -516,8 +515,9 @@ kept.
 password for `ssh` and LuCI. A new router has none, so anyone on your network
 could sign in to it: set one.
 
-**Updating netui itself.** Download the new file and install it as in
-[step 2](#2-install-netui). Your settings stay.
+**Updating netui itself.** Download and install it again as in
+[step 2](#2-install-netui): the download is always the latest version. Your
+settings stay.
 
 **Backups.** **Settings → System → Backup → Download** saves every setting in
 one file. Do this before big changes, and keep the file somewhere safe: it

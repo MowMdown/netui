@@ -19,19 +19,13 @@ access points and more, step by step.
 
 ## Quick start
 
-On a router running OpenWrt 25.12 with internet access: download
-`netui-0.4.4-r1.apk` from the [latest release](https://github.com/msjonker/netui/releases/latest)
-on your computer, then copy it to the router and install it:
+On a router running OpenWrt 25.12 with internet access, over ssh:
 
 ```sh
-scp -O netui-0.4.4-r1.apk root@192.168.1.1:/tmp/
-ssh root@192.168.1.1
-apk update && apk add --allow-untrusted /tmp/netui-0.4.4-r1.apk
+cd /tmp && wget https://msjonker.github.io/netui/download/netui.apk
+apk update && apk add --allow-untrusted netui.apk
 netui-passwd
 ```
-
-Download on your computer, not on the router: OpenWrt's `wget` currently
-hangs on GitHub download links.
 
 Then open **https://192.168.1.1/netui/** and sign in as `netui`. LuCI stays
 installed and keeps working, and `apk del netui` removes netui again. For
@@ -125,10 +119,10 @@ ssh root@192.168.1.1
 grep DISTRIB_RELEASE /etc/openwrt_release
 ```
 
-| `DISTRIB_RELEASE` | Package manager | Download |
+| `DISTRIB_RELEASE` | Package manager | Package |
 |---|---|---|
-| `25.12.x` or `SNAPSHOT` | apk | `netui-0.4.4-r1.apk` |
-| `24.10.x` | opkg | `netui_0.4.4-r1_all.ipk` |
+| `25.12.x` or `SNAPSHOT` | apk | `netui.apk` |
+| `24.10.x` | opkg | `netui.ipk` |
 
 Older releases (23.05 and before) are not supported.
 
@@ -148,19 +142,31 @@ machines. netui contains no compiled code, so other routers on 24.10 or 25.x
 should work too; please [open an issue](https://github.com/msjonker/netui/issues)
 with your router's model and OpenWrt version, whether it works or not.
 
-### 2. Download the package and copy it to the router
+### 2. Download the package to the router
 
-Download the file from the [latest release](https://github.com/msjonker/netui/releases/latest)
-on your computer, then copy it to the router's `/tmp` (on Windows, use PowerShell):
+If the router has internet access, download it on the router itself:
 
 ```sh
-scp -O netui-0.4.4-r1.apk root@192.168.1.1:/tmp/        # OpenWrt 25.x / snapshots
-scp -O netui_0.4.4-r1_all.ipk root@192.168.1.1:/tmp/    # OpenWrt 24.10
+cd /tmp
+wget https://msjonker.github.io/netui/download/netui.apk    # OpenWrt 25.x / snapshots
+wget https://msjonker.github.io/netui/download/netui.ipk    # OpenWrt 24.10
+```
+
+These links always serve the latest release, with checksums in
+[SHA256SUMS](https://msjonker.github.io/netui/download/SHA256SUMS). They are on
+the project site because OpenWrt's `wget` hangs on GitHub's own download links.
+
+Otherwise, download the file from the [latest release](https://github.com/msjonker/netui/releases/latest)
+on your computer and copy it to the router's `/tmp` under the short name
+(on Windows, use PowerShell):
+
+```sh
+scp -O netui-0.4.4-r1.apk root@192.168.1.1:/tmp/netui.apk        # OpenWrt 25.x / snapshots
+scp -O netui_0.4.4-r1_all.ipk root@192.168.1.1:/tmp/netui.ipk    # OpenWrt 24.10
 ```
 
 `-O` is needed because OpenWrt's SSH server (dropbear) does not support the newer
-SFTP-based copy. Downloading on the router itself does not work at the moment:
-OpenWrt's `wget` hangs on GitHub download links.
+SFTP-based copy.
 
 ### 3. Install it
 
@@ -170,11 +176,11 @@ can be installed) and install the file:
 ```sh
 # OpenWrt 25.x / snapshots
 apk update
-apk add --allow-untrusted /tmp/netui-0.4.4-r1.apk
+apk add --allow-untrusted /tmp/netui.apk
 
 # OpenWrt 24.10
 opkg update
-opkg install /tmp/netui_0.4.4-r1_all.ipk
+opkg install /tmp/netui.ipk
 ```
 
 The router needs internet access for this step unless LuCI is already installed
@@ -210,8 +216,8 @@ router itself (`ssh`, LuCI), in one reviewed change.
 Any other OpenWrt router (24.10 or 25.x) can become an access point managed
 from netui's **Devices** page. On that router:
 
-1. Install `netui-agent` the same way as above (`netui-agent-0.4.4-r1.apk` or
-   `netui-agent_0.4.4-r1_all.ipk` from the release).
+1. Install `netui-agent` the same way as above, with `netui-agent.apk` or
+   `netui-agent.ipk` in place of `netui.apk` or `netui.ipk`.
 2. Run `netui-agent prepare` and confirm. It turns the router into a plain
    access point: every port joins one LAN bridge, it gets its address from the
    gateway's DHCP, and its own DHCP server, IPv6 announcements and firewall go off.
