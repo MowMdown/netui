@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag like v0.4.5 to build the OpenWrt packages and publish a release:
-#   git tag v0.4.5 && git push origin v0.4.5
+# Push a tag like v0.4.6 to build the OpenWrt packages and publish a release:
+#   git tag v0.4.6 && git push origin v0.4.6
 # Run it by hand (Actions tab, or `gh workflow run release.yml`) for a dry run:
 # the packages are built as workflow artifacts and nothing is published.
 
