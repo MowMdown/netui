@@ -58,7 +58,7 @@ export function InternetPage() {
       {!ifaces.data || !network.data ? (
         <Spinner />
       ) : (
-        <div class="grid max-w-4xl grid-cols-1 gap-4">
+        <div class="grid grid-cols-1 gap-4">
           <NatNotice exposure={wanExposure(wan, ifaces.data)} />
           {viaLan && <LanUplinkCard uplink={viaLan} online={uplinkOnline(viaLan, devices.data)} />}
           {wan ? (

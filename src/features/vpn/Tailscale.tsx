@@ -16,6 +16,7 @@ import { zoneOfNetwork } from '../../model/policy';
 import {
   hasTailscaleZone,
   normalizeTailscale,
+  removeTailscaleOps,
   tailscaleFirewallOps,
   type TailscaleAccess,
 } from '../../model/tailscale';
@@ -99,6 +100,7 @@ export function TailscaleCard({
     );
   }
 
+  const leftover = ts.state === 'not-installed' ? removeTailscaleOps({ network, firewall }) : [];
   const current: TailscaleAccess = { share: ts.routes.length > 0, exitNode: ts.exitNode };
   const draft = access ?? current;
   const dirty = draft.share !== current.share || draft.exitNode !== current.exitNode;
@@ -144,10 +146,21 @@ export function TailscaleCard({
       }
     >
       {ts.state === 'not-installed' ? (
-        <AddonMissing addon="tailscale">
-          Reach your home network from anywhere, even when your internet provider shares its public address
-          (carrier-grade NAT), with no port to open. Needs about 26 MB of storage and a Tailscale account.
-        </AddonMissing>
+        <div class="space-y-3">
+          <AddonMissing addon="tailscale">
+            Reach your home network from anywhere, even when your internet provider shares its public address
+            (carrier-grade NAT), with no port to open. Needs about 26 MB of storage and a Tailscale account.
+          </AddonMissing>
+          {/* Removing the package leaves netui's interface and zone behind. */}
+          {leftover.length > 0 && (
+            <div class="flex flex-wrap items-center gap-3 text-xs text-muted">
+              Tailscale's firewall settings are still there from an earlier setup.
+              <Button disabled={apply.busy} onClick={() => void apply.start(leftover, PLAN)}>
+                Remove Them
+              </Button>
+            </div>
+          )}
+        </div>
       ) : ts.state === 'needs-login' || ts.state === 'daemon-down' ? (
         <div class="space-y-3">
           <p class="text-muted">

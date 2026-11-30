@@ -193,7 +193,7 @@ function Tools() {
 export function DiagnosticsPage() {
   return (
     <Page title="Diagnostics" subtitle="Check the internet connection and test reachability from the router">
-      <div class="grid max-w-4xl grid-cols-1 gap-4">
+      <div class="grid grid-cols-1 gap-4">
         <ConnectionCheck />
         <Tools />
       </div>

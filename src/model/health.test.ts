@@ -60,6 +60,20 @@ describe('runChecks', () => {
     expect(find(i, 'wan-input:wan')!.fix!.ops).toEqual([{ op: 'set', config: 'firewall', section: 'cfg03dc81', values: { input: 'REJECT' } }]);
   });
 
+  it('does not treat the Tailscale zone as the internet (it masquerades, input Accept)', () => {
+    const fw = values(wrxFirewall);
+    fw.netui_tailscale_zone = section('netui_tailscale_zone', 'zone', {
+      name: 'tailscale',
+      network: ['tailscale'],
+      input: 'ACCEPT',
+      output: 'ACCEPT',
+      forward: 'REJECT',
+      masq: '1',
+      mtu_fix: '1',
+    });
+    expect(ids(input({ firewall: fw }))).toEqual([]);
+  });
+
   it('flags input rules that open ssh or the web interface to the internet, not WireGuard', () => {
     const fw = values(wrxFirewall);
     fw.ssh = section('ssh', 'rule', { name: 'Allow-SSH', src: 'wan', proto: 'tcp', dest_port: '22', target: 'ACCEPT' });

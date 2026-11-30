@@ -237,6 +237,24 @@ describe('Tailscale', () => {
     expect(await within(card).findByText(/Needs about 26 MB of storage/)).toBeTruthy();
     expect(within(card).getByRole('button', { name: 'Install' })).toBeTruthy();
     expect(within(card).queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(within(card).queryByRole('button', { name: 'Remove Them' })).toBeNull();
+  });
+
+  it('removes the firewall settings an uninstalled Tailscale left behind', async () => {
+    const r = resetRouter();
+    const sec = (name: string, type: string, v: Record<string, string | string[]>) =>
+      ({ '.anonymous': false, '.index': 99, '.name': name, '.type': type, ...v });
+    r.configs.network!.tailscale = sec('tailscale', 'interface', { proto: 'none', device: 'tailscale0' });
+    r.configs.firewall!.netui_tailscale_zone = sec('netui_tailscale_zone', 'zone', { name: 'tailscale', network: ['tailscale'], input: 'ACCEPT', masq: '1' });
+    r.configs.firewall!.netui_tailscale_out = sec('netui_tailscale_out', 'forwarding', { src: 'lan', dest: 'tailscale' });
+    r.overrides.push((c) => (c.object === 'netui.tailscale' ? { installed: false } : undefined));
+    renderApp('#/settings/vpn');
+    const card = (await screen.findByRole('heading', { name: /^Tailscale/ })).closest('section')!;
+    fireEvent.click(await within(card).findByRole('button', { name: 'Remove Them' }));
+    await applyReviewed();
+    expect(r.configs.network!.tailscale).toBeUndefined();
+    expect(r.configs.firewall!.netui_tailscale_zone).toBeUndefined();
+    expect(r.configs.firewall!.netui_tailscale_out).toBeUndefined();
   });
 });
 

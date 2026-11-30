@@ -1,4 +1,4 @@
-import type { DeviceStatusMap, InterfaceDump, InterfaceStatus, SystemBoard, SystemInfo, UciConfig } from '../api/types';
+import type { DeviceStatusMap, InterfaceDump, InterfaceStatus, SystemBoard, SystemInfo, UciConfig, UciSection } from '../api/types';
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import {
   hostAt,
@@ -76,11 +76,23 @@ export function uplinkOnline(uplink: Uplink | undefined, devices?: DeviceStatusM
   return dev?.carrier !== false;
 }
 
+/**
+ * A zone that leads to the internet: named wan, or masquerading. Tailscale's
+ * zone masquerades too (LAN devices reach tailnet peers as the router) but is
+ * a private network of the user's own devices, not the internet.
+ */
+export function isUplinkZone(z: UciSection): boolean {
+  const name = str(z.name);
+  if (name === 'wan') return true;
+  if (z['.name'] === 'netui_tailscale_zone' || name === 'tailscale') return false;
+  return bool(z.masq, false);
+}
+
 /** Interfaces in the firewall's wan zone, or just "wan"/"wan6" without a firewall config. */
 export function wanNetworks(firewall: UciConfig | undefined): Set<string> {
   const out = new Set<string>();
   for (const z of firewall ? sectionsOfType(firewall, 'zone') : []) {
-    if (str(z.name) === 'wan' || bool(z.masq, false)) for (const n of list(z.network)) out.add(n);
+    if (isUplinkZone(z)) for (const n of list(z.network)) out.add(n);
   }
   if (out.size === 0) ['wan', 'wan6'].forEach((n) => out.add(n));
   return out;

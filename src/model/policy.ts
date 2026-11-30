@@ -9,6 +9,7 @@
 
 import type { UciConfig, UciSection, UciValue } from '../api/types';
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
+import { isUplinkZone } from './network';
 
 export const ROUTER = '@router';
 
@@ -57,7 +58,7 @@ function verdictOf(policy: string | undefined): Verdict {
 export function zoneList(fw: UciConfig): Zone[] {
   return sectionsOfType(fw, 'zone').map((z) => {
     const name = str(z.name) ?? z['.name'];
-    return { name, section: z['.name'], networks: list(z.network), internet: name === 'wan' || bool(z.masq, false) };
+    return { name, section: z['.name'], networks: list(z.network), internet: isUplinkZone(z) };
   });
 }
 
