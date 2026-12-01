@@ -352,10 +352,10 @@ export function SystemPage() {
           <RootPasswordCard />
         </div>
         <div class="space-y-4">
+          <AboutCard />
           <DeviceCard />
           <FirmwareCard />
           <AddonsCard />
-          <AboutCard />
         </div>
       </div>
     </Page>

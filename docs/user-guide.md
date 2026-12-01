@@ -515,9 +515,13 @@ kept.
 password for `ssh` and LuCI. A new router has none, so anyone on your network
 could sign in to it: set one.
 
-**Updating netui itself.** Download and install it again as in
-[step 2](#2-install-netui): the download is always the latest version. Your
-settings stay.
+**Updating netui itself.** The header shows **netui 0.x.y available** when a
+newer version is out (**Settings → System → About netui** shows the version
+you have). The card links to what's new and gives the three commands to run on
+the router over ssh; it is the same download and install as in
+[step 2](#2-install-netui). Your settings stay. To look for a new version, your
+browser (not the router) asks GitHub once a day; switch that off under **Check
+for updates automatically**, and use **Check Now** instead.
 
 **Backups.** **Settings → System → Backup → Download** saves every setting in
 one file. Do this before big changes, and keep the file somewhere safe: it

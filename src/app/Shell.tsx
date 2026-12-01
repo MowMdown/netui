@@ -3,12 +3,14 @@ import type { ComponentChildren } from 'preact';
 import { Link, useLocation } from 'wouter-preact';
 import { useDevices, useInterfaces, useSystemBoard } from '../api/queries';
 import { getSession } from '../api/ubus';
+import { NETUI_VERSION, useNetuiUpdate } from '../api/update';
 import { getTheme, setTheme, type Theme } from '../lib/theme';
 import { findUplink, uplinkOnline } from '../model/network';
 import {
   IconAccessPoint,
   IconClients,
   IconDashboard,
+  IconDownload,
   IconExternal,
   IconInsights,
   IconLog,
@@ -63,6 +65,28 @@ function InternetStatus() {
       <Dot tone={online ? 'ok' : 'bad'} />
       {online ? 'Internet' : 'Offline'}
     </span>
+  );
+}
+
+function UpdateHint() {
+  const { available } = useNetuiUpdate();
+  return available ? <span class="font-medium text-accent">{available.version} available</span> : null;
+}
+
+/** A newer netui is released: one pill in the header, to System > About. */
+function UpdatePill() {
+  const { available } = useNetuiUpdate();
+  if (!available) return null;
+  return (
+    <Link
+      href="/settings/system"
+      title={`netui ${available.version} is available (this is ${NETUI_VERSION})`}
+      class="inline-flex h-7 items-center gap-1.5 rounded-full bg-accent-soft px-2.5 text-xs font-medium text-accent hover:bg-accent hover:text-white"
+    >
+      <IconDownload size={14} />
+      <span class="hidden sm:inline">netui {available.version} available</span>
+      <span class="sm:hidden">Update</span>
+    </Link>
   );
 }
 
@@ -125,12 +149,16 @@ export function Shell({
             <span class="truncate text-muted">
               {board.data.hostname}
               <span class="ml-2 hidden text-xs text-faint md:inline">
-                {board.data.model} · OpenWrt {board.data.release.version}
+                {board.data.model} · OpenWrt {board.data.release.version} ·{' '}
+                <Link href="/settings/system" class="hover:text-fg" title="About netui and updates">
+                  netui {NETUI_VERSION}
+                </Link>
               </span>
             </span>
           )}
           <div class="flex-1" />
           <Search />
+          <UpdatePill />
           <InternetStatus />
           <Notifications />
           <details class="relative">
@@ -146,6 +174,10 @@ export function Shell({
                 Signed in as <span class="font-medium text-fg">{username}</span>
                 {readOnly && ' (read-only)'}
               </div>
+              <Link href="/settings/system" class="flex h-8 items-center justify-between rounded-md px-3 text-xs text-muted hover:bg-hover">
+                netui {NETUI_VERSION}
+                <UpdateHint />
+              </Link>
               <div class="px-3 pt-1 pb-2">
                 <Segmented
                   label="Theme"

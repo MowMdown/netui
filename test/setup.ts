@@ -40,3 +40,15 @@ const ctx2d = new Proxy(
   { get: (target, key) => (key in target ? target[key as keyof typeof target] : noop), set: () => true },
 );
 HTMLCanvasElement.prototype.getContext = (() => ctx2d) as unknown as HTMLCanvasElement['getContext'];
+
+// No test reaches the internet: the update check (src/api/update.ts) gets the
+// recorded latest release. Tests that need another answer stub fetch themselves.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (url.startsWith('https://api.github.com/')) {
+    const release = (await import('./fixtures/github/releases.latest.json')).default;
+    return new Response(JSON.stringify(release), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return realFetch(input, init);
+}) as typeof fetch;

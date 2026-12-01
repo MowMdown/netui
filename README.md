@@ -408,6 +408,12 @@ like the one `netui-passwd` creates.
 Download the new package and run the same install command as in step 3. Your
 settings and the `netui` login are kept.
 
+netui tells you when there is one: the header shows the new version, and
+**Settings → System → About netui** links to its release notes and lists the
+commands for your router. To find out, the browser (not the router) asks
+GitHub's API for the latest release at most once a day; **Check for updates
+automatically** on that card switches it off, per browser.
+
 ### Firmware updates
 
 **Settings → System → Firmware** checks for a newer OpenWrt and upgrades the
