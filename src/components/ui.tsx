@@ -193,6 +193,22 @@ export function Field({
   );
 }
 
+/**
+ * A button beside stacked Fields in a row (`flex items-start`): same padding
+ * and an invisible label line, so it lines up with the inputs, not with the
+ * bottom of a hint or error under them.
+ */
+export function FieldAction({ children }: { children: ComponentChildren }) {
+  return (
+    <div class="space-y-1.5 py-2.5">
+      <span aria-hidden="true" class="invisible pt-1.5 text-muted">
+        &nbsp;
+      </span>
+      <div>{children}</div>
+    </div>
+  );
+}
+
 /** A label + switch row. */
 export function ToggleRow({
   label,

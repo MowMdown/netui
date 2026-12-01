@@ -2,7 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import type { UciConfig } from '../../api/types';
 import { useApply } from '../../api/useApply';
 import { dmzOps, normalizeDmz } from '../../model/firewall';
-import { Banner, Button, Card, Field, Pill } from '../../components/ui';
+import { Banner, Button, Card, Field, FieldAction, Pill } from '../../components/ui';
 import { PLAN, type Host } from './shared';
 
 /**
@@ -59,7 +59,7 @@ export function DmzCard({
           </Banner>
         </div>
       )}
-      <div class="mt-3 flex flex-wrap items-end gap-3">
+      <div class="mt-3 flex flex-wrap items-start gap-3">
         <div class="min-w-64 flex-1">
           <Field
             label="Device"
@@ -82,9 +82,11 @@ export function DmzCard({
             )}
           </Field>
         </div>
-        <Button variant="primary" onClick={() => set(ip)} disabled={apply.busy || !ip || ip === dmz?.destIp}>
-          {dmz ? 'Apply Changes' : 'Turn On'}
-        </Button>
+        <FieldAction>
+          <Button variant="primary" onClick={() => set(ip)} disabled={apply.busy || !ip || ip === dmz?.destIp}>
+            {dmz ? 'Apply Changes' : 'Turn On'}
+          </Button>
+        </FieldAction>
       </div>
     </Card>
   );

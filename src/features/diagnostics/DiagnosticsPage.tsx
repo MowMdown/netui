@@ -4,7 +4,7 @@ import { runTool, type Tool } from '../../api/diagnostics';
 import { checkSteps, isTarget, parseLookup, parsePing, type CheckInput, type StepState } from '../../model/diagnostics';
 import { normalizeWan } from '../../model/internet';
 import { lanUplink, wanNetworks } from '../../model/network';
-import { Button, Card, Dot, Field, Page, Spinner } from '../../components/ui';
+import { Button, Card, Dot, Field, FieldAction, Page, Spinner } from '../../components/ui';
 
 const TONE: Record<StepState, 'ok' | 'warn' | 'bad' | 'neutral'> = {
   ok: 'ok',
@@ -157,7 +157,7 @@ function Tools() {
 
   return (
     <Card title="Tools">
-      <form class="flex flex-wrap items-end gap-3" onSubmit={run}>
+      <form class="flex flex-wrap items-start gap-3" onSubmit={run}>
         <div class="w-40">
           <Field label="Tool" stacked>
             {(id) => (
@@ -187,9 +187,11 @@ function Tools() {
             )}
           </Field>
         </div>
-        <Button variant="primary" type="submit" disabled={running || !valid}>
-          Run
-        </Button>
+        <FieldAction>
+          <Button variant="primary" type="submit" disabled={running || !valid}>
+            Run
+          </Button>
+        </FieldAction>
       </form>
       {running && (
         <p class="mt-3 inline-flex items-center gap-2 text-muted">
