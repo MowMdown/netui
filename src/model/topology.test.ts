@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { AssocStation, DhcpLeases, HostHints, IwinfoInfo } from '../api/types';
+import type { AssocStation, DhcpLeases, HostHints, InterfaceDump, IwinfoInfo } from '../api/types';
 import wrxLeases from '../../test/fixtures/ubus/dl-wrx36/plain/luci-rpc.getDHCPLeases.json';
 import wrxHints from '../../test/fixtures/ubus/dl-wrx36/plain/luci-rpc.getHostHints.json';
 import wrxInfo0 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy0-ap0.json';
 import wrxInfo1 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy1-ap0.json';
 import { fixtures, wrxFixtures } from '../../test/fixtures';
 import { mergeClients } from './clients';
-import { findUplink, localSubnets, normalizeSystem, routerMacs } from './network';
+import labApDump from '../../test/fixtures/ubus/ap/tl-wdr4300/network.interface.dump.json';
+import { findUplink, lanUplink, localSubnets, normalizeSystem, routerMacs } from './network';
 import { normalizeSwitch } from './ports';
 import { buildTopology, channelWidth, isPresent } from './topology';
 import { normalizeWifi } from './wifi';
@@ -80,6 +81,24 @@ describe('buildTopology on the DL-WRX36', () => {
     expect(t.radios[1]!.clients).toEqual([]);
     expect(t.otherWireless).toEqual([]);
     expect(t.wired[0]!.clients.map((c) => c.mac)).not.toContain(PHONE);
+  });
+});
+
+describe('buildTopology on an access point', () => {
+  it('is online through the LAN although the WAN port has no cable', () => {
+    const wrx = wrxFixtures('plain');
+    const sw = normalizeSwitch(wrx.uci.network(), wrx.uci.firewall(), wrx.deviceStatus(), wrx.board());
+    expect(sw.ports.find((p) => p.role === 'wan')?.carrier).toBe(false);
+    const uplink = lanUplink(labApDump as InterfaceDump, new Set(['wan', 'wan6']));
+    expect(buildTopology({ uplink, viaLan: true, sw, clients: [] }).internet).toMatchObject({
+      online: true,
+      viaLan: true,
+      iface: 'lan',
+      address: '192.168.1.174',
+      gateway: '192.168.1.1',
+    });
+    // The same uplink on a gateway still needs the WAN port's link.
+    expect(buildTopology({ uplink, sw, clients: [] }).internet.online).toBe(false);
   });
 });
 

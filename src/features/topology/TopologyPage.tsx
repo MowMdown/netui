@@ -1,12 +1,12 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo } from 'preact/hooks';
 import { Link } from 'wouter-preact';
-import { firstError, useDeviceLinks, useDeviceRadios, useInterfaces, useManagedDevices, useSystemBoard, useSystemInfo } from '../../api/queries';
+import { firstError, useDeviceLinks, useUci, useDeviceRadios, useInterfaces, useManagedDevices, useSystemBoard, useSystemInfo } from '../../api/queries';
 import { uplinkLabel, uplinkOf } from '../../model/mesh';
 import type { ManagedDevice } from '../../api/types';
 import { useClients, useSwitch } from '../../model/hooks';
 import { displayName } from '../../model/clients';
-import { findUplink, normalizeSystem } from '../../model/network';
+import { findUplink, lanUplink, networkLabel, normalizeSystem, wanNetworks } from '../../model/network';
 import { buildTopology, type TopoClient, type TopoRadio } from '../../model/topology';
 import { formatDuration } from '../../lib/format';
 import { IconAccessPoint, IconEthernet, IconGlobe, IconRouter, IconWifi, SignalBars } from '../../components/icons';
@@ -180,18 +180,20 @@ export function TopologyPage() {
   const { sw, error: swError } = useSwitch();
   const { clients, wifi } = useClients();
   const aps = useManagedDevices();
+  // An access point reaches the internet through a LAN network (another router's).
+  const firewall = useUci('firewall');
 
-  const topo = useMemo(
-    () =>
-      buildTopology({
-        system: board.data && info.data ? normalizeSystem(board.data, info.data) : undefined,
-        uplink: ifaces.data ? findUplink(ifaces.data) : undefined,
-        sw,
-        wifi,
-        clients,
-      }),
-    [board.data, info.data, ifaces.data, sw, wifi, clients],
-  );
+  const topo = useMemo(() => {
+    const viaLan = ifaces.data ? lanUplink(ifaces.data, wanNetworks(firewall.data)) : undefined;
+    return buildTopology({
+      system: board.data && info.data ? normalizeSystem(board.data, info.data) : undefined,
+      uplink: viaLan ?? (ifaces.data ? findUplink(ifaces.data) : undefined),
+      viaLan: !!viaLan,
+      sw,
+      wifi,
+      clients,
+    });
+  }, [board.data, info.data, ifaces.data, firewall.data, sw, wifi, clients]);
 
   const loading = !board.data || !ifaces.data;
   const wiredCount = topo.wired.reduce((n, g) => n + g.clients.length, 0);
@@ -212,7 +214,7 @@ export function TopologyPage() {
               title="Internet"
               subtitle={
                 internet.online
-                  ? `${internet.address ?? ''}${internet.gateway ? ` via ${internet.gateway}` : ''}`
+                  ? `${internet.viaLan && internet.iface ? `Through the ${networkLabel(internet.iface)} · ` : ''}${internet.address ?? ''}${internet.gateway ? ` via ${internet.gateway}` : ''}`
                   : internet.iface
                     ? `No connection on ${internet.iface.toUpperCase()}`
                     : 'No uplink configured'

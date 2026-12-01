@@ -40,7 +40,7 @@ export interface TopoRadio {
 }
 
 export interface Topology {
-  internet: { online: boolean; iface?: string; address?: string; gateway?: string; proto?: string };
+  internet: { online: boolean; viaLan: boolean; iface?: string; address?: string; gateway?: string; proto?: string };
   gateway: { name?: string; model?: string; firmware?: string; uptime?: number };
   ports: TopoPort[];
   /** Wired clients by network. */
@@ -53,6 +53,8 @@ export interface Topology {
 export interface TopologyInput {
   system?: SystemSummary;
   uplink?: Uplink;
+  /** The uplink is a LAN another router gives a gateway (this router is an access point). */
+  viaLan?: boolean;
   sw?: Switch;
   wifi?: WifiModel;
   clients: Client[];
@@ -79,7 +81,7 @@ function topoClient(c: Client): TopoClient {
   return { mac: c.mac, name: displayName(c), ip: c.ip, signal: c.wireless?.signal, ssid: c.wireless?.ssid };
 }
 
-export function buildTopology({ system, uplink, sw, wifi, clients }: TopologyInput): Topology {
+export function buildTopology({ system, uplink, viaLan = false, sw, wifi, clients }: TopologyInput): Topology {
   const present = clients.filter(isPresent);
 
   const radios: TopoRadio[] = (wifi?.radios ?? []).map((r) => {
@@ -126,8 +128,10 @@ export function buildTopology({ system, uplink, sw, wifi, clients }: TopologyInp
 
   return {
     internet: {
-      // Static WANs stay up without a cable; trust the port's link too.
-      online: !!uplink?.up && !!uplink.gateway && sw?.ports.find((p) => p.role === 'wan')?.carrier !== false,
+      // Static WANs stay up without a cable; trust the port's link too. An
+      // access point's WAN port is unused, so its link says nothing.
+      online: !!uplink?.up && !!uplink.gateway && (viaLan || sw?.ports.find((p) => p.role === 'wan')?.carrier !== false),
+      viaLan,
       iface: uplink?.name,
       address: uplink?.address,
       gateway: uplink?.gateway,
