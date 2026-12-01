@@ -5,6 +5,7 @@ import { recorded, seedDevices } from '../../../test/fakeReads/devices';
 import { seedPackages } from '../../../test/fakeReads/packages';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
+import { asAccessPoint } from '../../../test/accessPoint';
 import { pick } from '../../../test/dom';
 import { wrxFixtures } from '../../../test/fixtures';
 import usteerJson from '../../../test/fixtures/ubus/bench-v2/gateway.uci.get.usteer.json';
@@ -42,6 +43,20 @@ describe('Devices', () => {
     expect(rows).toContainEqual(expect.stringMatching(/^5 GHzWiFi \+ mesh3680 MHz/));
     expect(rows).toContainEqual(expect.stringMatching(/^2\.4 GHzWiFi120 MHz/));
     expect(rows).toContainEqual(expect.stringMatching(/^5 GHzOff/));
+  });
+
+  it('names the WAN as this router\'s uplink on a gateway', async () => {
+    renderApp('#/devices');
+    const table = await screen.findByRole('table', { name: 'Devices' });
+    await waitFor(() => expect(within(table).getAllByRole('row')[1]!.textContent).toContain('Internet (WAN)'));
+  });
+
+  it('says the internet comes through the LAN on a router used as an access point', async () => {
+    asAccessPoint(router);
+    renderApp('#/devices');
+    const table = await screen.findByRole('table', { name: 'Devices' });
+    await waitFor(() => expect(within(table).getAllByRole('row')[1]!.textContent).toContain('Through the LAN'));
+    expect(within(table).getAllByRole('row')[1]!.textContent).not.toContain('WAN');
   });
 
   it('adopts a pending access point and copies the WiFi once it is back online', async () => {

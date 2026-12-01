@@ -576,7 +576,9 @@ is online. If it is not, open **Settings → Diagnostics → Run Check**: it
 tests the cable, the address from your provider, the internet and name
 lookup in turn, and says what to do about the first one that fails. Restart
 your modem, check the cable between modem and router, then look at
-**Settings → Internet**. **Diagnostics** can also *ping*, *trace the route
+**Settings → Internet**. On a router used as an access point (its internet
+comes through the LAN from your main router), the check tests the link to the
+main router and the address it gave instead. **Diagnostics** can also *ping*, *trace the route
 to* or *look up* any name or address from the router. If the router is online
 but one device is not, open that device in **Client Devices** and check it is
 not blocked.

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
+import { asAccessPoint } from '../../../test/accessPoint';
 import rec from '../../../test/fixtures/ubus/dl-wrx36/plain/file.exec.diagnostics.json';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
@@ -38,6 +39,27 @@ describe('Diagnostics', () => {
       '/usr/bin/nslookup openwrt.org',
     ]);
     expect(router.writes()).toHaveLength(0);
+  });
+
+  it('checks an access point through the LAN, not its unplugged WAN', async () => {
+    asAccessPoint(router);
+    router.overrides.push((c) =>
+      c.object !== 'file' ? undefined : c.args.command === '/usr/bin/nslookup' ? rec.nslookupOk : rec.pingOk,
+    );
+    renderApp('#/settings/diagnostics');
+    const card = (await screen.findByRole('heading', { name: 'Connection check' })).closest('section')!;
+    await within(card).findByText(/link to the main router/);
+    await runCheck(card);
+    await within(card).findByText(/internet connection works/);
+    expect(within(card).getByText('Link to the main router')).toBeTruthy();
+    expect(within(card).getByText('192.168.1.174')).toBeTruthy();
+    expect(within(card).queryByText(/WAN port/)).toBeNull();
+    // The main router, then the internet, then a name.
+    expect(execs()).toEqual([
+      '/bin/ping -c 3 -W 2 192.168.1.1',
+      '/bin/ping -c 3 -W 2 1.1.1.1',
+      '/usr/bin/nslookup openwrt.org',
+    ]);
   });
 
   it('tries a second address and gives advice when the internet does not answer', async () => {

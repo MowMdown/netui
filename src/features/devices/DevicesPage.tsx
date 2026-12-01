@@ -12,11 +12,13 @@ import {
   usePendingDevices,
   useSystemBoard,
   useSystemInfo,
+  useUci,
   useWifiState,
 } from '../../api/queries';
 import type { ManagedDevice, PendingDevice } from '../../api/types';
 import { firmwareVersion, sortDevices } from '../../model/devices';
 import { uplinkLabel, uplinkOf } from '../../model/mesh';
+import { lanUplink, networkLabel, wanNetworks } from '../../model/network';
 import { formatDuration } from '../../lib/format';
 import { normalizeMac } from '../../lib/mac';
 import { IconAccessPoint, IconRouter } from '../../components/icons';
@@ -31,7 +33,11 @@ function GatewayRow() {
   const wifi = useWifiState({ assoc: true });
   const clients = wifi.devices.reduce((n, d) => n + (d.stations?.length ?? 0), 0);
   // Its LAN address, like the access points' rows; the page may be open by name or over a VPN.
-  const lan = useInterfaces(false).data?.interface.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address;
+  const ifaces = useInterfaces(false).data;
+  const lan = ifaces?.interface.find((i) => i.interface === 'lan')?.['ipv4-address']?.[0]?.address;
+  // Used as an access point: the internet comes through a LAN network (another router's).
+  const firewall = useUci('firewall');
+  const viaLan = ifaces ? lanUplink(ifaces, wanNetworks(firewall.data)) : undefined;
   return (
     <tr class="cursor-pointer" onClick={() => navigate('/')}>
       <td>
@@ -42,7 +48,7 @@ function GatewayRow() {
       <td><span class="inline-flex items-center gap-1.5"><Dot tone="ok" /> Online</span></td>
       <td>{board.data?.model ?? '—'}</td>
       <td><Pill tone="accent">Gateway</Pill></td>
-      <td>Internet (WAN)</td>
+      <td>{viaLan ? `Through the ${networkLabel(viaLan.name)}` : 'Internet (WAN)'}</td>
       <td class="font-mono">{lan ?? location.hostname}</td>
       <td>{clients}</td>
       <td>{info.data ? formatDuration(info.data.uptime) : '—'}</td>

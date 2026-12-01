@@ -55,9 +55,15 @@ export interface Step {
 }
 
 export interface CheckInput {
-  /** WAN port link: false without a cable (undefined: unknown, e.g. PPPoE or a modem port without carrier info). */
+  /**
+   * The router is an access point: it reaches the internet through a LAN
+   * network another router gives a gateway, so the steps check the link,
+   * address and gateway there instead of on the WAN.
+   */
+  viaLan?: boolean;
+  /** Uplink link (WAN port, or the LAN bridge): false without one (undefined: unknown, e.g. PPPoE or a modem port without carrier info). */
   carrier?: boolean;
-  /** The WAN's IPv4 address, if it has one. */
+  /** The uplink's IPv4 address, if it has one. */
   address?: string;
   gateway?: string;
   gatewayPing?: PingResult;
@@ -72,6 +78,24 @@ const LABELS: Record<Step['id'], string> = {
   gateway: 'Modem or provider gateway answers',
   internet: 'Internet reachable',
   dns: 'Names resolve (DNS)',
+};
+
+const LAN_LABELS: Record<Step['id'], string> = {
+  cable: 'Link to the main router',
+  address: 'Address from the main router',
+  gateway: 'Main router answers',
+  internet: 'Internet reachable',
+  dns: 'Names resolve (DNS)',
+};
+
+const LAN_ADVICE: Record<Step['id'], string> = {
+  cable: 'Nothing links this access point to the main router. Check the cable to it, or the mesh link if it connects over WiFi.',
+  address:
+    'This access point has no address on the LAN. Check that the main router hands out addresses on this network, or the LAN settings here.',
+  gateway:
+    'The main router does not answer pings. Some block them; the next step tells whether the internet works anyway.',
+  internet: 'Nothing on the internet answers. Check the main router’s internet connection.',
+  dns: 'The internet works but names do not resolve. Check the DNS servers in this access point’s LAN settings, or on the main router.',
 };
 
 const ADVICE: Record<Step['id'], string> = {
@@ -89,9 +113,9 @@ const ADVICE: Record<Step['id'], string> = {
 export function checkSteps(i: CheckInput): Step[] {
   const step = (id: Step['id'], state: StepState, detail?: string): Step => ({
     id,
-    label: LABELS[id],
+    label: (i.viaLan ? LAN_LABELS : LABELS)[id],
     state,
-    detail: state === 'fail' || state === 'warn' ? ADVICE[id] : detail,
+    detail: state === 'fail' || state === 'warn' ? (i.viaLan ? LAN_ADVICE : ADVICE)[id] : detail,
   });
   const steps: Step[] = [];
   let blocked = false;

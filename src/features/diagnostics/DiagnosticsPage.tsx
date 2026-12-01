@@ -3,6 +3,7 @@ import { useDevices, useInterfaces, useUci } from '../../api/queries';
 import { runTool, type Tool } from '../../api/diagnostics';
 import { checkSteps, isTarget, parseLookup, parsePing, type CheckInput, type StepState } from '../../model/diagnostics';
 import { normalizeWan } from '../../model/internet';
+import { lanUplink, wanNetworks } from '../../model/network';
 import { Button, Card, Dot, Field, Page, Spinner } from '../../components/ui';
 
 const TONE: Record<StepState, 'ok' | 'warn' | 'bad' | 'neutral'> = {
@@ -22,16 +23,31 @@ function ConnectionCheck() {
   const [input, setInput] = useState<CheckInput | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string>();
+  // An access point reaches the internet through a LAN network (another router's), not its WAN.
+  const viaLan = useMemo(
+    () => (ifaces.data ? lanUplink(ifaces.data, wanNetworks(firewall.data)) : undefined),
+    [ifaces.data, firewall.data],
+  );
 
   const run = async () => {
-    const wan = network.data && normalizeWan(network.data, firewall.data);
-    const live = ifaces.data?.interface.find((i) => i.interface === wan?.section);
-    const gateway = live?.route?.find((r) => r.target === '0.0.0.0' && r.mask === 0)?.nexthop;
-    let state: CheckInput = {
-      carrier: wan && wan.proto !== 'pppoe' ? devices.data?.[wan.port]?.carrier : undefined,
-      address: live?.up ? live['ipv4-address']?.[0]?.address : undefined,
-      gateway,
-    };
+    let state: CheckInput;
+    if (viaLan) {
+      state = {
+        viaLan: true,
+        carrier: viaLan.device ? devices.data?.[viaLan.device]?.carrier : undefined,
+        address: viaLan.up ? viaLan.address : undefined,
+        gateway: viaLan.gateway,
+      };
+    } else {
+      const wan = network.data && normalizeWan(network.data, firewall.data);
+      const live = ifaces.data?.interface.find((i) => i.interface === wan?.section);
+      state = {
+        carrier: wan && wan.proto !== 'pppoe' ? devices.data?.[wan.port]?.carrier : undefined,
+        address: live?.up ? live['ipv4-address']?.[0]?.address : undefined,
+        gateway: live?.route?.find((r) => r.target === '0.0.0.0' && r.mask === 0)?.nexthop,
+      };
+    }
+    const gateway = state.gateway;
     const show = (more: Partial<CheckInput>) => setInput((state = { ...state, ...more }));
     setError(undefined);
     setRunning(true);
@@ -65,7 +81,9 @@ function ConnectionCheck() {
     >
       {!steps ? (
         <p class="text-muted">
-          Checks the cable, the address from your provider, the internet and name lookup, in that order.
+          {viaLan
+            ? 'Checks the link to the main router, the address it gave this access point, the internet and name lookup, in that order.'
+            : 'Checks the cable, the address from your provider, the internet and name lookup, in that order.'}
         </p>
       ) : (
         <ol class="space-y-2.5">

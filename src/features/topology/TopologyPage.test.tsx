@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
-import { resetRouter } from '../../../test/fakeRouter';
+import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { wireless } from '../../../test/wireless';
+import { asAccessPoint } from '../../../test/accessPoint';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
 
@@ -46,5 +47,13 @@ describe('Topology', () => {
     location.hash = '#/topology';
     fireEvent.click(await screen.findByRole('link', { name: '5 GHz radio settings' }));
     await waitFor(() => expect(location.hash).toBe('#/settings/wifi'));
+  });
+
+  it('shows an access point online through the LAN although its WAN port has no cable', async () => {
+    asAccessPoint(router);
+    const main = await openTopology();
+    const internet = await within(main).findByRole('link', { name: 'Internet settings' });
+    await within(internet).findByText('Through the LAN · 192.168.1.174 via 192.168.1.1');
+    expect(within(internet).getByText('Online')).toBeTruthy();
   });
 });
