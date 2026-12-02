@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { acceptHandoff,
   buildHandoffUrl,
+  markTab,
+  planTimeout,
+  wakeableSleep,
   completeHandoff,
   runApply,
   takeHandoff,
@@ -8,7 +11,7 @@ import { acceptHandoff,
   type ApplyDeps,
   type ApplyPhase,
 } from './apply';
-import { getSession } from './ubus';
+import { getSession, saveSession } from './ubus';
 import { onSessionExpired, SessionExpiredError, TransportError, UbusError, type Session } from './ubus';
 
 const session: Session = { id: 'sid', username: 'netui', timeoutMs: 300_000, expiresAt: 0 };
@@ -143,7 +146,7 @@ describe('runApply', () => {
 
   it('hands the session over to the new address once it answers', async () => {
     const probe = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
-    const h = harness({ probe });
+    const h = harness({ probe, markTab: () => 'a'.repeat(32) });
 
     const result = await h.run({ packages: ['network'], newAddress: '192.168.2.1', returnTo: '/settings/networks' });
 
@@ -152,6 +155,7 @@ describe('runApply', () => {
     expect(h.deps.confirm).not.toHaveBeenCalled();
     const url = vi.mocked(h.deps.navigate).mock.calls[0]![0];
     expect(url).toMatch(/^http:\/\/192\.168\.2\.1\/netui\/#\/settings\/networks\?netui-handoff=/);
+    expect(JSON.parse(atob(decodeURIComponent(url.split('netui-handoff=')[1]!))).tab).toBe('a'.repeat(32));
   });
 
   it('when the new address never answers, reports the rollback and reverts at the old address', async () => {
@@ -171,6 +175,47 @@ describe('runApply', () => {
     await expect(h.run({ packages: ['network'], newAddress: '192.168.1.1' })).resolves.toEqual({
       outcome: 'confirmed',
     });
+  });
+
+  it('waits out a reconnect: a subnet move answers only after the user replugs the cable', async () => {
+    // Bench, DL-WRX36: the wired laptop kept its old address for good and only
+    // reached 10.0.0.1 after a reconnect, 6 s later here.
+    let t0 = 0;
+    const h = harness({ probe: vi.fn(async () => h.deps.now() - t0 > 50_000) });
+    t0 = h.start;
+    const result = await h.run({ packages: ['network'], newAddress: '10.0.0.1', timeoutS: 90, reconnect: ['replug'] });
+    expect(h.deps.apply).toHaveBeenCalledWith(90);
+    expect(result.outcome).toBe('redirected');
+  });
+
+  it('opened by name, confirms in place when the name still leads to the router', async () => {
+    const h = harness({
+      location: { protocol: 'http:', host: 'router.lan', hostname: 'router.lan', port: '', pathname: '/netui/' },
+    });
+    const result = await h.run({ packages: ['network'], newAddress: '192.168.1.254' });
+    expect(result).toEqual({ outcome: 'confirmed' });
+    expect(h.deps.navigate).not.toHaveBeenCalled();
+  });
+
+  it('opened by name, follows the router to the new address once the name stops working', async () => {
+    const h = harness({
+      location: { protocol: 'http:', host: 'router.lan', hostname: 'router.lan', port: '', pathname: '/netui/' },
+      confirm: vi.fn().mockRejectedValue(unreachable()),
+      probe: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+    });
+    const result = await h.run({ packages: ['network'], newAddress: '192.168.1.254' });
+    expect(result.outcome).toBe('redirected');
+    expect(vi.mocked(h.deps.navigate).mock.calls[0]![0]).toMatch(/^http:\/\/192\.168\.1\.254\/netui\/#/);
+  });
+
+  it('opened by name, stops when the router already rolled back', async () => {
+    const h = harness({
+      location: { protocol: 'http:', host: 'router.lan', hostname: 'router.lan', port: '', pathname: '/netui/' },
+      confirm: vi.fn().mockRejectedValue(new UbusError(5, 'uci', 'confirm')),
+    });
+    const result = await h.run({ packages: ['network'], newAddress: '192.168.1.254' });
+    expect(result).toEqual({ outcome: 'rolledback', address: '192.168.1.254' });
+    expect(h.deps.probe).not.toHaveBeenCalled();
   });
 });
 
@@ -245,10 +290,60 @@ describe('handoff', () => {
     expect(getSession()).toBeNull();
     expect(await acceptHandoff(h, async (id) => id === sid)).toBe(true);
     expect(getSession()).toMatchObject({ id: sid, readOnly: false });
-    // A tab that already has a session keeps it.
+    // A tab that already has a live session keeps it.
     expect(await acceptHandoff({ ...h, session: { ...h.session, id: 'f'.repeat(32) } }, async () => true)).toBe(false);
     expect(getSession()?.id).toBe(sid);
     sessionStorage.clear();
+  });
+
+  it('takes its own session back: the router moved away and back again in one tab', async () => {
+    // Bench, DL-WRX36: 192.168.1.1 -> 10.0.0.1 -> 192.168.1.1 in one tab. The
+    // first address still had the session stored, so the handoff back was
+    // refused, nothing confirmed, and the router rolled back.
+    const h = takeHandoff(fakeWindow(buildHandoffUrl(loc, '10.0.0.1', valid(Date.now()))))!;
+    sessionStorage.clear();
+    expect(await acceptHandoff(h, async (id) => id === sid)).toBe(true);
+    // Still checked with the router.
+    expect(await acceptHandoff(h, async () => false)).toBe(false);
+    expect(await acceptHandoff(h, async (id) => id === sid)).toBe(true);
+    expect(getSession()).toMatchObject({ id: sid, readOnly: false });
+    sessionStorage.clear();
+  });
+
+  it('takes over a live stored session only in the tab that handed over', async () => {
+    // Bench, DL-WRX36: 192.168.1.1 -> 10.0.0.1 (signed in again there) -> 192.168.1.1
+    // in one tab. The first address still held the original session, alive on
+    // the router, so the handoff was refused and the router rolled back.
+    const tab = markTab({ name: '' });
+    expect(tab).toMatch(/^[0-9a-f]{32}$/);
+    const h = takeHandoff(fakeWindow(buildHandoffUrl(loc, '10.0.0.1', { ...valid(Date.now()), tab })))!;
+    expect(h.tab).toBe(tab);
+    const stored = 'e'.repeat(32);
+    const admin = async (id: string) => id === sid;
+
+    sessionStorage.clear();
+    saveSession({ ...session, id: stored, expiresAt: Date.now() + 60_000 });
+    // A link (no mark in this tab, or someone else's mark) changes nothing.
+    expect(await acceptHandoff(h, admin, { name: '' })).toBe(false);
+    expect(await acceptHandoff(h, admin, { name: 'netui-handoff:' + '0'.repeat(32) })).toBe(false);
+    expect(await acceptHandoff({ ...h, tab: undefined }, admin, { name: 'netui-handoff:' })).toBe(false);
+    expect(getSession()?.id).toBe(stored);
+
+    // The tab that handed over: taken, and the mark is used up.
+    const win = { name: 'netui-handoff:' + tab };
+    expect(await acceptHandoff(h, admin, win)).toBe(true);
+    expect(win.name).toBe('');
+    expect(getSession()?.id).toBe(sid);
+    // Still only an admin's session.
+    saveSession({ ...session, id: stored, expiresAt: Date.now() + 60_000 });
+    expect(await acceptHandoff(h, async () => false, { name: 'netui-handoff:' + tab })).toBe(false);
+    sessionStorage.clear();
+  });
+
+  it('drops a malformed mark', () => {
+    const h = takeHandoff(fakeWindow(buildHandoffUrl(loc, '10.0.0.1', { ...valid(Date.now()), tab: 'not-hex' })));
+    expect(h).not.toBeNull();
+    expect(h!.tab).toBeUndefined();
   });
 
   it('ignores a garbled handoff', () => {
@@ -273,5 +368,62 @@ describe('handoff', () => {
       { confirm: vi.fn().mockRejectedValue(new UbusError(5, 'uci', 'confirm')), sleep: async () => {}, now: () => 0 },
     );
     expect(result).toEqual({ outcome: 'rolledback' });
+  });
+});
+
+describe('planTimeout', () => {
+  it('defaults to 30 seconds', () => {
+    expect(planTimeout({})).toBe(30);
+    expect(planTimeout({ timeoutS: 120 })).toBe(120);
+  });
+});
+
+describe('wakeableSleep', () => {
+  function targets(hidden = false) {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { hidden });
+    return { win: win as unknown as Window, doc: doc as unknown as Document & { hidden: boolean }, raw: { win, doc } };
+  }
+
+  it('ends early when the device is back online', async () => {
+    vi.useFakeTimers();
+    const { win, doc } = targets();
+    let done = false;
+    void wakeableSleep(60_000, win, doc).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(done).toBe(false);
+    win.dispatchEvent(new Event('online'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('ends early when the page comes back to the foreground, not when it leaves', async () => {
+    vi.useFakeTimers();
+    const { win, doc } = targets(true);
+    let done = false;
+    void wakeableSleep(60_000, win, doc).then(() => (done = true));
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(false);
+    (doc as { hidden: boolean }).hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it('otherwise sleeps the full time and leaves no listeners behind', async () => {
+    vi.useFakeTimers();
+    const { win, doc } = targets();
+    const remove = vi.spyOn(win, 'removeEventListener');
+    let done = false;
+    void wakeableSleep(1_500, win, doc).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1_499);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+    expect(remove).toHaveBeenCalledWith('online', expect.any(Function));
+    vi.useRealTimers();
   });
 });

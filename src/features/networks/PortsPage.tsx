@@ -46,14 +46,26 @@ function GatewayPortForm({
     plan.profiles[port.name] = next;
     return plan;
   };
+  // This port leaves the network the page was opened over: a device plugged
+  // into it keeps its old address until it reconnects.
+  const leavesMgmt = (next: PortProfile) => !!mgmt && port.profile.native === mgmt.vid && next.native !== mgmt.vid;
+  const movedTo = (next: PortProfile) => (next.native !== undefined ? vlanLabel(sw, next.native) : undefined);
+  const reconnectHint = (next: PortProfile) => {
+    const to = movedTo(next);
+    return to
+      ? `If this device is plugged into ${port.name}, unplug its cable and plug it back in now so it gets an address on ${to}. If ${to} cannot reach the router, the change is undone.`
+      : undefined;
+  };
   const warnings = (next: PortProfile) => {
     if (!mgmt) return null;
-    if (port.profile.native === mgmt.vid && next.native !== mgmt.vid) {
+    if (leavesMgmt(next)) {
       return (
         <div class="pb-2">
           <Banner tone="warn" role="status">
-            You reached this page over {mgmt.name}. If this computer is plugged into {port.name}, it loses access; the router
-            then reverts on its own after 30 seconds.
+            You reached this page over {mgmt.name}. If this computer is plugged into {port.name},{' '}
+            {movedTo(next)
+              ? `it moves to ${movedTo(next)}: reconnect its cable after applying.`
+              : 'it loses access and the router undoes the change when the safety timer runs out.'}
           </Banner>
         </div>
       );
@@ -86,13 +98,15 @@ function GatewayPortForm({
       }
       warnings={warnings}
       busy={apply.busy}
-      onApply={(next) =>
+      onApply={(next) => {
+        const hint = leavesMgmt(next) ? reconnectHint(next) : undefined;
         void apply.start(switchOps(sw, planFor(next), network), {
           disruptive: true,
           returnTo: '/settings/ports',
           onConfirmed: onClose,
-        })
-      }
+          ...(hint ? { reconnect: [hint] } : {}),
+        });
+      }}
       onClose={onClose}
     />
   );

@@ -16,6 +16,11 @@ export function formatIPv4(n: number): string {
   return [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.');
 }
 
+/** location.hostname is a name (router.lan, localhost), not an IPv4 or IPv6 address. */
+export function isHostName(host: string): boolean {
+  return host !== '' && !isIPv4(host) && !host.includes(':') && !host.startsWith('[');
+}
+
 export function isIPv4(value: string): boolean {
   return parseIPv4(value) !== null;
 }

@@ -165,6 +165,18 @@ three steps, so a mistake can never cut you off for good:
 
 ![Reviewing a change before it is applied](screenshots/apply-review.png)
 
+Some changes disconnect your computer or phone in a way it does not recover
+from by itself: a new WiFi name or password, moving a network to other
+addresses (say from 192.168.1.x to 10.0.0.x), moving the port your cable is
+in to another network, or a 5 GHz channel that needs a radar check (marked
+**DFS**; the WiFi on it pauses for about a minute). For those, the review
+says what to do (join the renamed WiFi, unplug and replug your cable, or
+turn WiFi off and on) and the safety timer is longer: 90 seconds, or 2
+minutes for a radar check. Do it while netui waits; as soon as it reaches
+the router again it confirms the change, and follows the router to its new
+address if it moved. If you do nothing, the router puts everything back; if
+you had already reconnected, reconnect once more.
+
 If the router undid a change, netui tells you. Look at what you changed, and
 try again more carefully, or ask for help.
 
@@ -570,7 +582,9 @@ your WiFi. The sections move to a bar along the bottom.
 
 **netui says the router undid my change.** That is the safety timer at work
 (see [How changes work](#4-how-changes-work)): the change cut off netui's
-connection to the router. Your network is as it was before.
+connection to the router. Your network is as it was before. If the review
+asked you to reconnect (a new WiFi name or password, new addresses), try
+again and reconnect while netui waits.
 
 **I forgot the netui password.** Sign in to the router with `ssh
 root@192.168.1.1` and run `netui-passwd` again to set a new one.

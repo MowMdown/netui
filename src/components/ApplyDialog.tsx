@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import type { ApplyPhase, ApplyResult } from '../api/apply';
+import { planTimeout, type ApplyPhase, type ApplyPlan, type ApplyResult } from '../api/apply';
 import type { UciChange, UciSection } from '../api/types';
+import { isHostName } from '../lib/ip';
 import type { ApplyController } from '../api/useApply';
 import { Modal } from './overlay';
 import { Banner, Button, Spinner, cx } from './ui';
@@ -244,7 +245,19 @@ function phaseText(p: ApplyPhase, target: string) {
   }
 }
 
-function resultView(r: ApplyResult, target: string) {
+/** What the user may have to do to get this device back, while the change waits for confirmation. */
+function ReconnectSteps({ plan }: { plan: ApplyPlan }) {
+  if (!plan.reconnect?.length) return null;
+  return (
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-sm" aria-label="Reconnect this device">
+      {plan.reconnect.map((r) => (
+        <li key={r}>{r}</li>
+      ))}
+    </ul>
+  );
+}
+
+function resultView(r: ApplyResult, target: string, plan: ApplyPlan) {
   switch (r.outcome) {
     case 'confirmed':
       return <Banner tone="ok" role="status">Changes applied.</Banner>;
@@ -263,6 +276,7 @@ function resultView(r: ApplyResult, target: string) {
             ? `${cap(target)} did not answer at ${r.address}, so it reverted to the previous settings. `
             : `${cap(target)} could not be reached after the change, so it reverted to the previous settings. `}
           Nothing was changed.
+          {plan.reconnect?.length ? ' If you reconnected this device, reconnect it once more to get back on the previous settings.' : ''}
         </Banner>
       );
     default:
@@ -323,13 +337,31 @@ export function ApplyDialog({
         ) : (
           <>
             <ChangeList changes={s.changes} label={sectionLabel} />
+            {s.plan.cutoff?.map((c) => (
+              <div key={c} class="mt-3">
+                <Banner tone="warn" role="status">
+                  {c}
+                </Banner>
+              </div>
+            ))}
+            {s.plan.reconnect?.length ? (
+              <div class="mt-3">
+                <Banner role="status">
+                  This change may disconnect this device.
+                  <ReconnectSteps plan={s.plan} />
+                </Banner>
+              </div>
+            ) : null}
             <p class="mt-4 text-xs text-muted">
-              {cap(target)} applies these with a 30 second safety timer and reverts them on its own unless netui can reach it
-              afterwards and confirm.
+              {cap(target)} applies these with a {planTimeout(s.plan)} second safety timer and reverts them on its own unless netui
+              can reach it afterwards and confirm.
               {s.plan.newAddress && (
                 <>
                   {' '}
-                  This moves the router to <strong class="text-fg">{s.plan.newAddress}</strong>; netui will follow it there.
+                  This moves the router to <strong class="text-fg">{s.plan.newAddress}</strong>;{' '}
+                  {isHostName(location.hostname)
+                    ? 'if the name stops leading to it, netui follows it there.'
+                    : 'netui will follow it there.'}
                 </>
               )}
             </p>
@@ -346,6 +378,15 @@ export function ApplyDialog({
           <Spinner class="mt-0.5" />
           <p role="status">{phaseText(s.phase, target)}</p>
         </div>
+        {s.phase.phase !== 'applying' && s.phase.phase !== 'reverting' && s.plan.reconnect?.length ? (
+          <div class="pb-3">
+            <Banner tone="warn" role="status">
+              If this device lost its connection:
+              <ReconnectSteps plan={s.plan} />
+              netui confirms the change as soon as it reaches {target} again.
+            </Banner>
+          </div>
+        ) : null}
       </Modal>
     );
   }
@@ -371,7 +412,7 @@ export function ApplyDialog({
           )
         }
       >
-        <div class="py-2">{resultView(s.result, target)}</div>
+        <div class="py-2">{resultView(s.result, target, s.plan)}</div>
         {s.failedServices && (
           <p class="pb-2 text-xs text-warn" role="status">
             Saved, but updating {s.failedServices.join(', ')} failed.{' '}

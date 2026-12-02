@@ -134,7 +134,7 @@ export interface Network {
   uptime?: number;
 }
 
-function readAddress(s: Record<string, unknown>): Pick<Network, 'address' | 'prefix' | 'addressForm' | 'extraAddresses'> {
+export function readAddress(s: Record<string, unknown>): Pick<Network, 'address' | 'prefix' | 'addressForm' | 'extraAddresses'> {
   const raw = s.ipaddr;
   const netmask = str(s.netmask);
   if (Array.isArray(raw)) {
@@ -371,10 +371,14 @@ export function networkDraft(n: Network): NetworkDraft {
  */
 export function moveDraft(d: NetworkDraft, address: string, prefix: number): NetworkDraft {
   const next = { ...d, address, prefix };
-  const oldNet = d.address && networkAddress(d.address, d.prefix);
-  if (!oldNet || !isIPv4(address)) return next;
-  const s = hostOffset(d.rangeStart, oldNet, d.prefix);
-  const e = hostOffset(d.rangeEnd, oldNet, d.prefix);
+  if (!isIPv4(address)) return next;
+  // Mid-typing, the previous keystroke's address is no address at all
+  // ("10.0.0."): then the pool keeps its place within its own subnet.
+  const oldNet = isIPv4(d.address) ? networkAddress(d.address, d.prefix) : null;
+  const offset = (ip: string) =>
+    !isIPv4(ip) ? null : oldNet ? hostOffset(ip, oldNet, d.prefix) : hostOffset(ip, ip, d.prefix);
+  const s = offset(d.rangeStart);
+  const e = offset(d.rangeEnd);
   if (s !== null) next.rangeStart = hostAt(address, prefix, s) ?? d.rangeStart;
   if (e !== null) next.rangeEnd = hostAt(address, prefix, e) ?? d.rangeEnd;
   return next;

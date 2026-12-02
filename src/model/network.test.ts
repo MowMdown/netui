@@ -221,6 +221,14 @@ describe('network editing', () => {
     ]);
   });
 
+  it('moves the pool when the new address is typed character by character', () => {
+    const { lan } = load();
+    let d = networkDraft(lan);
+    // Clear the field, then type: every value before the last is no address.
+    for (const typed of ['', '1', '10', '10.', '10.0', '10.0.', '10.0.0', '10.0.0.', '10.0.0.1']) d = moveDraft(d, typed, d.prefix);
+    expect(d).toMatchObject({ address: '10.0.0.1', rangeStart: '10.0.0.100', rangeEnd: '10.0.0.249' });
+  });
+
   it('writes start/limit from the range and ignore when disabling', () => {
     const { network, dhcp, lan } = load();
     const d = { ...networkDraft(lan), rangeStart: '10.231.1.10', rangeEnd: '10.231.1.19', leasetime: '1h' };

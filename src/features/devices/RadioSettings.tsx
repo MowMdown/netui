@@ -4,8 +4,9 @@ import { applyOnDevice } from '../../api/devices';
 import { deviceKeys, useDeviceRadioCaps, useDeviceRadios, useDeviceWireless } from '../../api/queries';
 import type { UciConfig } from '../../api/types';
 import { apRadios, ROLE_LABEL, type ApRadio } from '../../model/devices';
-import { channelOptions, TX_LABEL, txLevelOf, txPowerFor, widthChoices, type TxLevel } from '../../model/radio';
+import { channelOptions, needsRadarCheck, TX_LABEL, txLevelOf, txPowerFor, widthChoices, type TxLevel } from '../../model/radio';
 import { radioDraft, radioOps, type RadioDraft } from '../../model/wifi';
+import { RADAR_TIMEOUT_S } from '../../api/apply';
 import { Modal } from '../../components/overlay';
 import { Banner, Button, Empty, Field, Spinner } from '../../components/ui';
 
@@ -31,11 +32,16 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
   // Only channel, width and power are per device; enable and country follow the gateway.
   const ops = useMemo(() => radioOps({ ...radioDraft(radio), channel: draft.channel, htmode: draft.htmode, txpower: draft.txpower }, radio, wireless), [draft, radio, wireless]);
 
+  // A new channel or width restarts the radio; on a DFS channel it then listens
+  // for radar for about a minute, longer than the usual rollback window.
+  const restarts = draft.channel !== radio.channel || draft.htmode !== (radio.htmode ?? '');
+  const radar = restarts && radio.role !== 'off' ? needsRadarCheck(radio.band, draft.channel, draft.htmode || radio.htmode) : false;
+
   const apply = async () => {
     setBusy(true);
     setError(null);
     try {
-      await applyOnDevice(mac, ops);
+      await applyOnDevice(mac, ops, radar ? RADAR_TIMEOUT_S : undefined);
       await qc.invalidateQueries({ queryKey: deviceKeys.radios(mac) });
       onClose();
     } catch (e) {
@@ -115,10 +121,20 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
             </Field>
           </>
         )}
-        <p class="text-xs text-muted">
-          The access point restarts this radio; its clients reconnect within seconds. If it cannot be reached afterwards it
-          reverts on its own.
-        </p>
+        {radar ? (
+          <Banner tone="warn" role="status">
+            {radar === 'maybe'
+              ? 'On Auto the radio may pick a channel that needs a radar check'
+              : `Channel ${draft.channel} needs a radar check`}
+            : this radio stays off the air for about a minute, then its clients reconnect. If this device uses it, netui
+            waits up to {RADAR_TIMEOUT_S / 60} minutes for it to come back.
+          </Banner>
+        ) : (
+          <p class="text-xs text-muted">
+            The access point restarts this radio; its clients reconnect within seconds. If it cannot be reached afterwards it
+            reverts on its own.
+          </p>
+        )}
         {error && (
           <Banner tone="bad" role="alert">
             {error}

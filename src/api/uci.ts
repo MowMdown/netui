@@ -29,16 +29,19 @@ export type UciPackage =
   | 'cloudflared'
   | 'uhttpd';
 
+/** Committed values only (not what is staged), with credentials masked as HIDDEN_VALUE: plugin netui.config. */
+export async function getCommittedConfig(config: string): Promise<UciConfig> {
+  const r = await read<{ values?: UciConfig; error?: string }>('netui.config', 'get', { config });
+  if (!r.values) throw new UbusError(UbusStatus.NOT_FOUND, 'netui.config', 'get');
+  return r.values;
+}
+
 /**
  * A whole config. Read-only users have no `uci` access: they read through
  * netui.config, which leaves out passwords and keys (shown as HIDDEN_VALUE).
  */
 export async function getConfig(config: string): Promise<UciConfig> {
-  if (getSession()?.readOnly) {
-    const r = await read<{ values?: UciConfig; error?: string }>('netui.config', 'get', { config });
-    if (!r.values) throw new UbusError(UbusStatus.NOT_FOUND, 'netui.config', 'get');
-    return r.values;
-  }
+  if (getSession()?.readOnly) return getCommittedConfig(config);
   const r = await read<UciGet>('uci', 'get', { config });
   return r.values;
 }

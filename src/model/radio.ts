@@ -22,6 +22,26 @@ export function isDfs(mhz: number): boolean {
 }
 
 /**
+ * Whether a 5 GHz radio on `channel` at the width in `htmode` (e.g. HE80)
+ * spans a channel that needs radar detection: it then stays off the air for
+ * 60-70 s whenever it starts (measured on the DL-WRX36, channel 52, US).
+ * 'maybe' on Auto: hostapd's channel selection may pick a DFS channel
+ * (acs_exclude_dfs is off by default).
+ */
+export function needsRadarCheck(band: string | undefined, channel: string, htmode: string | undefined): boolean | 'maybe' {
+  if (band !== '5g') return false;
+  if (channel === 'auto' || channel === '') return 'maybe';
+  const ch = Number(channel);
+  if (!Number.isInteger(ch)) return false;
+  const width = Math.max(20, Number(/\d+/.exec(htmode ?? '')?.[0] ?? 20));
+  const span = width / 5;
+  const base = ch >= 149 ? 149 : 36;
+  const first = base + Math.floor((ch - base) / span) * span;
+  for (let c = first; c < first + span; c += 4) if (isDfs(5000 + 5 * c)) return true;
+  return false;
+}
+
+/**
  * Auto plus every channel the regulatory domain allows on this band. Keeps an
  * unlisted current value; it is only flagged once the list has loaded.
  */

@@ -12,6 +12,7 @@
 //   - an invalid session is -32002 (SessionExpiredError), never a bare 6.
 
 import * as uci from './uci';
+import { isHostName } from '../lib/ip';
 import { canConfirm, expireSession, getSession, saveSession, SessionExpiredError, TransportError, UbusError, UbusStatus, type Session } from './ubus';
 
 export interface ApplyPlan {
@@ -30,9 +31,26 @@ export interface ApplyPlan {
   onConfirmed?: () => void;
   /**
    * Rollback window in seconds (default 30). Longer for changes whose effect
-   * takes time to settle, such as spanning tree on the LAN bridge.
+   * takes time to settle, such as spanning tree on the LAN bridge, or that
+   * need the user to reconnect this device.
    */
   timeoutS?: number;
+  /**
+   * What the user may have to do so this device reaches the router again (join
+   * the renamed WiFi, replug the cable): shown in the review and while waiting.
+   */
+  reconnect?: string[];
+  /** Ways this device may lose the router for good, warned about in the review. */
+  cutoff?: string[];
+}
+
+/** Rollback window when the user may have to reconnect this device by hand (model/reconnect.ts). */
+export const RECONNECT_TIMEOUT_S = 90;
+/** Rollback window for a radar check: 60-70 s off the air, then devices rejoin. */
+export const RADAR_TIMEOUT_S = 120;
+
+export function planTimeout(plan: Pick<ApplyPlan, 'timeoutS'>): number {
+  return plan.timeoutS ?? uci.APPLY_TIMEOUT_S;
 }
 
 export type ApplyPhase =
@@ -65,6 +83,11 @@ export interface ApplyDeps {
   now(): number;
   navigate(url: string): void;
   session(): Session | null;
+  /**
+   * Mark this tab for a handoff and return the mark (window.name survives the
+   * navigation to the new address; see acceptHandoff). Optional in tests.
+   */
+  markTab?(): string;
   /** Current origin's host and URL pieces, for building the handoff URL. */
   location: Pick<Location, 'protocol' | 'host' | 'hostname' | 'port' | 'pathname'>;
 }
@@ -88,7 +111,7 @@ export async function runApply(
 ): Promise<ApplyResult> {
   onPhase({ phase: 'applying' });
   const started = deps.now();
-  const timeoutS = plan.timeoutS ?? uci.APPLY_TIMEOUT_S;
+  const timeoutS = planTimeout(plan);
   const deadline = started + timeoutS * 1000;
 
   try {
@@ -140,15 +163,30 @@ async function handOff(
 ): Promise<ApplyResult> {
   onPhase({ phase: 'probing', address, deadline });
   const s = deps.session();
+  // Opened by name (router.lan): the name may already lead to the new address,
+  // or to an address this change did not touch. Then confirm right here.
+  const byName = isHostName(deps.location.hostname);
   // Leave enough time for the new page to load and confirm.
   while (s && deps.now() < deadline - SAFETY_MS * 3) {
+    if (byName) {
+      try {
+        await deps.confirm();
+        return { outcome: 'confirmed' };
+      } catch (err) {
+        if (err instanceof SessionExpiredError) return expiredMidApply(deadline);
+        if (err instanceof UbusError && (err.status === UbusStatus.NO_DATA || err.status === UbusStatus.PERMISSION_DENIED)) break;
+        if (!(err instanceof TransportError)) throw err;
+      }
+    }
     if (await deps.probe(address)) {
+      const tab = deps.markTab?.();
       const url = buildHandoffUrl(deps.location, address, {
         session: s,
         from: deps.location.host,
         deadline,
         packages: [...plan.packages],
         returnTo: plan.returnTo ?? '/',
+        ...(tab ? { tab } : {}),
       });
       deps.navigate(url);
       return { outcome: 'redirected', url };
@@ -229,6 +267,18 @@ export interface Handoff {
   deadline: number;
   packages: string[];
   returnTo: string;
+  /** The mark the sending page left in window.name (markTab). */
+  tab?: string;
+}
+
+const TAB_PREFIX = 'netui-handoff:';
+const TAB = /^[0-9a-f]{32}$/;
+
+/** Leave a random mark in window.name, which stays with the tab across addresses. */
+export function markTab(win: Pick<Window, 'name'> = window): string {
+  const tab = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  win.name = TAB_PREFIX + tab;
+  return tab;
 }
 
 export function buildHandoffUrl(loc: ApplyDeps['location'], address: string, h: Handoff): string {
@@ -241,7 +291,7 @@ export function buildHandoffUrl(loc: ApplyDeps['location'], address: string, h: 
 // A handoff arrives in a URL, which any web page can link to, so nothing in
 // it is trusted beyond its shape: the session must also pass acceptHandoff().
 
-/** The longest apply window (the mesh's 90 s) plus room for the new page to load. */
+/** The longest window a handoff can have (a subnet move's or the mesh's 90 s) plus room for the new page to load. */
 export const HANDOFF_MAX_MS = 120_000;
 const SID = /^[0-9a-f]{32}$/;
 // host[:port]: an IPv4 address, a bracketed IPv6 address or a host name.
@@ -267,6 +317,7 @@ function cleanHandoff(raw: unknown, now: number): Handoff | null {
     deadline: h.deadline,
     packages: [...h.packages],
     returnTo,
+    ...(typeof h.tab === 'string' && TAB.test(h.tab) ? { tab: h.tab } : {}),
   };
 }
 
@@ -293,9 +344,21 @@ export function takeHandoff(win: Pick<Window, 'location' | 'history'> = window, 
  * confirm changes, which only an admin's session can. A link carrying anyone
  * else's session (a viewer's, a made-up one) is dropped, so a web page cannot
  * sign the tab into another account or put up a fake rollback notice.
+ *
+ * Except in the tab that handed over: one that moved the router away and back
+ * again still has a session stored for this address (sessionStorage is per
+ * address), often still alive on the router. That tab carries the mark it left
+ * in window.name before navigating (markTab), which a plain link does not.
  */
-export async function acceptHandoff(h: Handoff, check: (sid: string) => Promise<boolean> = canConfirm): Promise<boolean> {
-  if (getSession()) return false;
+export async function acceptHandoff(
+  h: Handoff,
+  check: (sid: string) => Promise<boolean> = canConfirm,
+  win: Pick<Window, 'name'> = window,
+): Promise<boolean> {
+  const ours = !!h.tab && win.name === TAB_PREFIX + h.tab;
+  if (win.name.startsWith(TAB_PREFIX)) win.name = '';
+  const own = getSession();
+  if (own && own.id !== h.session.id && !ours) return false;
   if (!(await check(h.session.id))) return false;
   saveSession({ ...h.session, readOnly: false });
   return true;
@@ -343,16 +406,39 @@ export async function probeAddress(address: string, loc: Location = window.locat
   }
 }
 
+/**
+ * Sleep that ends early when the device gets a network back or the page comes
+ * back to the foreground: right after the user rejoins a WiFi or replugs a
+ * cable, or returns from a phone's settings app (which pauses the page).
+ */
+export function wakeableSleep(ms: number, win: Pick<Window, 'addEventListener' | 'removeEventListener'> = window, doc: Pick<Document, 'addEventListener' | 'removeEventListener' | 'hidden'> = document): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      win.removeEventListener('online', done);
+      doc.removeEventListener('visibilitychange', shown);
+      resolve();
+    };
+    const shown = () => {
+      if (!doc.hidden) done();
+    };
+    const timer = setTimeout(done, ms);
+    win.addEventListener('online', done);
+    doc.addEventListener('visibilitychange', shown);
+  });
+}
+
 export function browserDeps(): ApplyDeps {
   return {
     apply: (t) => uci.applyWithRollback(t),
     confirm: () => uci.confirm(),
     revert: (p) => uci.revert(p, { deferExpiry: true }),
     probe: (a) => probeAddress(a),
-    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    sleep: (ms) => wakeableSleep(ms),
     now: () => Date.now(),
     navigate: (url) => window.location.assign(url),
     session: getSession,
+    markTab: () => markTab(),
     location: window.location,
   };
 }

@@ -6,6 +6,7 @@ import { useApply } from "../../api/useApply";
 import { useUci } from "../../api/queries";
 import { useNetworks, useSwitch } from "../../model/hooks";
 import { inUse, validateVid, vlanOf, type Switch } from "../../model/ports";
+import { isHostName } from "../../lib/ip";
 import {
   createNetworkOps,
   deleteBlocker,
@@ -611,7 +612,9 @@ function NetworkForm({
     // If this page was loaded from the address being changed, follow it.
     void apply.start(ops, {
       disruptive: addressChanged || vidChanged || v6Changed,
-      newAddress: addressChanged && viaThis ? draft.address : undefined,
+      // Opened by name, the page may be on this network too: the handoff
+      // confirms in place first and only moves if the name stopped working.
+      newAddress: addressChanged && (viaThis || isHostName(location.hostname)) ? draft.address : undefined,
       returnTo: "/settings/networks",
       onConfirmed: onClose,
     });
@@ -732,8 +735,8 @@ function NetworkForm({
                     {location.hostname === n.address
                       ? ` This page will move to ${draft.address} and confirm from there.`
                       : ""}{" "}
-                    If the router is not reachable afterwards it reverts in 30
-                    seconds.
+                    If netui cannot reach the router afterwards, the router
+                    undoes the change on its own.
                   </Banner>
                 )
               }
