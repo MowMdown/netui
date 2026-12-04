@@ -419,3 +419,69 @@ describe('WiFi broadcast by access points only', () => {
     expect(bands).toEqual(['2.4 GHz', '5 GHz']);
   });
 });
+
+describe('WiFi broadcast from the router or the access points: the form', () => {
+  const seedAp = async () => {
+    const { seedDevices, recorded } = await import('../../../test/fakeReads/devices');
+    seedDevices(router, { managed: [recorded.device] });
+  };
+  const broadcastFrom = (form: HTMLElement) =>
+    (within(form).getAllByRole('radio').find((r) => (r as HTMLInputElement).checked)!.closest('label')!.textContent ?? '').split("This router's")[0];
+  const bands = (form: HTMLElement) =>
+    within(form)
+      .getAllByRole('checkbox')
+      .map((c) => `${c.closest('label')!.textContent}${(c as HTMLInputElement).checked ? ' ✓' : ''}`);
+
+  it('follows the bands after Reset', async () => {
+    await seedAp();
+    const form = await open('Home');
+    fireEvent.click(within(form).getByRole('radio', { name: /Access points only/ }));
+    expect(bands(form)).toEqual(['2.4 GHz ✓', '5 GHz ✓']);
+    fireEvent.click(within(form).getByRole('button', { name: 'Reset' }));
+    expect(broadcastFrom(form)).toBe('This router and its access points');
+    expect(bands(form)).toEqual(['2.4 GHz ✓', '5 GHz ✓']);
+  });
+
+  it('moves an access-point-only WiFi back to this router', async () => {
+    await seedAp();
+    const w = wireless();
+    w.home2!.device = 'netui_aps_2g';
+    w.home5!.device = 'netui_aps_5g';
+    resetRouter({ wireless: w });
+    await seedAp();
+    const form = await open('Home');
+    expect(broadcastFrom(form)).toBe('Access points only');
+    fireEvent.click(within(form).getByRole('radio', { name: /This router and its access points/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply Changes' }));
+    await applyReviewed();
+    expect(ifaces().filter((s) => s.ssid === 'Home').map((s) => s.device).sort()).toEqual(['radio0', 'radio1']);
+  });
+
+  it('shows the bands of a WiFi on both sides, so they can be unticked', async () => {
+    await seedAp();
+    const w = wireless();
+    w.home5!.device = 'netui_aps_5g';
+    resetRouter({ wireless: w });
+    await seedAp();
+    const form = await open('Home');
+    expect(broadcastFrom(form)).toBe('This router and its access points');
+    expect(bands(form)).toEqual(['2.4 GHz ✓', '5 GHz', '5 GHz(access points) ✓']);
+    fireEvent.click(within(form).getByRole('checkbox', { name: /5 GHz\(access points\)/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Apply Changes' }));
+    await applyReviewed();
+    expect(ifaces().filter((s) => s.ssid === 'Home').map((s) => s.device)).toEqual(['radio0']);
+  });
+
+  it('does not say an access-point-only WiFi is down when the access points cannot be asked', async () => {
+    const w = wireless();
+    w.home2!.device = 'netui_aps_2g';
+    w.home5!.device = 'netui_aps_5g';
+    resetRouter({ wireless: w });
+    await seedAp();
+    router.overrides.push((c) => (c.object === 'netui.devices' && (c.method === 'batch' || c.method === 'call') ? { error: 'unreachable' } : undefined));
+    renderApp('#/settings/wifi', fastDeps());
+    const row = (await screen.findByText('Home')).closest('tr')!;
+    await waitFor(() => expect(row.textContent).toContain('On access points'));
+    expect(row.textContent).not.toContain('Not running');
+  });
+});

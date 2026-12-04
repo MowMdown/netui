@@ -139,8 +139,8 @@ export function apOnlyBand(device: string | undefined): Band | undefined {
   return b === '2g' || b === '5g' || b === '6g' ? b : undefined;
 }
 
-/** The bands offered for access-point-only WiFi, as Radio entries for the band chooser. */
-export const AP_ONLY_RADIOS: Radio[] = (['2g', '5g'] as const).map((band) => ({
+/** Every access-point-only band, as Radio entries (sync knows 6 GHz too). */
+export const AP_ONLY_ALL: Radio[] = (['2g', '5g', '6g'] as const).map((band) => ({
   section: apOnlyRadio(band),
   apsOnly: true,
   band,
@@ -149,9 +149,25 @@ export const AP_ONLY_RADIOS: Radio[] = (['2g', '5g'] as const).map((band) => ({
   channel: 'auto',
 }));
 
+/** The bands offered for access-point-only WiFi (few access points have 6 GHz). */
+export const AP_ONLY_RADIOS: Radio[] = AP_ONLY_ALL.filter((r) => r.band !== '6g');
+
 function apOnlyRadioFor(device: string): Radio | undefined {
-  const band = apOnlyBand(device);
-  return band && (AP_ONLY_RADIOS.find((r) => r.band === band) ?? { ...AP_ONLY_RADIOS[0]!, section: device, band, bandLabel: BAND_LABEL[band] });
+  return AP_ONLY_ALL.find((r) => r.section === device);
+}
+
+/**
+ * The bands the form offers: this router's radios, or the access points'
+ * bands, plus any band the WiFi is on already that the other list lacks (a
+ * WiFi on both, 6 GHz on the access points), so it can be seen and unticked.
+ */
+export function bandChoices(own: Radio[], apsOnly: boolean, selected: string[]): Radio[] {
+  const base = apsOnly ? AP_ONLY_RADIOS : own;
+  const extra = selected
+    .filter((r) => !base.some((b) => b.section === r))
+    .map((r) => own.find((x) => x.section === r) ?? apOnlyRadioFor(r))
+    .filter((r): r is Radio => !!r);
+  return [...base, ...extra];
 }
 
 /**

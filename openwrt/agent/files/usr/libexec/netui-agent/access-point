@@ -21,6 +21,13 @@ BEFORE=/etc/netui-agent/before
 # the settings from before netui with netui's own.
 save() {
 	[ -f "$BEFORE/config/network" ] && return 0
+	# Set up by an older netui-agent, which kept nothing: what it has now is
+	# netui's (its WiFi, addresses, root password), not what it had before.
+	# Keep nothing rather than call that "before".
+	if [ -f /etc/netui-agent/adopted.json ] || [ -f /etc/netui-agent/cert.json ] ||
+		uci -q show wireless | grep -q '^wireless\.netui_'; then
+		return 0
+	fi
 	umask 077
 	mkdir -p /etc/netui-agent
 	tmp="$BEFORE.new"

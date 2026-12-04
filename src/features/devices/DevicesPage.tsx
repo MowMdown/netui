@@ -91,10 +91,14 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
   const unchecked = pending.data?.unchecked ?? 0;
   const qc = useQueryClient();
   const [rescanning, setRescanning] = useState(false);
+  const [rescanError, setRescanError] = useState<string | null>(null);
   const rescan = async () => {
     setRescanning(true);
+    setRescanError(null);
     try {
       qc.setQueryData(deviceKeys.pending, await discoverDevices(true));
+    } catch (e) {
+      setRescanError(e instanceof Error ? e.message : String(e));
     } finally {
       setRescanning(false);
     }
@@ -115,6 +119,13 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
         </span>
       }
     >
+      {rescanError && (
+        <div class="px-5 pt-3">
+          <Banner tone="bad" role="alert">
+            Could not scan again: {rescanError}
+          </Banner>
+        </div>
+      )}
       {list.length === 0 ? (
         <Empty>
           No access points waiting. On another OpenWrt router, install the <code>netui-agent</code> package, run{' '}

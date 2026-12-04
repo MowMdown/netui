@@ -57,15 +57,20 @@ export async function forgetDevice(mac: string, restore = false) {
 
 /**
  * The settings an access point kept from before adoption, or null when it
- * has none (adopted by a netui-agent before 0.4.9, whose ACL refuses the
- * call: "Access denied") or cannot be asked: either way nothing to restore.
+ * has none: nothing saved, or a netui-agent before 0.4.9, whose ACL refuses
+ * the call ("Access denied", recorded in bench-v2/netui.devices.call.
+ * netui.agent.backup.old-agent.json; a gateway without it in its relay
+ * allowlist says "not allowed"). Anything else (no answer) throws: forgetting
+ * it is final, so "nothing to restore" must not be a guess.
  */
 export async function deviceBackup(mac: string): Promise<DeviceBackup | null> {
   try {
     const b = await relay<DeviceBackup>(mac, 'netui.agent', 'backup');
     return b.error ? null : b;
-  } catch {
-    return null;
+  } catch (e) {
+    if (e instanceof UbusError) return null;
+    if (e instanceof DeviceError && (e.message === 'Access denied' || e.message === 'not allowed')) return null;
+    throw e;
   }
 }
 

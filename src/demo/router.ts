@@ -382,6 +382,29 @@ export class DemoRouter {
     );
   }
 
+  /**
+   * An access point's WiFi as sync leaves it (netui-devices sync_wifi): its
+   * own networks, and the gateway's LAN WiFi (on this router's radios or for
+   * access points only) on its radio for the same band, as netui_<section>.
+   */
+  private apWifiConfig(ap: Ap): UciConfig {
+    const own = ap.uci.committed('wireless');
+    const out: UciConfig = Object.fromEntries(
+      Object.entries(own).filter(([name, s]) => !(s['.type'] === 'wifi-iface' && name.startsWith('netui_'))),
+    );
+    const radios = Object.values(own).filter((x) => x['.type'] === 'wifi-device');
+    const gw = this.uci.committed('wireless');
+    for (const g of Object.values(gw)) {
+      if (g['.type'] !== 'wifi-iface' || (str(g.mode) ?? 'ap') !== 'ap' || str(g.disabled) === '1') continue;
+      if ((list(g.network)[0] ?? 'lan') !== 'lan') continue;
+      const band = apOnlyBand(str(g.device)) ?? str(gw[str(g.device) ?? '']?.band);
+      const radio = band && radios.find((r) => (str(r.band) ?? '2g') === band);
+      const name = g['.name'].startsWith('netui_') ? g['.name'] : `netui_${g['.name']}`;
+      if (radio) out[name] = { ...g, '.name': name, device: radio['.name'] };
+    }
+    return out;
+  }
+
   /** Where a client is attached right now, if anywhere. */
   private where(c: DemoClient, t = now()): { wlan?: Wlan; ap?: Ap; port?: string } | undefined {
     const s = this.clients.get(c.mac)!;
@@ -391,7 +414,7 @@ export class DemoRouter {
     const { band, ap: onAp } = c.link;
     if (onAp) {
       const ap = this.aps.find((a) => a.device.mac === AP_MAC && a.device.online);
-      const wlan = ap && this.wlans(ap.uci.committed('wireless'), ap.device.mac).find((w) => w.band === band && w.network === c.net);
+      const wlan = ap && this.wlans(this.apWifiConfig(ap), ap.device.mac).find((w) => w.band === band && w.network === c.net);
       return wlan ? { wlan, ap } : undefined;
     }
     const wlan = this.wlans().find((w) => w.band === band && w.network === c.net);
@@ -982,18 +1005,7 @@ export class DemoRouter {
     const object = str(args.object) ?? '';
     const method = str(args.method) ?? '';
     const a = (args.args ?? {}) as Args;
-    // Its own WiFi, plus the gateway's WiFi for access points only on its radio for that band (sync, on a real one).
-    const wireless = (): UciConfig => {
-      const own = ap.uci.committed('wireless');
-      const radios = Object.values(own).filter((x) => x['.type'] === 'wifi-device');
-      const out: UciConfig = { ...own };
-      for (const g of Object.values(this.uci.committed('wireless'))) {
-        const band = g['.type'] === 'wifi-iface' ? apOnlyBand(str(g.device)) : undefined;
-        const radio = band && radios.find((r) => (str(r.band) ?? '2g') === band);
-        if (radio) out[`netui_${g['.name']}`] = { ...g, '.name': `netui_${g['.name']}`, device: radio['.name'] };
-      }
-      return out;
-    };
+    const wireless = () => this.apWifiConfig(ap);
     const wlans = () => this.wlans(wireless(), ap.device.mac);
     const handlers: Record<string, () => unknown> = {
       'system.info': () => ({ ...this.systemInfo(), uptime: Math.floor(now() - ap.node.boot), memory: { total: 471_859_200, free: 301_989_888, available: 322_961_408, shared: 98_304, buffered: 0, cached: 30_408_704 } }),
@@ -1040,7 +1052,14 @@ export class DemoRouter {
         }
         return map;
       },
-      'uci.get': () => ap.uci.get(String(a.config)),
+      'uci.get': () => {
+        const got = ap.uci.get(String(a.config));
+        if (a.config !== 'wireless') return got;
+        // Its staged radio settings, with the WiFi sync gave it.
+        const synced = Object.entries(this.apWifiConfig(ap)).filter(([name]) => name.startsWith('netui_'));
+        const own = Object.entries(got.values).filter(([name, x]) => !(x['.type'] === 'wifi-iface' && name.startsWith('netui_')));
+        return { values: Object.fromEntries([...own, ...synced]) };
+      },
       'uci.set': () => ap.uci.set(String(a.config), String(a.section), a.values as Record<string, UciValue>),
       'uci.add': () => ({ section: ap.uci.add(String(a.config), String(a.type), str(a.name), (a.values ?? {}) as Record<string, UciValue>) }),
       'uci.delete': () => ap.uci.delete(String(a.config), String(a.section), a.options ? list(a.options) : str(a.option) ? [str(a.option)!] : undefined),

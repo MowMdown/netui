@@ -10,8 +10,10 @@ import wdrFresh from '../../test/fixtures/ubus/tl-wdr4300-v1/uci.get.wireless.fr
 import tlWireless from '../../test/fixtures/ubus/tl-wr1043nd-v2/uci.get.wireless.bss_transition.json';
 import tlInfo from '../../test/fixtures/ubus/tl-wr1043nd-v2/iwinfo.info.phy0-ap0.bss_transition.json';
 import {
+  AP_ONLY_ALL,
   AP_ONLY_RADIOS,
   apOnlyBand,
+  bandChoices,
   bssTransitionBlock,
   bssTransitionOffOps,
   effectivePmf,
@@ -531,6 +533,19 @@ describe('WiFi for access points only', () => {
     expect(switchBroadcast(['netui_aps_6g'], false, own)).toEqual(['radio0', 'radio1']);
     expect(apOnlyBand('netui_aps_6g')).toBe('6g');
     expect(apOnlyBand('radio0')).toBeUndefined();
+  });
+
+  it('offers the bands of the chosen side plus any the WiFi is on already', () => {
+    const own = normalizeWifi(wireless()).radios;
+    const names = (rs: { section: string }[]) => rs.map((r) => r.section);
+    expect(names(bandChoices(own, false, ['radio0']))).toEqual(['radio0', 'radio1']);
+    expect(names(bandChoices(own, true, ['netui_aps_2g']))).toEqual(['netui_aps_2g', 'netui_aps_5g']);
+    // A WiFi on both sides, and 6 GHz on the access points.
+    expect(names(bandChoices(own, false, ['radio0', 'netui_aps_5g']))).toEqual(['radio0', 'radio1', 'netui_aps_5g']);
+    expect(names(bandChoices(own, true, ['netui_aps_6g', 'radio1']))).toEqual(['netui_aps_2g', 'netui_aps_5g', 'netui_aps_6g', 'radio1']);
+    // The 6 GHz rule holds on the access points too.
+    const d = { ...newWlanDraft(['netui_aps_6g'], 'lan'), ssid: 'Six', security: 'psk2' as const, key: 'longenough' };
+    expect(validateWlan(d, [], { radios: [...own, ...AP_ONLY_ALL] })).toBe('6 GHz requires WPA3 or Enhanced Open.');
   });
 
   it("is not held back by this router's basic WiFi package", () => {

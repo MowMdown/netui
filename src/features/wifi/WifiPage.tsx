@@ -186,7 +186,7 @@ export function WifiPage() {
                 <tbody>
                   {wlans.map((w) => {
                     const live = w.members.some((m) => m.ifname);
-                    const onAps = broadcasts.get(w.ssid) ?? [];
+                    const onAps = broadcasts.ssids.get(w.ssid) ?? [];
                     const cs = wlanClients(w);
                     const exp = experience(cs.map((c) => c.wireless!.signal));
                     return (
@@ -206,7 +206,7 @@ export function WifiPage() {
                           </span>
                         </td>
                         <td>
-                          <WlanStatus wlan={w} live={live} onAps={onAps} aps={aps} />
+                          <WlanStatus wlan={w} live={live} onAps={onAps} aps={aps} known={broadcasts.known} />
                         </td>
                         <td>{w.network.map(networkLabel).join(', ') || '—'}</td>
                         <td>
@@ -352,7 +352,7 @@ export function WifiPage() {
  * Whether a WiFi is on the air: on this router (its live interfaces) and on
  * access points (their live radios).
  */
-function WlanStatus({ wlan: w, live, onAps, aps }: { wlan: Wlan; live: boolean; onAps: string[]; aps: boolean }) {
+function WlanStatus({ wlan: w, live, onAps, aps, known }: { wlan: Wlan; live: boolean; onAps: string[]; aps: boolean; known: boolean }) {
   const here = !w.apsOnly;
   const apText = onAps.length === 1 ? onAps[0]! : `${onAps.length} access points`;
   let tone: 'neutral' | 'ok' | 'warn' = 'warn';
@@ -364,6 +364,10 @@ function WlanStatus({ wlan: w, live, onAps, aps }: { wlan: Wlan; live: boolean; 
     if (onAps.length) {
       tone = 'ok';
       text = `On ${apText}`;
+    } else if (!known) {
+      // Still loading, an access point did not answer, or this login cannot ask them.
+      tone = 'neutral';
+      text = 'On access points';
     } else text = aps ? 'Not running on any access point' : 'No access points';
   } else if (live) {
     tone = 'ok';

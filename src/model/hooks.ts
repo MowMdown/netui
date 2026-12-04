@@ -239,10 +239,12 @@ export function useApAssoc(devices: ManagedDevice[] | undefined) {
 
 /**
  * Which adopted access points broadcast each SSID right now (their live
- * radios, not their config): { ssid: [access point names] }. Shares the
+ * radios, not their config): { ssid: [access point names] }, and whether
+ * that is known for every online access point (not while loading, after a
+ * failed relay, or for a read-only login, which cannot relay). Shares the
  * Devices page's cache of each device's radios.
  */
-export function useApBroadcasts(devices: ManagedDevice[] | undefined): Map<string, string[]> {
+export function useApBroadcasts(devices: ManagedDevice[] | undefined): { ssids: Map<string, string[]>; known: boolean } {
   const online = (devices ?? []).filter((d) => d.online);
   const radios = useQueries({
     queries: online.map((d) => ({
@@ -251,9 +253,10 @@ export function useApBroadcasts(devices: ManagedDevice[] | undefined): Map<strin
       refetchInterval: 10_000,
     })),
   });
-  const stamp = radios.map((q) => q.dataUpdatedAt).join();
+  const stamp = radios.map((q) => `${q.dataUpdatedAt}:${q.isError}`).join();
   return useMemo(() => {
     const out = new Map<string, string[]>();
+    const known = !!devices && radios.every((q) => q.data && !q.isError);
     online.forEach((d, i) => {
       for (const r of radios[i]?.data ?? []) {
         const ssid = r.info.ssid;
@@ -262,7 +265,7 @@ export function useApBroadcasts(devices: ManagedDevice[] | undefined): Map<strin
         if (!names.includes(d.name)) out.set(ssid, [...names, d.name]);
       }
     });
-    return out;
+    return { ssids: out, known };
     // radios is rebuilt each render; the update stamps identify the data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stamp, online.map((d) => `${d.mac}:${d.name}`).join()]);

@@ -150,6 +150,31 @@ describe('Devices', () => {
     expect(forget.textContent).toContain('It was a router at 192.168.1.1 and hands out addresses again');
   });
 
+  it('says so when the access point cannot be asked about its saved settings, and asks again', async () => {
+    seedDevices(router, { managed: [recorded.device], backup: true });
+    const down = (c: { object: string; method: string }) =>
+      c.object === 'netui.devices' && (c.method === 'batch' || c.method === 'call') ? { error: 'unreachable' } : undefined;
+    renderApp(`#/devices/${recorded.device.mac}`);
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    router.overrides.push(down);
+    fireEvent.click(within(drawer).getByRole('button', { name: /Forget/ }));
+    const forget = await screen.findByRole('dialog', { name: 'Forget Office AP?' });
+    expect(await within(forget).findByText(/Could not ask it whether it kept its settings/)).toBeTruthy();
+    expect(within(forget).queryByRole('radio')).toBeNull();
+    router.overrides.splice(router.overrides.indexOf(down), 1);
+    fireEvent.click(within(forget).getByRole('button', { name: 'Try again' }));
+    expect(await within(forget).findByRole('radio', { name: /Put back its settings/ })).toBeTruthy();
+    expect(within(forget).queryByText(/Could not ask/)).toBeNull();
+  });
+
+  it('says so when scanning again fails', async () => {
+    renderApp('#/devices');
+    const button = await screen.findByRole('button', { name: 'Scan again' });
+    router.overrides.push((c) => (c.object === 'netui.devices' && c.method === 'discover' && c.args.rescan ? { error: 'busy' } : undefined));
+    fireEvent.click(button);
+    expect(await screen.findByText('Could not scan again: busy')).toBeTruthy();
+  });
+
   it('keeps an access point at its address with a reservation', async () => {
     seedDevices(router, { managed: [recorded.device] });
     renderApp(`#/devices/${recorded.device.mac}`);

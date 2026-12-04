@@ -35,10 +35,20 @@ function message(e: unknown): string {
 function ForgetDialog({ device, onClose, onForget }: { device: ManagedDevice; onClose: () => void; onForget: (restore: boolean) => void }) {
   const [creds, setCreds] = useState<DeviceCredentials | null>(null);
   const [backup, setBackup] = useState<DeviceBackup | null | undefined>(device.online ? undefined : null);
+  const [backupError, setBackupError] = useState<string | null>(null);
   const [restore, setRestore] = useState(false);
+  const askBackup = () => {
+    setBackup(undefined);
+    setBackupError(null);
+    deviceBackup(device.mac).then(setBackup, (e: unknown) => {
+      setBackup(null);
+      setBackupError(message(e));
+    });
+  };
   useEffect(() => {
     void deviceCredentials(device.mac).then(setCreds, () => setCreds({ error: 'unavailable' }));
-    if (device.online) void deviceBackup(device.mac).then(setBackup);
+    if (device.online) askBackup();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.mac, device.online]);
   const saved = backup?.saved_at ? new Date(backup.saved_at * 1000).toLocaleDateString() : undefined;
   return (
@@ -55,6 +65,12 @@ function ForgetDialog({ device, onClose, onForget }: { device: ManagedDevice; on
       }
     >
       <div class="space-y-3 py-2 text-muted">
+        {backupError && (
+          <Banner tone="warn" actions={<Button onClick={askBackup}>Try again</Button>}>
+            Could not ask it whether it kept its settings from before adoption ({backupError}). If it did, forgetting it now
+            leaves them on it: <code>netui-agent restore</code> on the access point still puts them back.
+          </Banner>
+        )}
         {backup === undefined ? (
           <Spinner />
         ) : backup ? (

@@ -212,18 +212,37 @@ function lan_subnet() {
 	return (ip) => ip_num(ip) != null && (ip_num(ip) & mask) == (base & mask);
 }
 
-// Where each adopted device last answered as itself: { mac: ip }.
+// Where each adopted device last answered as itself: { mac: { ip, lease } },
+// lease being the expiry of its newest DHCP lease then.
 const FOUND = `${RUN}/found.json`;
 
+// Its newest DHCP lease by MAC in the LAN: { ip, exp } or null. Expiry 0
+// is a lease that never expires.
+function newest_lease(mac, in_lan) {
+	let best = null;
+	for (let line in split(readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		const f = split(line, ' ');
+		const exp = +f[0] || 0x7fffffff;
+		if (length(f) >= 3 && lc(f[1]) == mac && (!best || exp > best.exp) && in_lan(f[2]))
+			best = { ip: f[2], exp };
+	}
+	return best;
+}
+
+function found_of(mac) {
+	const f = parse(readfile(FOUND))?.[mac];
+	return type(f) == 'object' ? f : null;
+}
+
 // Addresses an adopted device may be at, most likely first: where it last
-// answered, its newest DHCP lease by MAC in the LAN (adoption switches the AP
-// to DHCP; moving its LAN onto a VLAN changes its DHCP client ID, so it can
-// hold two leases for a while; leases on other networks are not where it
-// listens), the LAN's neighbor entries for its MAC (a fixed address has no
-// lease; the AP talks to the gateway, so the gateway knows it), and the last
-// address it answered at (kept in the registry, for after a restart).
-// `neighbors` false skips the neighbor table (a shell each time): relays
-// look there only when the others fail.
+// answered, unless it got a DHCP lease since (moving its LAN onto a VLAN
+// changes its DHCP client ID and so its address; a fixed address keeps an old
+// lease that never renews); its newest lease in the LAN (leases on other
+// networks are not where it listens); the last address it answered at (kept
+// in the registry, for after a restart); the LAN's neighbor entries for its
+// MAC (a fixed address has no lease; the AP talks to the gateway, so the
+// gateway knows it). `neighbors` false skips the neighbor table (a shell
+// each time): relays look there only when the others fail.
 function candidates(dev, neighbors) {
 	const in_lan = lan_subnet();
 	const own = own_addresses();
@@ -232,18 +251,12 @@ function candidates(dev, neighbors) {
 		if (ip && match(ip, IPV4) && in_lan(ip) && index(out, ip) < 0 && index(own, ip) < 0)
 			push(out, ip);
 	};
-	add(parse(readfile(FOUND))?.[dev.mac]);
-	let best = null, newest = -1;
-	for (let line in split(readfile('/tmp/dhcp.leases') ?? '', '\n')) {
-		const f = split(line, ' ');
-		// Expiry 0 is a lease that never expires.
-		const exp = +f[0] || 0x7fffffff;
-		if (length(f) >= 3 && lc(f[1]) == dev.mac && exp > newest && in_lan(f[2])) {
-			best = f[2];
-			newest = exp;
-		}
-	}
-	add(best);
+	const found = found_of(dev.mac);
+	const lease = newest_lease(dev.mac, in_lan);
+	if (lease && (!found || lease.exp > (found.lease ?? 0)))
+		add(lease.ip);
+	add(found?.ip);
+	add(lease?.ip);
 	add(dev.ip);
 	if (neighbors) {
 		const lan = connect()?.call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
@@ -257,12 +270,18 @@ function candidates(dev, neighbors) {
 	return slice(out, 0, 4);
 }
 
+// The found.json entry for a device that answered at ip.
+function found_entry(mac, ip) {
+	return { ip, lease: newest_lease(mac, lan_subnet())?.exp ?? 0 };
+}
+
 function set_found(mac, ip) {
 	const f = parse(readfile(FOUND)) ?? {};
-	if (f[mac] == ip)
+	const want = ip ? found_entry(mac, ip) : null;
+	if (sprintf('%J', f[mac]) == sprintf('%J', want))
 		return;
-	if (ip)
-		f[mac] = ip;
+	if (want)
+		f[mac] = want;
 	else
 		delete f[mac];
 	mkdir(RUN, 0700);
@@ -587,8 +606,10 @@ function relay_at(dev, ip, object, method, args) {
 		r = ubus_at(ip, ch.sid, object, method, args, null, ch.tls);
 	}
 	// No answer to a read: try its other addresses. A write may have
-	// arrived (a lost reply), so it is never sent twice.
-	if (r.error == 'unreachable' && readable(object, method))
+	// arrived (a lost reply), so it is never sent twice; except a confirm,
+	// which changes nothing the second time (its rollback timer is gone or
+	// was never there) and is exactly what must reach a device that moved.
+	if (r.error == 'unreachable' && (readable(object, method) || (object == 'uci' && method == 'confirm')))
 		r.elsewhere = true;
 	return r;
 }
@@ -607,7 +628,9 @@ function try_addresses(dev, fn) {
 			push(tried, ip);
 			r = fn(ip);
 			if (!r.elsewhere) {
-				set_found(dev.mac, ip);
+				// It answered there (an error from the device is still an answer).
+				if (!r.error)
+					set_found(dev.mac, ip);
 				return r;
 			}
 		}
@@ -729,13 +752,17 @@ function gateway_wifi() {
 	const vlans = gateway_vlans();
 	const radios = {}, wlans = [];
 	uci.foreach('wireless', 'wifi-device', (s) => { radios[s['.name']] = s; });
+	let country = null;
+	for (let n, r in radios)
+		country ??= r.country;
 	uci.foreach('wireless', 'wifi-iface', (s) => {
 		// Access points and the mesh backhaul; client (sta) links stay local.
 		if ((s.mode != 'ap' && s.mode != 'mesh') || s.disabled == '1')
 			return;
-		const radio = radios[s.device];
-		// Broadcast by access points only: no radio here, the band in its name.
+		// Broadcast by access points only: no radio here, the band in its name,
+		// and the country of this router's radios, if it has any.
 		const aps_only = match(s.device ?? '', APS_ONLY)?.[1];
+		const radio = radios[s.device] ?? (aps_only ? { country: country } : null);
 		if (!radio && !aps_only)
 			return;
 		const net = first_network(s.network);
@@ -972,7 +999,7 @@ const methods = {
 					if (!ip && live[c]?.mac == mac)
 						ip = c;
 				if (ip) {
-					found[mac] = ip;
+					found[mac] = found_entry(mac, ip);
 					if (dev.ip != ip) {
 						dev.ip = ip;
 						moved = true;
@@ -1092,12 +1119,22 @@ const methods = {
 			};
 			// The gateway's LAN address: the default route of an access point that keeps a fixed address.
 			const gw_ip = connect()?.call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
-			const r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', {
+			const args = {
 				gateway: me, gateway_ip: gw_ip, username: dev.username, password: dev.password, root_password: dev.root_password, key: dev.key,
-			}, 6, tls);
+			};
+			// rpcd refuses arguments a method does not declare (status 2, before
+			// the method runs): an older agent gets the call again without the
+			// newer ones, gateway_ip (0.4.9) and then key (0.4.1).
+			let r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', args, 6, tls);
+			for (let k in ['gateway_ip', 'key']) {
+				if (r.status != 2)
+					break;
+				delete args[k];
+				r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', args, 6, tls);
+			}
 			if (r.status != 0 || r.data?.error)
 				return { error: r.data?.error ?? r.error ?? `adopt failed (${r.status})` };
-			// An agent from before keys ignores it: then it stays unverified.
+			// An agent from before keys does not take one: then it stays unverified.
 			if (!proves(dev, a.ip))
 				delete dev.key;
 
@@ -1124,7 +1161,10 @@ const methods = {
 			if (request.args.restore) {
 				const r = relay(dev, 'netui.agent', 'restore', {});
 				if (r.error || r.status != 0 || r.data?.error)
-					return { error: r.data?.error == 'none' ? 'it has no saved settings' : r.status == 6 || r.status == 3 ? 'its netui-agent is too old to restore settings' : r.error ?? `restore failed (${r.status ?? r.data?.error})` };
+					return { error: r.data?.error == 'none' ? 'it has no saved settings'
+						// Its ACL refuses the method (uhttpd: "Access denied"), or rpcd has none.
+						: r.error == 'Access denied' || r.status == 6 || r.status == 3 ? 'its netui-agent is too old to restore settings'
+						: r.error ?? `restore failed (${r.status ?? r.data?.error})` };
 			}
 			else
 				relay(dev, 'netui.agent', 'release', {});

@@ -4,7 +4,10 @@ import { useApply } from '../../api/useApply';
 import { usePackages } from '../../api/packages';
 import { networkLabel } from '../../model/network';
 import {
+  AP_ONLY_ALL,
   AP_ONLY_RADIOS,
+  apOnlyBand,
+  bandChoices,
   deleteWlanOps,
   effectivePmf,
   needsKey,
@@ -79,7 +82,9 @@ export function WlanForm({
           ),
     [wlan, radios, networks, isolated, noRadios],
   );
-  const [apsOnly, setApsOnly] = useState(noRadios || !!wlan?.apsOnly);
+  // Which side the bands are on follows the draft (so Reset and Load latest
+  // bring it back); with no band ticked, the side last chosen.
+  const [onlyWhenEmpty, setOnlyWhenEmpty] = useState(noRadios || !!wlan?.apsOnly);
   const { draft: edited, dirty, stale, reset, update } = useDraft(source);
   // hostapd's basic build has no BSS transition and starts no network with it on.
   const basicWifi = usePackages().data?.addons.mesh?.installed === false;
@@ -87,22 +92,23 @@ export function WlanForm({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [sharing, setSharing] = useState(false);
   if (!edited) return null;
+  const apsOnly = noRadios || (edited.radios.length ? edited.radios.every((r) => !!apOnlyBand(r)) : onlyWhenEmpty);
   // This router's WiFi package only matters for WiFi it broadcasts (sync leaves
   // BSS transition out on access points with the basic one).
   const basicHere = basicWifi && !apsOnly;
   const draft = basicHere ? { ...edited, bssTransition: false } : edited;
   // Saving removes it; an unchanged WiFi can be applied just for that.
   const bssFix = basicHere && !!wlan?.members.some((m) => !m.apsOnly && wireless[m.section]?.bss_transition !== undefined);
-  const bandChoices = apsOnly ? AP_ONLY_RADIOS : radios;
+  const choices = bandChoices(radios, apsOnly, draft.radios);
   const setBroadcast = (only: boolean) => {
-    setApsOnly(only);
+    setOnlyWhenEmpty(only);
     update((d) => ({ ...d, radios: switchBroadcast(d.radios, only, radios) }));
   };
 
   const error = validateWlan(
     draft,
     wlans.filter((w) => w.id !== wlan?.id),
-    { radios: [...radios, ...AP_ONLY_RADIOS], isolated },
+    { radios: [...radios, ...AP_ONLY_ALL], isolated },
   );
   const turnOn = radiosToTurnOn(draft, wlan, wireless);
   const turnOnBands = radios.filter((r) => turnOn.includes(r.section)).map((r) => r.bandLabel);
@@ -292,7 +298,7 @@ export function WlanForm({
           <div class="py-2.5">
             <div class="mb-2 text-muted">WiFi bands</div>
             <div class="flex flex-wrap gap-2">
-              {bandChoices.map((r) => {
+              {choices.map((r) => {
                 const on = draft.radios.includes(r.section);
                 return (
                   <label
@@ -314,6 +320,7 @@ export function WlanForm({
                       }
                     />
                     {r.bandLabel}
+                    {!!r.apsOnly !== apsOnly && <span class="text-xs text-faint">({r.apsOnly ? 'access points' : 'this router'})</span>}
                     {!r.enabled && <span class="text-xs text-faint">(radio off)</span>}
                   </label>
                 );
