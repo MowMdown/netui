@@ -3,14 +3,18 @@
 #
 #   netui-agent prepare   become a bridged access point (asks first)
 #   netui-agent status    show whether a gateway has adopted this device
+#   netui-agent restore   put back the settings from before (asks first)
+
+BEFORE=/etc/netui-agent/before
 
 case "$1" in
 prepare)
 	echo "This turns the router into an access point for a netui gateway:"
 	/usr/libexec/netui-agent/access-point check || exit 1
 	echo
-	echo "Afterwards it takes its address from the gateway's DHCP. Plug any port into"
-	echo "the gateway's LAN and adopt it from the gateway's netui Devices page."
+	echo "Afterwards it takes its address from the gateway's DHCP (unless it keeps a"
+	echo "fixed one, see above). Plug any port into the gateway's LAN and adopt it"
+	echo "from the gateway's netui Devices page."
 	printf "Continue? [y/N] "
 	read -r answer
 	case "$answer" in y|Y|yes) ;; *) echo "Nothing changed."; exit 1 ;; esac
@@ -18,9 +22,32 @@ prepare)
 	;;
 status)
 	ubus call netui.agent info
+	if [ -f "$BEFORE/config/network" ]; then
+		echo "Settings from before adoption saved $(date -d "@$(cat "$BEFORE/saved-at" 2>/dev/null || echo 0)" 2>/dev/null); 'netui-agent restore' puts them back."
+	fi
+	;;
+restore)
+	if [ ! -f "$BEFORE/config/network" ]; then
+		echo "No saved settings: this router was prepared or adopted by an older netui-agent." >&2
+		exit 1
+	fi
+	echo "This puts back the settings this router had before it became an access point"
+	echo "for a netui gateway, and restarts it: network, WiFi, DHCP, firewall, its root"
+	echo "password and logins. The gateway can no longer manage it (forget it there)."
+	if [ "$(uci -c "$BEFORE/config" -t /var/run/netui-agent-nosave -q get dhcp.lan.ignore)" != 1 ]; then
+		addr=$(uci -c "$BEFORE/config" -t /var/run/netui-agent-nosave -q get network.lan.ipaddr)
+		echo
+		echo "It was a router: its LAN${addr:+ ($addr)} hands out addresses again. If a LAN port"
+		echo "is plugged into the gateway's network, unplug it first or it serves your"
+		echo "devices addresses from its own network."
+	fi
+	printf "Continue? [y/N] "
+	read -r answer
+	case "$answer" in y|Y|yes) ;; *) echo "Nothing changed."; exit 1 ;; esac
+	exec sh "$BEFORE/restore.sh"
 	;;
 *)
-	echo "usage: netui-agent prepare|status" >&2
+	echo "usage: netui-agent prepare|status|restore" >&2
 	exit 2
 	;;
 esac

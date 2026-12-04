@@ -27,7 +27,8 @@
 			"ubus": {
 				"netui.agent": [
 					"info",
-					"ports"
+					"ports",
+					"backup"
 				],
 				"netui.firmware": [
 					"status"
@@ -80,7 +81,8 @@
 			"ubus": {
 				"netui.agent": [
 					"release",
-					"set_key"
+					"set_key",
+					"restore"
 				],
 				"netui.firmware": [
 					"check",

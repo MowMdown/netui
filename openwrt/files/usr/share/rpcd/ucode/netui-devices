@@ -11,7 +11,7 @@
 
 'use strict';
 
-import { readfile, writefile, mkdir, unlink, chmod, popen, lsdir, access, rename } from 'fs';
+import { readfile, writefile, mkdir, unlink, chmod, popen, lsdir, access, rename, stat } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
@@ -34,7 +34,7 @@ const ALLOWED = {
 	'hostapd.*': ['get_status', 'get_clients', 'del_client'],
 	'log': ['read'],
 	'uci': ['get', 'state', 'changes', 'set', 'add', 'delete', 'rename', 'order', 'apply', 'confirm', 'rollback', 'revert'],
-	'netui.agent': ['info', 'ports'],
+	'netui.agent': ['info', 'ports', 'backup'],
 	'netui.firmware': ['status', 'check', 'upgrade'],
 	'netui.packages': ['status', 'install', 'remove'],
 };
@@ -186,6 +186,17 @@ function lan_hosts() {
 	return hosts;
 }
 
+// When each LAN lease was last granted or renewed: { ip: expiry }.
+function lease_times() {
+	const out = {};
+	for (let line in split(readfile('/tmp/dhcp.leases') ?? '', '\n')) {
+		const f = split(line, ' ');
+		if (length(f) >= 3)
+			out[f[2]] = +f[0];
+	}
+	return out;
+}
+
 function ip_num(ip) {
 	const o = match(ip ?? '', /^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$/);
 	return o ? ((+o[1] << 24) | (+o[2] << 16) | (+o[3] << 8) | +o[4]) : null;
@@ -201,13 +212,27 @@ function lan_subnet() {
 	return (ip) => ip_num(ip) != null && (ip_num(ip) & mask) == (base & mask);
 }
 
-// Current address of a device: its newest DHCP lease by MAC in the LAN
-// (adoption switches the AP to DHCP; moving its LAN onto a VLAN changes its
-// DHCP client ID, so it can hold two leases for a while; leases on other
-// networks are not where it listens), else its neighbor entry, else the last
-// one seen.
-function address_of(dev) {
+// Where each adopted device last answered as itself: { mac: ip }.
+const FOUND = `${RUN}/found.json`;
+
+// Addresses an adopted device may be at, most likely first: where it last
+// answered, its newest DHCP lease by MAC in the LAN (adoption switches the AP
+// to DHCP; moving its LAN onto a VLAN changes its DHCP client ID, so it can
+// hold two leases for a while; leases on other networks are not where it
+// listens), the LAN's neighbor entries for its MAC (a fixed address has no
+// lease; the AP talks to the gateway, so the gateway knows it), and the last
+// address it answered at (kept in the registry, for after a restart).
+// `neighbors` false skips the neighbor table (a shell each time): relays
+// look there only when the others fail.
+function candidates(dev, neighbors) {
 	const in_lan = lan_subnet();
+	const own = own_addresses();
+	const out = [];
+	const add = (ip) => {
+		if (ip && match(ip, IPV4) && in_lan(ip) && index(out, ip) < 0 && index(own, ip) < 0)
+			push(out, ip);
+	};
+	add(parse(readfile(FOUND))?.[dev.mac]);
 	let best = null, newest = -1;
 	for (let line in split(readfile('/tmp/dhcp.leases') ?? '', '\n')) {
 		const f = split(line, ' ');
@@ -218,12 +243,30 @@ function address_of(dev) {
 			newest = exp;
 		}
 	}
-	if (best && index(own_addresses(), best) < 0)
-		return best;
-	for (let ip, mac in lan_hosts())
-		if (mac == dev.mac && in_lan(ip))
-			return ip;
-	return dev.ip;
+	add(best);
+	add(dev.ip);
+	if (neighbors) {
+		const lan = connect()?.call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
+		for (let line in split(sh(`ip -4 neigh show dev ${shellquote(lan)} 2>/dev/null`), '\n')) {
+			const m = match(line, /^([0-9.]+) .*lladdr ([0-9a-f:]+)/);
+			if (m && m[2] == dev.mac)
+				add(m[1]);
+		}
+	}
+	// A device seen at many addresses: the likeliest few (each probe of a dead one costs a timeout).
+	return slice(out, 0, 4);
+}
+
+function set_found(mac, ip) {
+	const f = parse(readfile(FOUND)) ?? {};
+	if (f[mac] == ip)
+		return;
+	if (ip)
+		f[mac] = ip;
+	else
+		delete f[mac];
+	mkdir(RUN, 0700);
+	writefile(FOUND, sprintf('%J', f));
 }
 
 // Probes run PROBE_WAVE at a time: each is a uclient-fetch plus a shell
@@ -301,15 +344,21 @@ function bg_start(kind, ips) {
 	writefile(`${RUN}/${kind}.pid`, pid);
 }
 
+// Answers older than this are dropped: a sweep nobody asked after for a
+// while (no page open) says nothing about now.
+const BG_FRESH_S = 120;
+
 // { ip: info | null } for each finished probe, removed once read.
 function bg_results(kind) {
 	const dir = bg_dir(kind);
 	const out = {};
+	const oldest = time() - BG_FRESH_S;
 	for (let f in lsdir(dir) ?? []) {
 		const m = match(f, /^([0-9.]+)\.out$/);
 		if (!m)
 			continue;
-		out[m[1]] = agent_info(readfile(`${dir}/${f}`));
+		if ((stat(`${dir}/${f}`)?.mtime ?? 0) >= oldest)
+			out[m[1]] = agent_info(readfile(`${dir}/${f}`));
 		unlink(`${dir}/${f}`);
 	}
 	return out;
@@ -445,7 +494,7 @@ function seen_cert(dev) {
 	dev.cert_seen = true;
 }
 
-const nothing_sent = (dev, ip) => ({ error: `the device at ${ip} could not prove it is ${dev.name}; nothing was sent to it`, ip });
+const nothing_sent = (dev, ip) => ({ error: `the device at ${ip} could not prove it is ${dev.name}; nothing was sent to it`, ip, elsewhere: true });
 
 function finish_login(dev, ip, tls, r) {
 	if (r.status != 0)
@@ -470,7 +519,7 @@ function open_channel(dev, ip) {
 	if (dev.key) {
 		const p = refresh_pin(dev, ip);
 		if (p.unreachable)
-			return { error: 'unreachable', ip };
+			return { error: 'unreachable', ip, elsewhere: true };
 		if (p.state == 'pinned' || p.state == 'nohttps')
 			seen_cert(dev);
 		if (p.state == 'pinned')
@@ -501,11 +550,31 @@ function allowed(object, method) {
 	return index(ALLOWED[key] ?? [], method) >= 0;
 }
 
+// What batch may relay: reads only, so a batch can be sent again after a lost
+// session. Writes go one at a time through call.
+const READS = {
+	'system': ['board', 'info'],
+	'network.interface': ['dump'],
+	'network.device': ['status'],
+	'iwinfo': ['devices', 'info', 'assoclist', 'scan', 'survey', 'freqlist', 'txpowerlist', 'countrylist'],
+	'hostapd.*': ['get_status', 'get_clients'],
+	'log': ['read'],
+	'uci': ['get', 'state', 'changes'],
+	'netui.agent': ['info', 'ports', 'backup'],
+	'netui.firmware': ['status'],
+	'netui.packages': ['status'],
+};
+const BATCH_MAX = 32;
+
+function readable(object, method) {
+	const key = match(object ?? '', /^hostapd\./) ? 'hostapd.*' : object;
+	return index(READS[key] ?? [], method) >= 0;
+}
+
 // Relay one call to an adopted AP over the channel opened for its current
 // address (see open_channel), opening a new one when the address changed, the
 // session expired or the certificate no longer fits.
-function relay(dev, object, method, args) {
-	const ip = address_of(dev);
+function relay_at(dev, ip, object, method, args) {
 	const known = sessions()[dev.mac];
 	let ch = type(known) == 'object' && known.ip == ip && known.sid ? known : open_channel(dev, ip);
 	if (ch.error)
@@ -517,33 +586,40 @@ function relay(dev, object, method, args) {
 			return ch;
 		r = ubus_at(ip, ch.sid, object, method, args, null, ch.tls);
 	}
+	// No answer to a read: try its other addresses. A write may have
+	// arrived (a lost reply), so it is never sent twice.
+	if (r.error == 'unreachable' && readable(object, method))
+		r.elsewhere = true;
 	return r;
 }
 
-// What batch may relay: reads only, so a batch can be sent again after a lost
-// session. Writes go one at a time through call.
-const READS = {
-	'system': ['board', 'info'],
-	'network.interface': ['dump'],
-	'network.device': ['status'],
-	'iwinfo': ['devices', 'info', 'assoclist', 'scan', 'survey', 'freqlist', 'txpowerlist', 'countrylist'],
-	'hostapd.*': ['get_status', 'get_clients'],
-	'log': ['read'],
-	'uci': ['get', 'state', 'changes'],
-	'netui.agent': ['info', 'ports'],
-	'netui.firmware': ['status'],
-	'netui.packages': ['status'],
-};
-const BATCH_MAX = 32;
+// relay_at() at each address the device may be at (see candidates), while
+// nothing was sent (no channel: unreachable, or someone else answering) or
+// a read got no answer: it may have moved since list last found it (a DHCP
+// reservation, a fixed address). Remembered as where it is.
+function try_addresses(dev, fn) {
+	let r = { error: 'unreachable' };
+	const tried = [];
+	for (let neighbors in [false, true])
+		for (let ip in candidates(dev, neighbors)) {
+			if (index(tried, ip) >= 0)
+				continue;
+			push(tried, ip);
+			r = fn(ip);
+			if (!r.elsewhere) {
+				set_found(dev.mac, ip);
+				return r;
+			}
+		}
+	return r;
+}
 
-function readable(object, method) {
-	const key = match(object ?? '', /^hostapd\./) ? 'hostapd.*' : object;
-	return index(READS[key] ?? [], method) >= 0;
+function relay(dev, object, method, args) {
+	return try_addresses(dev, (ip) => relay_at(dev, ip, object, method, args));
 }
 
 // relay() for several reads in one request.
-function relay_batch(dev, calls) {
-	const ip = address_of(dev);
+function relay_batch_at(dev, ip, calls) {
 	const known = sessions()[dev.mac];
 	let ch = type(known) == 'object' && known.ip == ip && known.sid ? known : open_channel(dev, ip);
 	if (ch.error)
@@ -556,7 +632,14 @@ function relay_batch(dev, calls) {
 			return ch;
 		r = ubus_batch_at(ip, ch.sid, calls, null, ch.tls);
 	}
+	// Reads only (see batch): safe to try at its other addresses.
+	if (r.error == 'unreachable')
+		r.elsewhere = true;
 	return r;
+}
+
+function relay_batch(dev, calls) {
+	return try_addresses(dev, (ip) => relay_batch_at(dev, ip, calls));
 }
 
 // "Office AP" -> "Office-AP": letters, digits and hyphens, as a hostname allows.
@@ -631,6 +714,12 @@ function gateway_vlans() {
 	return { vid, lan: vid.lan ?? 1 };
 }
 
+// A WiFi network for the access points only names one of these as its radio
+// (src/model/wifi.ts): no such radio exists here, so netifd and LuCI leave it
+// alone (checked on 24.10 and 25.12), and sync puts it on the AP's radio for
+// that band.
+const APS_ONLY = /^netui_aps_(2g|5g|6g)$/;
+
 // The gateway's WiFi networks an AP should broadcast too: those on the LAN
 // bridge. Networks on another VLAN of it reach the AP only once the AP carries
 // that VLAN (netui_<network> on the AP, set up by the UI's network sync), so
@@ -645,11 +734,15 @@ function gateway_wifi() {
 		if ((s.mode != 'ap' && s.mode != 'mesh') || s.disabled == '1')
 			return;
 		const radio = radios[s.device];
+		// Broadcast by access points only: no radio here, the band in its name.
+		const aps_only = match(s.device ?? '', APS_ONLY)?.[1];
+		if (!radio && !aps_only)
+			return;
 		const net = first_network(s.network);
 		push(wlans, {
 			section: s['.name'],
 			mesh: s.mode == 'mesh',
-			band: band_of(radio),
+			band: aps_only ?? band_of(radio),
 			country: radio?.country,
 			channel: radio?.channel,
 			htmode: radio?.htmode,
@@ -861,15 +954,40 @@ const methods = {
 	list: {
 		call: function() {
 			const reg = load_registry();
-			const ips = {};
-			for (let mac, dev in reg.devices)
-				ips[mac] = address_of(dev);
-			const live = live_state(uniq(filter(values(ips), (ip) => match(ip ?? '', IPV4))));
-			const out = [];
+			const cands = {}, all = [];
 			for (let mac, dev in reg.devices) {
-				const info = live[ips[mac]];
-				push(out, public_view(dev, info?.mac == mac ? info : null, ips[mac]));
+				cands[mac] = candidates(dev, true);
+				for (let ip in cands[mac])
+					if (index(all, ip) < 0)
+						push(all, ip);
 			}
+			const live = live_state(all);
+			const found = parse(readfile(FOUND)) ?? {};
+			const out = [];
+			let moved = false;
+			for (let mac, dev in reg.devices) {
+				// Where it answers as itself; else the likeliest address, offline.
+				let ip = null;
+				for (let c in cands[mac])
+					if (!ip && live[c]?.mac == mac)
+						ip = c;
+				if (ip) {
+					found[mac] = ip;
+					if (dev.ip != ip) {
+						dev.ip = ip;
+						moved = true;
+					}
+				}
+				else
+					delete found[mac];
+				ip ??= cands[mac][0] ?? dev.ip;
+				push(out, public_view(dev, live[ip]?.mac == mac ? live[ip] : null, ip));
+			}
+			mkdir(RUN, 0700);
+			writefile(FOUND, sprintf('%J', found));
+			// Only when it changed: the registry is on flash.
+			if (moved)
+				save_registry(reg);
 			return { devices: out };
 		}
 	},
@@ -880,20 +998,26 @@ const methods = {
 	// again after NOT_AGENT_S.
 	// unchecked: hosts not probed yet; scanning: a sweep is running.
 	discover: {
-		call: function() {
+		args: { rescan: false },
+		call: function(request) {
 			const reg = load_registry();
 			const hosts = lan_hosts();
 			const seen = parse(readfile(SEEN)) ?? {};
 			const now = time();
+			const lease = lease_times();
 
-			// Forget hosts that left (or changed address); take in new answers.
+			// Forget hosts that left (or changed address), and what a host that
+			// renewed its lease since said: a router turned into an access point
+			// renews (network reload), and with a DHCP reservation it keeps the
+			// address it had when it was not an agent yet. rescan (the "Scan
+			// again" button) forgets every host that was not an agent.
 			const next = {};
 			for (let ip, mac in hosts)
-				if (seen[ip]?.mac == mac)
+				if (seen[ip]?.mac == mac && seen[ip].lease == lease[ip] && !(request.args.rescan && !seen[ip].agent))
 					next[ip] = seen[ip];
 			for (let ip, info in bg_results('discover'))
 				if (hosts[ip])
-					next[ip] = { mac: hosts[ip], at: now, agent: info };
+					next[ip] = { mac: hosts[ip], at: now, agent: info, lease: lease[ip] };
 
 			let scanning = bg_running('discover');
 			if (!scanning) {
@@ -912,6 +1036,9 @@ const methods = {
 			mkdir(RUN, 0700);
 			writefile(SEEN, sprintf('%J', next));
 
+			// An access point that still says this gateway adopted it (forgotten
+			// while unreachable, or the registry was lost) is simply not adopted.
+			const me = lc(trim(readfile('/sys/class/net/br-lan/address') ?? ''));
 			const pending = [];
 			let unchecked = 0;
 			for (let ip in keys(hosts)) {
@@ -919,7 +1046,8 @@ const methods = {
 				if (!next[ip])
 					unchecked++;
 				else if (info && !reg.devices[info.mac])
-					push(pending, { ip, mac: info.mac, hostname: info.hostname, model: info.model, release: info.release, agent: info.agent, adopted: info.adopted });
+					push(pending, { ip, mac: info.mac, hostname: info.hostname, model: info.model, release: info.release, agent: info.agent,
+						adopted: !!info.adopted && lc(info.gateway ?? '') != me });
 			}
 			return { devices: pending, unchecked, scanning };
 		}
@@ -962,8 +1090,10 @@ const methods = {
 				key: random_secret(48),
 				adopted_at: time(),
 			};
+			// The gateway's LAN address: the default route of an access point that keeps a fixed address.
+			const gw_ip = connect()?.call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
 			const r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', {
-				gateway: me, username: dev.username, password: dev.password, root_password: dev.root_password, key: dev.key,
+				gateway: me, gateway_ip: gw_ip, username: dev.username, password: dev.password, root_password: dev.root_password, key: dev.key,
 			}, 6, tls);
 			if (r.status != 0 || r.data?.error)
 				return { error: r.data?.error ?? r.error ?? `adopt failed (${r.status})` };
@@ -974,26 +1104,37 @@ const methods = {
 			const reg = load_registry();
 			reg.devices[dev.mac] = dev;
 			save_registry(reg);
+			set_found(dev.mac, a.ip);
 			// A certificate pinned for an earlier adoption of this device is not its now.
 			unlink(pin_of(dev));
 			return { device: public_view(dev, info.data, a.ip) };
 		}
 	},
 
+	// restore: the access point puts back the settings it had before adoption
+	// (netui.agent restore) and restarts, instead of only forgetting the
+	// gateway. It is forgotten here only once it said it will.
 	forget: {
-		args: { mac: 'mac' },
+		args: { mac: 'mac', restore: false },
 		call: function(request) {
 			const reg = load_registry();
 			const dev = reg.devices[request.args.mac];
 			if (!dev)
 				return { error: 'unknown device' };
-			relay(dev, 'netui.agent', 'release', {});
+			if (request.args.restore) {
+				const r = relay(dev, 'netui.agent', 'restore', {});
+				if (r.error || r.status != 0 || r.data?.error)
+					return { error: r.data?.error == 'none' ? 'it has no saved settings' : r.status == 6 || r.status == 3 ? 'its netui-agent is too old to restore settings' : r.error ?? `restore failed (${r.status ?? r.data?.error})` };
+			}
+			else
+				relay(dev, 'netui.agent', 'release', {});
 			unlink(pin_of(dev));
 			delete reg.devices[dev.mac];
 			save_registry(reg);
 			const s = sessions();
 			delete s[dev.mac];
 			save_sessions(s);
+			set_found(dev.mac, null);
 			return { result: true };
 		}
 	},

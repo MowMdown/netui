@@ -1,0 +1,9 @@
+{
+	"status": 0,
+	"data": {
+		"saved_at": 1796410595,
+		"proto": "dhcp",
+		"address": null,
+		"router": false
+	}
+}

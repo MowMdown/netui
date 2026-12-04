@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { adoptDevice } from '../../api/devices';
 import { deviceKeys } from '../../api/queries';
 import type { ManagedDevice, PendingDevice } from '../../api/types';
-import { firmwareVersion, suggestedName } from '../../model/devices';
+import { AGENT_RESTORE, agentAtLeast, firmwareVersion, suggestedName } from '../../model/devices';
 import { Modal } from '../../components/overlay';
 import { Banner, Button, Detail, Field, Spinner } from '../../components/ui';
 
@@ -76,9 +76,14 @@ export function AdoptModal({
             />
           )}
         </Field>
+        {device.adopted && (
+          <Banner tone="warn">Another gateway manages it. Adopting it here takes it over; that gateway loses it.</Banner>
+        )}
         <p class="text-xs text-muted">
           Adopting turns it into an access point for this network: all its ports join the LAN, it gets its address from
-          this router, and it broadcasts the same WiFi. It gets a new random root password, shown on its details page.
+          this router (one that is already an access point keeps its fixed address), and it broadcasts the same WiFi. It
+          gets a new random root password, shown on its details page.
+          {agentAtLeast(device.agent, AGENT_RESTORE) && ' Its current settings are kept on it: forgetting it later can put them back.'}
         </p>
         {error && (
           <Banner tone="bad" role="alert">

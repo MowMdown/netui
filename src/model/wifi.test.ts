@@ -10,6 +10,8 @@ import wdrFresh from '../../test/fixtures/ubus/tl-wdr4300-v1/uci.get.wireless.fr
 import tlWireless from '../../test/fixtures/ubus/tl-wr1043nd-v2/uci.get.wireless.bss_transition.json';
 import tlInfo from '../../test/fixtures/ubus/tl-wr1043nd-v2/iwinfo.info.phy0-ap0.bss_transition.json';
 import {
+  AP_ONLY_RADIOS,
+  apOnlyBand,
   bssTransitionBlock,
   bssTransitionOffOps,
   effectivePmf,
@@ -23,6 +25,7 @@ import {
   radioDraft,
   radioOps,
   securityOf,
+  switchBroadcast,
   validateRadio,
   validateWlan,
   widthOptions,
@@ -487,5 +490,51 @@ describe('basic WiFi package', () => {
     expect(add).toMatchObject({ op: 'add', values: { ssid: 'Home' } });
     expect(add!.op === 'add' && add!.values).not.toHaveProperty('bss_transition');
     expect(newWlanDraft(['radio0'], 'lan').bssTransition).toBe(true);
+  });
+});
+
+describe('WiFi for access points only', () => {
+  // As netui writes it: the band in the radio name, which no radio has.
+  const apsOnly = (): UciConfig => ({
+    ...wireless(),
+    office2: { '.anonymous': true, '.index': 6, '.name': 'office2', '.type': 'wifi-iface', device: 'netui_aps_2g', mode: 'ap', ssid: 'Office', network: 'lan', encryption: 'psk2', key: 'officekey', bss_transition: '1' },
+    office5: { '.anonymous': true, '.index': 7, '.name': 'office5', '.type': 'wifi-iface', device: 'netui_aps_5g', mode: 'ap', ssid: 'Office', network: 'lan', encryption: 'psk2', key: 'officekey', bss_transition: '1' },
+  });
+
+  it('reads it as one WiFi on both bands that never runs here', () => {
+    const { wlans, radios } = normalizeWifi(apsOnly(), [{ ifname: 'phy0-ap1', info: info('Office', 2437, 6) }]);
+    const office = wlans.find((w) => w.ssid === 'Office')!;
+    expect(office).toMatchObject({ apsOnly: true, radioOff: false, enabled: true });
+    expect(office.members.map((m) => [m.bandLabel, m.apsOnly, m.ifname])).toEqual([
+      ['2.4 GHz', true, undefined],
+      ['5 GHz', true, undefined],
+    ]);
+    expect(wlans.find((w) => w.ssid === 'Home')!.apsOnly).toBe(false);
+    // Not a radio of this router.
+    expect(radios.map((r) => r.section)).toEqual(['radio0', 'radio1']);
+  });
+
+  it('writes a new one on the access-point bands', () => {
+    const d = { ...newWlanDraft(AP_ONLY_RADIOS.map((r) => r.section), 'lan'), ssid: 'Office', key: 'officekey' };
+    const ops = wlanOps(d, undefined, wireless());
+    expect(ops.map((o) => o.op === 'add' && o.values.device)).toEqual(['netui_aps_2g', 'netui_aps_5g']);
+    expect(radiosToTurnOn(d, undefined, wireless())).toEqual([]);
+    expect(validateWlan(d, [], { radios: AP_ONLY_RADIOS })).toBeNull();
+  });
+
+  it('moves the same bands between this router and the access points', () => {
+    const own = normalizeWifi(wireless()).radios;
+    expect(switchBroadcast(['radio0', 'radio1'], true, own)).toEqual(['netui_aps_2g', 'netui_aps_5g']);
+    expect(switchBroadcast(['netui_aps_5g'], false, own)).toEqual(['radio1']);
+    // Nothing on the same band: every radio there is.
+    expect(switchBroadcast([], true, own)).toEqual(['netui_aps_2g', 'netui_aps_5g']);
+    expect(switchBroadcast(['netui_aps_6g'], false, own)).toEqual(['radio0', 'radio1']);
+    expect(apOnlyBand('netui_aps_6g')).toBe('6g');
+    expect(apOnlyBand('radio0')).toBeUndefined();
+  });
+
+  it("is not held back by this router's basic WiFi package", () => {
+    expect(bssTransitionBlock(apsOnly())).toBeUndefined();
+    expect(bssTransitionOffOps(apsOnly())).toEqual([]);
   });
 });

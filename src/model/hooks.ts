@@ -237,6 +237,37 @@ export function useApAssoc(devices: ManagedDevice[] | undefined) {
   );
 }
 
+/**
+ * Which adopted access points broadcast each SSID right now (their live
+ * radios, not their config): { ssid: [access point names] }. Shares the
+ * Devices page's cache of each device's radios.
+ */
+export function useApBroadcasts(devices: ManagedDevice[] | undefined): Map<string, string[]> {
+  const online = (devices ?? []).filter((d) => d.online);
+  const radios = useQueries({
+    queries: online.map((d) => ({
+      queryKey: deviceKeys.radios(d.mac),
+      queryFn: () => fetchDeviceRadios(d.mac),
+      refetchInterval: 10_000,
+    })),
+  });
+  const stamp = radios.map((q) => q.dataUpdatedAt).join();
+  return useMemo(() => {
+    const out = new Map<string, string[]>();
+    online.forEach((d, i) => {
+      for (const r of radios[i]?.data ?? []) {
+        const ssid = r.info.ssid;
+        if (r.mesh || !ssid || (r.info.mode && r.info.mode !== 'Master')) continue;
+        const names = out.get(ssid) ?? [];
+        if (!names.includes(d.name)) out.set(ssid, [...names, d.name]);
+      }
+    });
+    return out;
+    // radios is rebuilt each render; the update stamps identify the data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stamp, online.map((d) => `${d.mac}:${d.name}`).join()]);
+}
+
 /** How the internet sees the primary WAN (public, carrier-grade NAT or behind another router). */
 export function useWanExposure() {
   const network = useUci('network');

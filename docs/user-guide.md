@@ -383,14 +383,18 @@ from your main router, so you set everything up in one place.
 1. **Prepare the second router.** Install `netui-agent` on it the same way
    you installed netui ([step 2](#2-install-netui)), with `netui-agent.apk` or
    `netui-agent.ipk` in place of `netui.apk` or `netui.ipk`. Then, still
-   signed in to it, run `netui-agent prepare`. This changes nothing yet; it
-   only makes the router ready to be adopted.
+   signed in to it, run `netui-agent prepare`. It saves the router's current
+   settings (so you can go back later) and makes it a plain access point that
+   takes its address from your main router. A router that already works as an
+   access point with a fixed address keeps that address.
 2. **Plug it in.** Connect any of its ports to a LAN port of your main router
    with a cable.
 3. **Adopt it.** Open **Devices** in netui. After a few seconds it appears
    under **Ready to adopt**. Click **Adopt**, give it a name ("Upstairs"), and
    enter its current root password. It restarts its network and then
-   broadcasts your WiFi networks.
+   broadcasts your WiFi networks. Not there after a minute? Click **Scan
+   again**: a device that did not answer the first time is otherwise checked
+   again only every 10 minutes.
 
 ![Devices](screenshots/devices.png)
 
@@ -425,6 +429,26 @@ off, it undoes the change by itself after 30 seconds.
 The first time netui carries these networks to an access point, the access
 point restarts its network for a few seconds and may get a new address from
 the main router.
+
+**Finding an access point again.** On its panel, **Keep this address** makes
+the main router always give it the same address (a reservation, like the one
+for any device under **Client Devices**). Its name works too: an access point
+named "Upstairs" answers at `Upstairs.lan`, so `ssh root@Upstairs.lan` reaches
+it from a computer on your network.
+
+**WiFi only on the access points.** When you create or edit a WiFi network,
+**Broadcast from** chooses between this router and its access points, or the
+access points only (for example when the main router sits in a cupboard). A
+main router without WiFi of its own offers only the access points. The WiFi
+page shows which access points broadcast each network.
+
+**Removing an access point.** **Forget** on its panel stops managing it. You
+choose: it stays an access point with the WiFi it has, or it puts back the
+settings it had before you adopted it (network, WiFi, firewall and its old root
+password) and restarts. If it was a router before, it hands out addresses
+again, so plug your main router into its internet port, or unplug it, first.
+Removing `netui-agent` from it later does not change its settings; signed in to
+it, `sh /etc/netui-agent/before/restore.sh` still puts back the old ones.
 
 **Wireless mesh.** Once adopted with a cable, an access point can also
 connect to the main router over WiFi. Turn on **Settings → WiFi → Wireless

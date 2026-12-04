@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useLocation, useParams } from 'wouter-preact';
 import { useQueryClient } from '@tanstack/react-query';
-import { syncDevices } from '../../api/devices';
+import { discoverDevices, syncDevices } from '../../api/devices';
 import {
   deviceKeys,
   useDeviceLinks,
@@ -89,21 +89,37 @@ function DeviceRow({ d, onOpen }: { d: ManagedDevice; onOpen: () => void }) {
 function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendingDevices>; onAdopt: (p: PendingDevice) => void }) {
   const list = pending.data?.devices ?? [];
   const unchecked = pending.data?.unchecked ?? 0;
+  const qc = useQueryClient();
+  const [rescanning, setRescanning] = useState(false);
+  const rescan = async () => {
+    setRescanning(true);
+    try {
+      qc.setQueryData(deviceKeys.pending, await discoverDevices(true));
+    } finally {
+      setRescanning(false);
+    }
+  };
   return (
     <Card
       title="Ready to adopt"
       flush
       actions={
-        <span class="inline-flex items-center gap-2 text-xs text-muted">
-          {(pending.isFetching || unchecked > 0) && <Spinner />}
-          {unchecked > 0 ? `Checking the LAN: ${unchecked} devices to go` : 'Scanning the LAN every 15 s'}
+        <span class="inline-flex items-center gap-3 text-xs text-muted">
+          <span class="inline-flex items-center gap-2">
+            {(pending.isFetching || unchecked > 0 || rescanning) && <Spinner />}
+            {unchecked > 0 ? `Checking the LAN: ${unchecked} devices to go` : 'Scanning the LAN every 15 s'}
+          </span>
+          <Button disabled={rescanning} onClick={() => void rescan()}>
+            Scan again
+          </Button>
         </span>
       }
     >
       {list.length === 0 ? (
         <Empty>
           No access points waiting. On another OpenWrt router, install the <code>netui-agent</code> package, run{' '}
-          <code>netui-agent prepare</code>, and plug any of its ports into this router's LAN.
+          <code>netui-agent prepare</code>, and plug any of its ports into this router's LAN. Not showing up? A device
+          that did not answer is checked again every 10 minutes: Scan again checks it now.
         </Empty>
       ) : (
         <div class="overflow-x-auto">
@@ -119,13 +135,12 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
                   <td class="font-mono">{p.mac}</td>
                   <td>{firmwareVersion(p.release) ?? '—'}</td>
                   <td class="text-right">
-                    {p.adopted ? (
-                      <Pill tone="warn">Managed by another gateway</Pill>
-                    ) : (
-                      <Button variant="primary" onClick={() => onAdopt(p)}>
+                    <span class="inline-flex items-center gap-2">
+                      {p.adopted && <Pill tone="warn">Managed by another gateway</Pill>}
+                      <Button variant={p.adopted ? 'secondary' : 'primary'} onClick={() => onAdopt(p)}>
                         Adopt
                       </Button>
-                    )}
+                    </span>
                   </td>
                 </tr>
               ))}

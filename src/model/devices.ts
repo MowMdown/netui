@@ -2,7 +2,7 @@
 
 import type { ManagedDevice, PendingDevice, UciConfig } from '../api/types';
 import type { DeviceRadio } from '../api/queries';
-import { sectionsOfType, str } from '../api/uci';
+import { diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import type { Band, Radio } from './wifi';
 
 /** "OpenWrt 25.12.6 r33311-981c978eff" -> "25.12.6"; snapshots keep their revision. */
@@ -12,6 +12,24 @@ export function firmwareVersion(release: string | undefined): string | undefined
   if (!m) return release;
   return m[1] === 'SNAPSHOT' && m[2] ? `SNAPSHOT ${m[2]}` : m[1];
 }
+
+/**
+ * netui-agent `agent` ("0.4.9-r1") is `min` ("0.4.9") or newer. Unknown
+ * versions (no agent, a development build without numbers) count as older.
+ */
+export function agentAtLeast(agent: string | undefined, min: string): boolean {
+  const have = /^(\d+)\.(\d+)\.(\d+)/.exec(agent ?? '');
+  if (!have) return false;
+  const want = min.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const d = Number(have[i + 1]) - (want[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return true;
+}
+
+/** netui-agent that keeps the settings from before adoption (netui.agent backup/restore). */
+export const AGENT_RESTORE = '0.4.9';
 
 /** Online devices first, then by name. */
 export function sortDevices(devices: ManagedDevice[]): ManagedDevice[] {
@@ -85,3 +103,45 @@ export const ROLE_LABEL: Record<RadioRole, string> = {
   both: 'WiFi + mesh',
   off: 'Off',
 };
+
+// ---------------------------------------------------------------------------
+// An access point's address
+
+export type ApAddressKind =
+  /** A DHCP reservation on this router keeps it. */
+  | { kind: 'reserved'; ip: string }
+  /** Set on the access point itself. */
+  | { kind: 'fixed'; ip?: string }
+  /** From this router's DHCP, free to change. */
+  | { kind: 'automatic' };
+
+/** How an access point gets its address: this router's dhcp config, and the AP's own network config. */
+export function apAddressKind(mac: string, dhcp: UciConfig | undefined, apNetwork: UciConfig | undefined): ApAddressKind {
+  const lan = apNetwork?.lan;
+  if (str(lan?.proto) === 'static') {
+    const ip = list(lan?.ipaddr)[0]?.split('/')[0];
+    return { kind: 'fixed', ip };
+  }
+  const host = reservationFor(mac, dhcp);
+  const ip = host && str(host.ip);
+  return ip ? { kind: 'reserved', ip } : { kind: 'automatic' };
+}
+
+function reservationFor(mac: string, dhcp: UciConfig | undefined) {
+  const want = mac.toLowerCase();
+  return dhcp ? sectionsOfType(dhcp, 'host').find((h) => list(h.mac).some((m) => m.toLowerCase() === want)) : undefined;
+}
+
+/**
+ * Ops reserving `ip` for the access point in this router's DHCP, named like
+ * its hostname (the reservation's name is its DNS name: <name>.lan). An
+ * existing reservation for its MAC gets the address; one for another device
+ * at that address is an error (thrown).
+ */
+export function reserveApOps(mac: string, ip: string, name: string, dhcp: UciConfig): UciOp[] {
+  const taken = sectionsOfType(dhcp, 'host').find((h) => str(h.ip) === ip && !list(h.mac).some((m) => m.toLowerCase() === mac.toLowerCase()));
+  if (taken) throw new Error(`${ip} is already reserved for ${str(taken.name) ?? list(taken.mac)[0] ?? 'another device'}.`);
+  const host = reservationFor(mac, dhcp);
+  if (host) return diffSection('dhcp', host['.name'], host, { ip, ...(str(host.name) ? {} : { name: hostnameFor(name) }) });
+  return [{ op: 'add', config: 'dhcp', type: 'host', values: { mac: [mac.toUpperCase()], name: hostnameFor(name), ip } }];
+}

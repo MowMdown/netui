@@ -10,7 +10,7 @@ import { networkLabel } from './network';
 import { cellOps, policyMatrix, ROUTER, wanInputRules, zoneList } from './policy';
 import { normalizePeople } from './people';
 import { normalizeLimits } from './speedLimit';
-import { securityOf } from './wifi';
+import { apOnlyBand, securityOf } from './wifi';
 import { normalizeDmz } from './firewall';
 
 export type Severity = 'risk' | 'warn' | 'info';
@@ -220,7 +220,9 @@ function wifiSecurity(wireless: UciConfig): Check[] {
   for (const s of sectionsOfType(wireless, 'wifi-iface')) {
     // wifi-iface and wifi-device use `disabled`, not `enabled`.
     const radio = wireless[str(s.device) ?? ''];
-    if ((str(s.mode) ?? 'ap') !== 'ap' || bool(s.disabled, false) || !radio || bool(radio.disabled, false)) continue;
+    // On air here, or on the access points (WiFi for access points only).
+    const onAir = radio ? !bool(radio.disabled, false) : !!apOnlyBand(str(s.device));
+    if ((str(s.mode) ?? 'ap') !== 'ap' || bool(s.disabled, false) || !onAir) continue;
     const ssid = str(s.ssid) ?? s['.name'];
     const enc = str(s.encryption) ?? 'none';
     const security = securityOf(enc);

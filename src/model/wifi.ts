@@ -21,6 +21,8 @@ export interface LiveDevice {
 
 export interface Radio {
   section: string;
+  /** Not a radio of this router: the access points' radios for this band (see AP_ONLY_RADIO). */
+  apsOnly?: boolean;
   band?: Band;
   bandLabel: string;
   enabled: boolean;
@@ -38,6 +40,8 @@ export interface Radio {
 export interface WlanMember {
   section: string;
   radio: string;
+  /** Broadcast by the access points only, on their radios for this band. */
+  apsOnly: boolean;
   band?: Band;
   bandLabel: string;
   enabled: boolean;
@@ -115,6 +119,54 @@ export interface Wlan extends IfaceSettings {
   mixed: boolean;
   /** Every band's radio is off, so it cannot broadcast even when enabled. */
   radioOff: boolean;
+  /** Broadcast by the access points only, not by this router. */
+  apsOnly: boolean;
+}
+
+// WiFi for the access points only (a router without WiFi, or one whose own
+// should stay off): its wifi-iface names netui_aps_<band> as its radio. No
+// such radio exists, so netifd and LuCI leave the section alone (checked on
+// 24.10 and 25.12), and the gateway plugin's sync puts it on each access
+// point's radio for that band (APS_ONLY in netui-devices).
+const AP_ONLY_PREFIX = 'netui_aps_';
+
+/** The `device` of an access-point-only WiFi on `band`. */
+export const apOnlyRadio = (band: Band) => `${AP_ONLY_PREFIX}${band}`;
+
+/** The band of an access-point-only `device`, else undefined. */
+export function apOnlyBand(device: string | undefined): Band | undefined {
+  const b = device?.startsWith(AP_ONLY_PREFIX) ? device.slice(AP_ONLY_PREFIX.length) : undefined;
+  return b === '2g' || b === '5g' || b === '6g' ? b : undefined;
+}
+
+/** The bands offered for access-point-only WiFi, as Radio entries for the band chooser. */
+export const AP_ONLY_RADIOS: Radio[] = (['2g', '5g'] as const).map((band) => ({
+  section: apOnlyRadio(band),
+  apsOnly: true,
+  band,
+  bandLabel: BAND_LABEL[band],
+  enabled: true,
+  channel: 'auto',
+}));
+
+function apOnlyRadioFor(device: string): Radio | undefined {
+  const band = apOnlyBand(device);
+  return band && (AP_ONLY_RADIOS.find((r) => r.band === band) ?? { ...AP_ONLY_RADIOS[0]!, section: device, band, bandLabel: BAND_LABEL[band] });
+}
+
+/**
+ * The same bands on the other side: this router's radios for an
+ * access-point-only WiFi's bands, or the access-point-only ones for its own.
+ */
+export function switchBroadcast(radios: string[], toApsOnly: boolean, own: Radio[]): string[] {
+  const bands = radios.map((r) => apOnlyBand(r) ?? own.find((x) => x.section === r)?.band).filter((b): b is Band => !!b);
+  const out = toApsOnly
+    ? bands.map(apOnlyRadio)
+    : bands.map((b) => own.find((r) => r.band === b)?.section).filter((x): x is string => !!x);
+  const unique = [...new Set(out)];
+  if (unique.length) return unique;
+  // Nothing on the same band: every radio there is.
+  return toApsOnly ? AP_ONLY_RADIOS.map((r) => r.section) : own.map((r) => r.section);
 }
 
 /**
@@ -203,19 +255,24 @@ export function normalizeWifi(wireless: UciConfig, live: LiveDevice[] = []): Wif
     if ((str(s.mode) ?? 'ap') !== 'ap') continue;
     const ssid = str(s.ssid) ?? '';
     const device = str(s.device) ?? '';
-    const radio = radioBySection.get(device);
+    const radio = radioBySection.get(device) ?? apOnlyRadioFor(device);
+    const apsOnly = !!radio?.apsOnly;
     const enabled = !bool(s.disabled, false) && (radio?.enabled ?? true);
     const n = enabled ? (apIndex.get(device) ?? 0) : -1;
     if (enabled) apIndex.set(device, n + 1);
     const explicit = str(s.ifname);
-    const dev = explicit
-      ? masters.find((d) => d.ifname === explicit)
-      : (masters.find((d) => d.info?.ssid === ssid && liveBand(d) === radio?.band) ??
-        masters.find((d) => d.info?.ssid === undefined && liveBand(d) === radio?.band && d.ifname.endsWith(`-ap${n}`)));
+    // WiFi for access points only never runs here.
+    const dev = apsOnly
+      ? undefined
+      : explicit
+        ? masters.find((d) => d.ifname === explicit)
+        : (masters.find((d) => d.info?.ssid === ssid && liveBand(d) === radio?.band) ??
+          masters.find((d) => d.info?.ssid === undefined && liveBand(d) === radio?.band && d.ifname.endsWith(`-ap${n}`)));
     if (enabled && dev) ssidOf.set(dev.ifname, ssid);
     const member: WlanMember = {
       section: s['.name'],
       radio: str(s.device) ?? '',
+      apsOnly,
       band: radio?.band,
       bandLabel: radio?.bandLabel ?? (str(s.device) ?? '?'),
       enabled: !bool(s.disabled, false),
@@ -229,6 +286,7 @@ export function normalizeWifi(wireless: UciConfig, live: LiveDevice[] = []): Wif
       g.members.push(member);
       g.enabled ||= member.enabled;
       g.radioOff &&= radioOff;
+      g.apsOnly &&= apsOnly;
       const first = wireless[g.members[0]!.section]!;
       g.mixed ||=
         securityOf(encryption) !== g.security ||
@@ -249,6 +307,7 @@ export function normalizeWifi(wireless: UciConfig, live: LiveDevice[] = []): Wif
       members: [member],
       mixed: false,
       radioOff,
+      apsOnly,
     });
   }
 
@@ -352,7 +411,10 @@ export interface BssTransitionBlock {
 
 /** What BSS transition keeps from starting under the basic WiFi package; undefined when nothing. */
 export function bssTransitionBlock(wireless: UciConfig): BssTransitionBlock | undefined {
-  const aps = sectionsOfType(wireless, 'wifi-iface').filter((s) => (str(s.mode) ?? 'ap') === 'ap' && !bool(s.disabled, false));
+  // WiFi for access points only does not start here (sync handles their package).
+  const aps = sectionsOfType(wireless, 'wifi-iface').filter(
+    (s) => (str(s.mode) ?? 'ap') === 'ap' && !bool(s.disabled, false) && !apOnlyBand(str(s.device)),
+  );
   const on = aps.filter((s) => bool(s.bss_transition, false));
   if (!on.length) return undefined;
   const radios = [...new Set(on.map((s) => str(s.device) ?? ''))];
@@ -366,7 +428,7 @@ export function bssTransitionBlock(wireless: UciConfig): BssTransitionBlock | un
 /** Ops to turn BSS transition off on every access point network. */
 export function bssTransitionOffOps(wireless: UciConfig): UciOp[] {
   return sectionsOfType(wireless, 'wifi-iface')
-    .filter((s) => s.bss_transition !== undefined && (str(s.mode) ?? 'ap') === 'ap')
+    .filter((s) => s.bss_transition !== undefined && (str(s.mode) ?? 'ap') === 'ap' && !apOnlyBand(str(s.device)))
     .map((s): UciOp => ({ op: 'unset', config: 'wireless', section: s['.name'], options: ['bss_transition'] }));
 }
 

@@ -138,6 +138,17 @@ check(slowest < 1000, `discover answers quickly with ${HOSTS} hosts to probe`, `
 check(left == 0, 'and checks every host in the background', `${left} left`);
 check(extra <= 60, 'probing at most 16 at a time', `${extra} extra processes at most`);
 
+// A host that renewed its lease is checked again (a router turned into an
+// access point keeps a reserved address), and so is every host on rescan.
+const renewed = replace(leases[0], /^[0-9]+/, `${time() + 7200}`);
+writefile('/tmp/dhcp.leases', join('', [renewed, ...slice(leases, 1)]));
+check(call('netui.devices', 'discover').r?.unchecked == 1, 'discover checks a host again once its lease is renewed');
+const rescan = call('netui.devices', 'discover', { rescan: true }).r;
+check(rescan?.unchecked == length(leases), 'and every host on rescan', `${rescan?.unchecked} of ${length(leases)} unchecked`);
+// Let the sweep this started finish before the next part.
+for (let i = 0; i < 60 && call('netui.devices', 'discover').r?.scanning; i++)
+	sh('sleep 1');
+
 // --- An adopted device that does not answer --------------------------------
 
 writefile('/etc/netui/devices.json', sprintf('%J', { devices: { '02:4e:55:00:00:01': {

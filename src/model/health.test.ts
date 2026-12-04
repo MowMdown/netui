@@ -113,6 +113,14 @@ describe('runChecks', () => {
     expect(ids(input({ wireless: w }))).toEqual([]);
   });
 
+  it('checks WiFi broadcast by access points only too', () => {
+    const w = input().wireless!;
+    w.aps = section('aps', 'wifi-iface', { device: 'netui_aps_5g', mode: 'ap', ssid: 'Cafe', encryption: 'none', network: 'lan' });
+    // An unknown radio is not on the air anywhere.
+    w.stray = section('stray', 'wifi-iface', { device: 'radio9', mode: 'ap', ssid: 'Stray', encryption: 'none' });
+    expect(ids(input({ wireless: w }))).toEqual(['wifi-open:Cafe']);
+  });
+
   it('checks that a guest zone cannot reach the LAN or the router', () => {
     const fw = values(wrxFirewall);
     fw.gz = section('gz', 'zone', { name: 'guest', network: ['guest'], input: 'ACCEPT', output: 'ACCEPT', forward: 'REJECT' });

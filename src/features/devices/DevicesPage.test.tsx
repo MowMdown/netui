@@ -113,6 +113,69 @@ describe('Devices', () => {
     expect(screen.queryByText('Office AP')).toBeNull();
   });
 
+  it('puts back the settings an access point had before adoption when asked', async () => {
+    seedDevices(router, { managed: [recorded.device], backup: true });
+    renderApp(`#/devices/${recorded.device.mac}`);
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /Forget/ }));
+    const forget = await screen.findByRole('dialog', { name: 'Forget Office AP?' });
+    // Keeping it an access point is the default, with its netui root password shown.
+    const keep = await within(forget).findByRole('radio', { name: /Keep it as an access point/ });
+    expect((keep as HTMLInputElement).checked).toBe(true);
+    expect(within(forget).getByText('ap-root-secret')).toBeTruthy();
+
+    fireEvent.click(within(forget).getByRole('radio', { name: /Put back its settings/ }));
+    // As recorded: it took its address from DHCP then, and was no router.
+    expect(forget.textContent).toContain('It takes an address from your network again.');
+    expect(within(forget).queryByText('ap-root-secret')).toBeNull();
+    fireEvent.click(within(forget).getByRole('button', { name: 'Restore and Forget' }));
+    await waitFor(() => expect(calls('forget')).toEqual([{ mac: recorded.device.mac, restore: true }]));
+  });
+
+  it('only forgets an access point whose older agent kept nothing', async () => {
+    seedDevices(router, { managed: [recorded.device] });
+    renderApp(`#/devices/${recorded.device.mac}`);
+    fireEvent.click(within(await screen.findByRole('complementary', { name: 'Office AP' })).getByRole('button', { name: /Forget/ }));
+    const forget = await screen.findByRole('dialog', { name: 'Forget Office AP?' });
+    expect(await within(forget).findByText(/It stays an access point/)).toBeTruthy();
+    expect(within(forget).queryByRole('radio')).toBeNull();
+  });
+
+  it('warns that a router restored with its DHCP server on hands out addresses again', async () => {
+    seedDevices(router, { managed: [recorded.device], backup: { saved_at: 1796410595, proto: 'static', address: '192.168.1.1', router: true } });
+    renderApp(`#/devices/${recorded.device.mac}`);
+    fireEvent.click(within(await screen.findByRole('complementary', { name: 'Office AP' })).getByRole('button', { name: /Forget/ }));
+    const forget = await screen.findByRole('dialog', { name: 'Forget Office AP?' });
+    fireEvent.click(await within(forget).findByRole('radio', { name: /Put back its settings/ }));
+    expect(forget.textContent).toContain('It was a router at 192.168.1.1 and hands out addresses again');
+  });
+
+  it('keeps an access point at its address with a reservation', async () => {
+    seedDevices(router, { managed: [recorded.device] });
+    renderApp(`#/devices/${recorded.device.mac}`);
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Keep this address' }));
+    await applyReviewed();
+    const added = router.calls.find((c) => c.object === 'uci' && c.method === 'add' && (c.args as { config?: string }).config === 'dhcp');
+    expect(added?.args).toMatchObject({ type: 'host', values: { mac: ['8C:DE:F9:B6:F3:24'], name: 'Office-AP', ip: '192.168.1.166' } });
+  });
+
+  it('checks the LAN again on request', async () => {
+    renderApp('#/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Scan again' }));
+    await waitFor(() => expect(calls('discover')).toContainEqual({ rescan: true }));
+  });
+
+  it('can take over an access point another gateway manages', async () => {
+    seedDevices(router, { pending: [{ ...recorded.pending, adopted: true }] });
+    renderApp('#/devices');
+    const pending = await screen.findByRole('table', { name: 'Ready to adopt' });
+    expect(within(pending).getByText('Managed by another gateway')).toBeTruthy();
+    fireEvent.click(within(pending).getByRole('button', { name: 'Adopt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adopt Xiaomi AX3600' });
+    expect(within(dialog).getByText(/Another gateway manages it/)).toBeTruthy();
+  });
+
   it('copies every WiFi change to the access points after an apply', async () => {
     seedDevices(router, { managed: [recorded.device] });
     expect(await runServiceHooks(['wireless'])).toEqual([]);

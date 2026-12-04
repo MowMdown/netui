@@ -583,6 +583,22 @@ export interface DeviceCredentials extends DevicePluginError {
   password?: string;
 }
 
+/**
+ * `netui.agent backup` on an access point (netui-agent 0.4.9+, through the
+ * relay; test/fixtures/ubus/bench-v2/netui.devices.call.netui.agent.backup*):
+ * the settings it had before adoption, which Forget can put back.
+ */
+export interface DeviceBackup extends DevicePluginError {
+  /** Unix seconds. */
+  saved_at?: number | null;
+  /** Its LAN then: "static" or "dhcp". */
+  proto?: string;
+  /** Its fixed LAN address then, if it had one. */
+  address?: string | null;
+  /** Its DHCP server was on: it was a router, and serves addresses again once restored. */
+  router?: boolean;
+}
+
 // --- netui.firmware ---------------------------------------------------------
 // The firmware plugin on the gateway and, through netui.devices call, on
 // access points. Recorded in test/fixtures/ubus/bench-v2/netui.firmware.*.

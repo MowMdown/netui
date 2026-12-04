@@ -7,6 +7,7 @@ import { APPLY_TIMEOUT_S, getConfig, type UciOp } from './uci';
 import type {
   AdoptResult,
   AgentPorts,
+  DeviceBackup,
   DeviceCredentials,
   DevicePluginError,
   DeviceStatusMap,
@@ -40,16 +41,32 @@ function check<T extends DevicePluginError>(r: T): T {
 
 export const listDevices = async () => check(await read<ManagedDeviceList & DevicePluginError>('netui.devices', 'list')).devices;
 
-export const discoverDevices = async (): Promise<PendingDeviceList> =>
-  check(await read<PendingDeviceList & DevicePluginError>('netui.devices', 'discover'));
+/** `rescan`: probe again every LAN host that did not answer as an agent (otherwise every 10 minutes, or when its lease is renewed). */
+export const discoverDevices = async (rescan = false): Promise<PendingDeviceList> =>
+  check(await read<PendingDeviceList & DevicePluginError>('netui.devices', 'discover', rescan ? { rescan: true } : {}));
 
 /** `password` is the access point's current root password ('' on a fresh install). */
 export async function adoptDevice(ip: string, password: string, name: string) {
   return check(await call<AdoptResult>('netui.devices', 'adopt', { ip, password, name })).device!;
 }
 
-export async function forgetDevice(mac: string) {
-  check(await call<DevicePluginError>('netui.devices', 'forget', { mac }));
+/** `restore`: the access point puts back the settings it had before adoption and restarts (see deviceBackup). */
+export async function forgetDevice(mac: string, restore = false) {
+  check(await call<DevicePluginError>('netui.devices', 'forget', restore ? { mac, restore: true } : { mac }));
+}
+
+/**
+ * The settings an access point kept from before adoption, or null when it
+ * has none (adopted by a netui-agent before 0.4.9, whose ACL refuses the
+ * call: "Access denied") or cannot be asked: either way nothing to restore.
+ */
+export async function deviceBackup(mac: string): Promise<DeviceBackup | null> {
+  try {
+    const b = await relay<DeviceBackup>(mac, 'netui.agent', 'backup');
+    return b.error ? null : b;
+  } catch {
+    return null;
+  }
 }
 
 export async function renameDevice(mac: string, name: string) {

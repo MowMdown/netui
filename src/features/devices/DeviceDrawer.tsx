@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import { deviceCredentials, forgetDevice, relay, renameDevice, syncDevices } from '../../api/devices';
-import { deviceKeys, useDeviceLinks, useDeviceNetwork, useDeviceRadios, useDeviceSystem } from '../../api/queries';
+import { deviceBackup, deviceCredentials, forgetDevice, relay, renameDevice, syncDevices } from '../../api/devices';
+import { deviceKeys, useDeviceLinks, useDeviceNetwork, useDeviceRadios, useDeviceSystem, useUci } from '../../api/queries';
+import { useApply } from '../../api/useApply';
 import { gatewayVlans, hasVlans } from '../../model/apPorts';
 import { vlanLabel } from '../../components/vlanStyle';
-import type { DeviceCredentials, ManagedDevice, SyncOutcome } from '../../api/types';
-import { firmwareVersion } from '../../model/devices';
+import type { DeviceBackup, DeviceCredentials, ManagedDevice, SyncOutcome } from '../../api/types';
+import { apAddressKind, firmwareVersion, reserveApOps } from '../../model/devices';
 import { displayName } from '../../model/clients';
 import { useClients, useSwitch } from '../../model/hooks';
 import { Link } from 'wouter-preact';
@@ -26,23 +27,117 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Forgetting drops the stored root password, so show it while it still exists. */
-function ForgetText({ mac }: { mac: string }) {
+/**
+ * Forget an access point: it stays one, or (netui-agent 0.4.9+) it puts back
+ * the settings it had before adoption. Forgetting drops the root password
+ * netui set, so it is shown while it still exists.
+ */
+function ForgetDialog({ device, onClose, onForget }: { device: ManagedDevice; onClose: () => void; onForget: (restore: boolean) => void }) {
   const [creds, setCreds] = useState<DeviceCredentials | null>(null);
+  const [backup, setBackup] = useState<DeviceBackup | null | undefined>(device.online ? undefined : null);
+  const [restore, setRestore] = useState(false);
   useEffect(() => {
-    void deviceCredentials(mac).then(setCreds, () => setCreds({ error: 'unavailable' }));
-  }, [mac]);
+    void deviceCredentials(device.mac).then(setCreds, () => setCreds({ error: 'unavailable' }));
+    if (device.online) void deviceBackup(device.mac).then(setBackup);
+  }, [device.mac, device.online]);
+  const saved = backup?.saved_at ? new Date(backup.saved_at * 1000).toLocaleDateString() : undefined;
   return (
-    <div class="space-y-2 py-2 text-muted">
-      <p>
-        It stays an access point and keeps broadcasting the WiFi it has, but this router stops managing it. It shows up
-        under <Pill>Ready to adopt</Pill> again.
-      </p>
-      <p>
-        Adopting it again, or logging in to it, needs its root password. Keep it now: this router forgets it.{' '}
-        {creds?.password ? <span class="font-mono text-fg">{creds.password}</span> : creds ? 'Not available.' : <Spinner />}
-      </p>
-    </div>
+    <Modal
+      title={`Forget ${device.name}?`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" disabled={backup === undefined} onClick={() => onForget(restore && !!backup)}>
+            {restore && backup ? 'Restore and Forget' : 'Forget'}
+          </Button>
+        </>
+      }
+    >
+      <div class="space-y-3 py-2 text-muted">
+        {backup === undefined ? (
+          <Spinner />
+        ) : backup ? (
+          <div role="radiogroup" aria-label="What happens to it" class="space-y-2">
+            <label class="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-[:checked]:border-accent">
+              <input type="radio" name="forget-mode" class="mt-1" checked={!restore} onChange={() => setRestore(false)} />
+              <span>
+                <span class="block text-fg">Keep it as an access point</span>
+                <span class="block text-xs">
+                  It keeps broadcasting the WiFi it has, but this router stops managing it. It shows up under{' '}
+                  <Pill>Ready to adopt</Pill> again.
+                </span>
+              </span>
+            </label>
+            <label class="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-[:checked]:border-accent">
+              <input type="radio" name="forget-mode" class="mt-1" checked={restore} onChange={() => setRestore(true)} />
+              <span>
+                <span class="block text-fg">Put back its settings from before adoption</span>
+                <span class="block text-xs">
+                  Network, WiFi, firewall and root password as they were{saved ? ` on ${saved}` : ''}, then it restarts.{' '}
+                  {backup.router
+                    ? `It was a router${backup.address ? ` at ${backup.address}` : ''} and hands out addresses again: plug this router into its internet (WAN) port, or unplug it, before it comes back.`
+                    : backup.address
+                      ? `It comes back at ${backup.address}.`
+                      : 'It takes an address from your network again.'}
+                </span>
+              </span>
+            </label>
+          </div>
+        ) : (
+          <p>
+            It stays an access point and keeps broadcasting the WiFi it has, but this router stops managing it. It shows up
+            under <Pill>Ready to adopt</Pill> again.
+          </p>
+        )}
+        {!(restore && backup) && (
+          <p>
+            Adopting it again, or logging in to it, needs its root password. Keep it now: this router forgets it.{' '}
+            {creds?.password ? <span class="font-mono text-fg">{creds.password}</span> : creds ? 'Not available.' : <Spinner />}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * How the access point gets its address, and a way to keep it: a DHCP
+ * reservation on this router, so it can be found at the same address (and
+ * as <name>.lan) every time.
+ */
+function AddressRow({ device }: { device: ManagedDevice }) {
+  const dhcp = useUci('dhcp').data;
+  const net = useDeviceNetwork(device.mac, device.online);
+  const apply = useApply();
+  const [error, setError] = useState<string | null>(null);
+  const addr = apAddressKind(device.mac, dhcp, net.data?.network);
+  const keep = () => {
+    setError(null);
+    try {
+      void apply.start(reserveApOps(device.mac, device.ip!, device.name, dhcp!), { returnTo: `/devices/${device.mac}` });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <span class="inline-flex flex-wrap items-center gap-2">
+      <span class="font-mono">{device.ip ?? '—'}</span>
+      {addr.kind === 'reserved' ? (
+        <Pill>{addr.ip === device.ip ? 'Reserved' : `Reserved: ${addr.ip}`}</Pill>
+      ) : addr.kind === 'fixed' ? (
+        <Pill>Fixed on the device</Pill>
+      ) : (
+        device.ip &&
+        dhcp &&
+        net.data && (
+          <button type="button" class="text-xs text-accent hover:underline" disabled={apply.busy} onClick={keep}>
+            Keep this address
+          </button>
+        )
+      )}
+      {error && <span class="text-xs text-bad">{error}</span>}
+    </span>
   );
 }
 
@@ -170,7 +265,7 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
             rows={[
               ['Status', <span class="inline-flex items-center gap-1.5"><Dot tone={device.online ? 'ok' : 'bad'} />{device.online ? 'Online' : 'Offline'}</span>],
               ['Uplink', device.online ? uplinkLabel(uplinkOf(links.data, radios.data)) : '—'],
-              ['IP address', <span class="font-mono">{device.ip ?? '—'}</span>],
+              ['IP address', <AddressRow device={device} />],
               ['MAC address', <span class="font-mono">{device.mac}</span>],
               ['Firmware', `OpenWrt ${firmwareVersion(system.data?.board.release.description ?? device.release) ?? '—'}`],
               ['Uptime', info ? formatDuration(info.uptime) : '—'],
@@ -292,30 +387,18 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
         </Modal>
       )}
       {confirm === 'forget' && (
-        <Modal
-          title={`Forget ${device.name}?`}
+        <ForgetDialog
+          device={device}
           onClose={() => setConfirm(null)}
-          footer={
-            <>
-              <Button onClick={() => setConfirm(null)}>Cancel</Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  setConfirm(null);
-                  void run('forget', async () => {
-                    await forgetDevice(device.mac);
-                    await qc.invalidateQueries({ queryKey: deviceKeys.list });
-                    onClose();
-                  });
-                }}
-              >
-                Forget
-              </Button>
-            </>
-          }
-        >
-          <ForgetText mac={device.mac} />
-        </Modal>
+          onForget={(restore) => {
+            setConfirm(null);
+            void run('forget', async () => {
+              await forgetDevice(device.mac, restore);
+              await qc.invalidateQueries({ queryKey: deviceKeys.list });
+              onClose();
+            });
+          }}
+        />
       )}
     </Drawer>
   );

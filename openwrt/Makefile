@@ -88,6 +88,10 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 			grep -qxF "$$f" "$$list" || rm -f "$$f"
 		done
 	fi
+	# A router without WiFi has no wireless config, and WiFi for its access
+	# points (wifi-iface sections on netui_aps_* radios) needs one to go in.
+	# Empty: nothing on this router reads it without radios.
+	[ -e /etc/config/wireless ] || touch /etc/config/wireless
 	/etc/init.d/rpcd restart
 	uci -q get rpcd.netui >/dev/null || echo "netui: run 'netui-passwd' to create the login, then open http://<router>/netui/"
 fi
@@ -131,7 +135,7 @@ define Package/netui-agent/install
 	$(INSTALL_DATA) ./agent/files/usr/share/rpcd/acl.d/netui-agent.json $(1)/usr/share/rpcd/acl.d/
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/libexec/netui-agent
 	$(INSTALL_BIN) ./agent/files/usr/sbin/netui-agent $(1)/usr/sbin/
-	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point $(1)/usr/libexec/netui-agent/
+	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point ./agent/files/usr/libexec/netui-agent/restore $(1)/usr/libexec/netui-agent/
 	# Same firmware plugin as the gateway's; the gateway relays to it.
 	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-packages $(1)/usr/share/rpcd/ucode/
 	# Password hashes made in ucode (shared with the gateway package).
@@ -150,9 +154,22 @@ fi
 exit 0
 endef
 
+# The device stays the access point adoption made it (with the root password
+# the gateway set): say so, and how to go back. /etc/netui-agent is not the
+# package's, so the saved settings and their restore script stay.
 define Package/netui-agent/postrm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || /etc/init.d/rpcd restart
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+/etc/init.d/rpcd restart
+if [ -f /etc/netui-agent/adopted.json ]; then
+	echo "netui-agent: this router stays an access point with the settings netui gave it."
+	echo "  Its root password (ssh, LuCI) is the one netui set: the gateway's netui shows it"
+	echo "  under Devices until you forget this router there."
+	if [ -f /etc/netui-agent/before/restore.sh ]; then
+		echo "  To put back the settings it had before adoption (and its old root password):"
+		echo "    sh /etc/netui-agent/before/restore.sh"
+	fi
+fi
 exit 0
 endef
 

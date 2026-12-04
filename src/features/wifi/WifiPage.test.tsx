@@ -381,3 +381,41 @@ describe('read-only users', () => {
     expect(within(dialog).queryByRole('img')).toBeNull();
   });
 });
+
+describe('WiFi broadcast by access points only', () => {
+  const seedAp = async () => {
+    const { seedDevices, recorded } = await import('../../../test/fakeReads/devices');
+    seedDevices(router, { managed: [recorded.device] });
+  };
+
+  it('creates one on the access-point bands, and says which access points broadcast it', async () => {
+    await seedAp();
+    renderApp('#/settings/wifi', fastDeps());
+    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
+    const form = await screen.findByRole('complementary', { name: 'Create New WiFi' });
+    type(form, 'Name (SSID)', 'netui-test');
+    type(form, 'Password', 'correct horse');
+    fireEvent.click(within(form).getByRole('radio', { name: /Access points only/ }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Add WiFi' }));
+    await applyReviewed();
+    const added = ifaces().filter((s) => s.ssid === 'netui-test');
+    expect(added.map((s) => s.device).sort()).toEqual(['netui_aps_2g', 'netui_aps_5g']);
+
+    // The recorded access point broadcasts "netui-test" on both its bands.
+    const row = (await screen.findAllByText('netui-test')).map((e) => e.closest('tr')!).find(Boolean)!;
+    expect(row.textContent).toContain('Access points only');
+    await waitFor(() => expect(row.textContent).toContain('On Office AP'));
+  });
+
+  it('on a router without radios, offers only the access points', async () => {
+    resetRouter({ wireless: {} });
+    renderApp('#/settings/wifi', fastDeps());
+    expect(await screen.findByText(/This router has no WiFi radios/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Create New/ }));
+    const form = await screen.findByRole('complementary', { name: 'Create New WiFi' });
+    expect(within(form).queryByRole('radiogroup', { name: 'Broadcast from' })).toBeNull();
+    expect(within(form).getByText(/This router has no WiFi of its own/)).toBeTruthy();
+    const bands = within(form).getAllByRole('checkbox').map((c) => c.closest('label')!.textContent);
+    expect(bands).toEqual(['2.4 GHz', '5 GHz']);
+  });
+});

@@ -4,12 +4,14 @@ import { useApply } from '../../api/useApply';
 import { usePackages } from '../../api/packages';
 import { networkLabel } from '../../model/network';
 import {
+  AP_ONLY_RADIOS,
   deleteWlanOps,
   effectivePmf,
   needsKey,
   newWlanDraft,
   placeholdersOn,
   radiosToTurnOn,
+  switchBroadcast,
   validateWlan,
   wlanDraft,
   wlanOps,
@@ -43,6 +45,7 @@ export function WlanForm({
   wlan,
   wlans,
   radios,
+  aps = false,
   networks,
   isolated,
   wireless,
@@ -50,7 +53,10 @@ export function WlanForm({
 }: {
   wlan?: Wlan;
   wlans: Wlan[];
+  /** This router's radios. */
   radios: Radio[];
+  /** Access points are adopted: WiFi can be broadcast by them only. */
+  aps?: boolean;
   networks: string[];
   /** Networks with a firewall zone of their own, for guest WiFi. */
   isolated: string[];
@@ -58,17 +64,22 @@ export function WlanForm({
   onClose: () => void;
 }) {
   const apply = useApply();
+  // A router without radios has only its access points to broadcast WiFi.
+  const noRadios = radios.length === 0;
   const source = useMemo<WlanDraft>(
     () =>
       wlan
         ? wlanDraft(wlan, isolated)
         : newWlanDraft(
-            // With every radio off (a fresh 24.10 install), all of them: applying turns them on.
-            (radios.some((r) => r.enabled) ? radios.filter((r) => r.enabled) : radios).map((r) => r.section),
+            noRadios
+              ? AP_ONLY_RADIOS.map((r) => r.section)
+              : // With every radio off (a fresh 24.10 install), all of them: applying turns them on.
+                (radios.some((r) => r.enabled) ? radios.filter((r) => r.enabled) : radios).map((r) => r.section),
             networks[0] ?? 'lan',
           ),
-    [wlan, radios, networks, isolated],
+    [wlan, radios, networks, isolated, noRadios],
   );
+  const [apsOnly, setApsOnly] = useState(noRadios || !!wlan?.apsOnly);
   const { draft: edited, dirty, stale, reset, update } = useDraft(source);
   // hostapd's basic build has no BSS transition and starts no network with it on.
   const basicWifi = usePackages().data?.addons.mesh?.installed === false;
@@ -76,14 +87,22 @@ export function WlanForm({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [sharing, setSharing] = useState(false);
   if (!edited) return null;
-  const draft = basicWifi ? { ...edited, bssTransition: false } : edited;
+  // This router's WiFi package only matters for WiFi it broadcasts (sync leaves
+  // BSS transition out on access points with the basic one).
+  const basicHere = basicWifi && !apsOnly;
+  const draft = basicHere ? { ...edited, bssTransition: false } : edited;
   // Saving removes it; an unchanged WiFi can be applied just for that.
-  const bssFix = basicWifi && !!wlan?.members.some((m) => wireless[m.section]?.bss_transition !== undefined);
+  const bssFix = basicHere && !!wlan?.members.some((m) => !m.apsOnly && wireless[m.section]?.bss_transition !== undefined);
+  const bandChoices = apsOnly ? AP_ONLY_RADIOS : radios;
+  const setBroadcast = (only: boolean) => {
+    setApsOnly(only);
+    update((d) => ({ ...d, radios: switchBroadcast(d.radios, only, radios) }));
+  };
 
   const error = validateWlan(
     draft,
     wlans.filter((w) => w.id !== wlan?.id),
-    { radios, isolated },
+    { radios: [...radios, ...AP_ONLY_RADIOS], isolated },
   );
   const turnOn = radiosToTurnOn(draft, wlan, wireless);
   const turnOnBands = radios.filter((r) => turnOn.includes(r.section)).map((r) => r.bandLabel);
@@ -253,10 +272,27 @@ export function WlanForm({
               </select>
             )}
           </Field>
+          {!noRadios && (aps || apsOnly) && (
+            <div role="radiogroup" aria-label="Broadcast from" class="space-y-2 py-2.5">
+              <div class="text-muted">Broadcast from</div>
+              {[
+                { only: false, label: 'This router and its access points' },
+                { only: true, label: 'Access points only', hint: "This router's own radios do not broadcast it." },
+              ].map((o) => (
+                <label key={String(o.only)} class="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-[:checked]:border-accent">
+                  <input type="radio" name="wlan-broadcast" class="mt-1" checked={apsOnly === o.only} onChange={() => setBroadcast(o.only)} />
+                  <span>
+                    <span class="block">{o.label}</span>
+                    {o.hint && <span class="block text-xs text-muted">{o.hint}</span>}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
           <div class="py-2.5">
             <div class="mb-2 text-muted">WiFi bands</div>
             <div class="flex flex-wrap gap-2">
-              {radios.map((r) => {
+              {bandChoices.map((r) => {
                 const on = draft.radios.includes(r.section);
                 return (
                   <label
@@ -283,6 +319,15 @@ export function WlanForm({
                 );
               })}
             </div>
+            {noRadios && (
+              <p class="pt-2 text-xs text-muted">
+                This router has no WiFi of its own: your access points broadcast it.
+                {!aps && ' Adopt one under Devices.'}
+              </p>
+            )}
+            {apsOnly && !noRadios && !aps && (
+              <p class="pt-2 text-xs text-warn">No access points are adopted yet, so nothing broadcasts it.</p>
+            )}
             {turnOnBands.length > 0 && (
               <p class="pt-2 text-xs text-muted" role="status">
                 Applying turns on the {andList(turnOnBands)} radio{turnOnBands.length > 1 ? 's' : ''}, which{' '}
@@ -324,12 +369,12 @@ export function WlanForm({
           <ToggleRow
             label="BSS transition"
             hint={
-              basicWifi
+              basicHere
                 ? 'Needs the full WiFi package (System, Add-ons); the basic one this router has cannot start a WiFi with it on.'
                 : 'Steers devices to a better band (802.11v with 802.11k neighbor reports).'
             }
             checked={draft.bssTransition}
-            disabled={basicWifi}
+            disabled={basicHere}
             onChange={(bssTransition) => update({ bssTransition })}
           />
           <ToggleRow

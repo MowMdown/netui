@@ -2,13 +2,49 @@
 # Turn this router into a bridged access point behind a netui gateway:
 # every port (WAN included) joins br-lan, the address comes from the
 # gateway's DHCP, and this device stops routing: no DHCP, RA or firewall.
-# Idempotent.
+# A router that is already an access point (its DHCP server off) with a
+# fixed address keeps that address. Idempotent.
 #
 #   access-point check   print what would change, change nothing
-#   access-point apply   change it and reload the network
+#   access-point save    keep the current settings for `restore` (once)
+#   access-point apply   save, change it and reload the network
+#
+# NETUI_GATEWAY_IP (from adoption): the gateway's LAN address, set as the
+# default route and DNS server of a kept fixed address that has none.
 
 set -e
 mode="${1:-check}"
+BEFORE=/etc/netui-agent/before
+
+# Keep everything adoption is about to change, so restore.sh can put it back.
+# Only once: adopting again (or `prepare` then adoption) must not overwrite
+# the settings from before netui with netui's own.
+save() {
+	[ -f "$BEFORE/config/network" ] && return 0
+	umask 077
+	mkdir -p /etc/netui-agent
+	tmp="$BEFORE.new"
+	rm -rf "$tmp"
+	mkdir -p "$tmp/config"
+	cp -p /etc/config/* "$tmp/config/"
+	grep '^root:' /etc/shadow >"$tmp/shadow-root" || true
+	for f in crt key; do
+		path=$(uci -q get "uhttpd.main.$([ $f = crt ] && echo cert || echo key)" || echo "/etc/uhttpd.$f")
+		if [ -f "$path" ]; then
+			cp -p "$path" "$tmp/uhttpd.$f"
+			echo "$path" >"$tmp/uhttpd.$f.path"
+		fi
+	done
+	/etc/init.d/firewall enabled 2>/dev/null && : >"$tmp/firewall-enabled"
+	cp /usr/libexec/netui-agent/restore "$tmp/restore.sh"
+	date +%s >"$tmp/saved-at"
+	mv "$tmp" "$BEFORE"
+}
+
+if [ "$mode" = save ]; then
+	save
+	exit 0
+fi
 
 wan_dev="$(jsonfilter -i /etc/board.json -e '@.network.wan.device' 2>/dev/null || true)"
 br="$(uci show network 2>/dev/null | sed -n "s/^network\.\([^.]*\)\.name='br-lan'$/\1/p" | head -n1)"
@@ -17,29 +53,59 @@ if [ -z "$br" ]; then
 	echo "netui-agent: no br-lan bridge device in /etc/config/network" >&2
 	exit 1
 fi
-# A VLAN-filtering bridge needs per-VLAN port membership; do not guess.
-if uci show network 2>/dev/null | grep -q "=bridge-vlan$"; then
+# The WAN port joins br-lan unless it is a port already, or the router no
+# longer has a WAN (an earlier adoption: netui's VLAN layout carries it).
+add_wan=
+if [ -n "$wan_dev" ] && uci -q get network.wan >/dev/null &&
+	! uci -q get "network.$br.ports" | tr ' ' '\n' | grep -qx "$wan_dev"; then
+	add_wan=1
+fi
+# A VLAN-filtering bridge needs per-VLAN port membership: do not guess.
+if uci show network 2>/dev/null | grep -q "=bridge-vlan$" && [ -n "$add_wan" ]; then
 	echo "netui-agent: br-lan uses VLAN filtering (bridge-vlan sections); convert it by hand" >&2
 	exit 1
 fi
 
+# Already an access point with a fixed address: keep it. A router's usual
+# fixed address (192.168.1.1, its DHCP server on) would clash with the
+# gateway's, so that one becomes DHCP.
+keep_static=
+if [ "$(uci -q get network.lan.proto)" = static ] && [ "$(uci -q get dhcp.lan.ignore)" = 1 ]; then
+	keep_static=1
+fi
+
 if [ "$mode" = check ]; then
-	echo "bridge: $br, ports: $(uci -q get network.$br.ports)${wan_dev:+ + $wan_dev}"
-	echo "lan: $(uci -q get network.lan.proto) -> dhcp; wan/wan6 removed; DHCP, RA and firewall off"
+	echo "bridge: $br, ports: $(uci -q get network.$br.ports)${add_wan:+ + $wan_dev}"
+	if [ -n "$keep_static" ]; then
+		echo "lan: keeps its fixed address $(uci -q get network.lan.ipaddr); wan/wan6 removed; DHCP, RA and firewall off"
+	else
+		echo "lan: $(uci -q get network.lan.proto) -> dhcp (an address from the gateway); wan/wan6 removed; DHCP, RA and firewall off"
+	fi
+	echo "The current settings are kept: 'netui-agent restore' puts them back."
 	exit 0
 fi
-[ "$mode" = apply ] || { echo "usage: access-point check|apply" >&2; exit 2; }
+[ "$mode" = apply ] || { echo "usage: access-point check|save|apply" >&2; exit 2; }
 
-if [ -n "$wan_dev" ]; then
+save
+
+if [ -n "$add_wan" ]; then
 	uci -q del_list "network.$br.ports=$wan_dev" || true
 	uci add_list "network.$br.ports=$wan_dev"
 fi
 uci -q delete network.wan || true
 uci -q delete network.wan6 || true
-uci set network.lan.proto='dhcp'
-for o in ipaddr netmask gateway dns ip6assign broadcast; do
-	uci -q delete "network.lan.$o" || true
-done
+if [ -n "$keep_static" ]; then
+	gw_ip="$NETUI_GATEWAY_IP"
+	if [ -n "$gw_ip" ] && [ -z "$(uci -q get network.lan.gateway)" ]; then
+		uci set network.lan.gateway="$gw_ip"
+		[ -n "$(uci -q get network.lan.dns)" ] || uci add_list network.lan.dns="$gw_ip"
+	fi
+else
+	uci set network.lan.proto='dhcp'
+	for o in ipaddr netmask gateway dns ip6assign broadcast; do
+		uci -q delete "network.lan.$o" || true
+	done
+fi
 uci set dhcp.lan.ignore='1'
 uci set dhcp.lan.ra='disabled'
 uci set dhcp.lan.dhcpv6='disabled'

@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'preact/hooks';
-import { useUci } from '../../api/queries';
+import { useManagedDevices, useUci } from '../../api/queries';
 import { andList } from '../../lib/format';
 import { usePackages } from '../../api/packages';
 import { useApply } from '../../api/useApply';
-import { useClients, useNetworks } from '../../model/hooks';
+import { useApBroadcasts, useClients, useNetworks } from '../../model/hooks';
 import { networkLabel } from '../../model/network';
 import {
   SECURITY_LABEL,
@@ -94,6 +94,9 @@ function RadioRow({
 
 export function WifiPage() {
   const { clients, wifi, wirelessError, firewall } = useClients();
+  const devices = useManagedDevices().data;
+  const aps = !!devices?.length;
+  const broadcasts = useApBroadcasts(devices);
   const { networks } = useNetworks();
   const wireless = useUci('wireless').data;
   const [sel, setSel] = useState<Selection>(null);
@@ -136,9 +139,9 @@ export function WifiPage() {
   return (
     <Page
       title="WiFi"
-      subtitle="Wireless networks broadcast by this router"
+      subtitle={aps ? 'Wireless networks broadcast by this router and its access points' : 'Wireless networks broadcast by this router'}
       actions={
-        <Button variant="primary" onClick={() => setSel({ kind: 'new' })} disabled={radios.length === 0}>
+        <Button variant="primary" onClick={() => setSel({ kind: 'new' })} disabled={!wifi}>
           <IconPlus size={14} /> Create New
         </Button>
       }
@@ -183,6 +186,7 @@ export function WifiPage() {
                 <tbody>
                   {wlans.map((w) => {
                     const live = w.members.some((m) => m.ifname);
+                    const onAps = broadcasts.get(w.ssid) ?? [];
                     const cs = wlanClients(w);
                     const exp = experience(cs.map((c) => c.wireless!.signal));
                     return (
@@ -197,14 +201,12 @@ export function WifiPage() {
                             <IconWifi size={16} class={w.enabled && !w.radioOff ? 'text-accent' : 'text-faint'} />
                             {w.ssid || <span class="text-muted">(no name)</span>}
                             {w.isolate && isolated.includes(w.network[0] ?? '') && <Pill tone="accent">Guest</Pill>}
+                            {w.apsOnly && <Pill>Access points only</Pill>}
                             {w.hidden && <Pill>Hidden</Pill>}
                           </span>
                         </td>
                         <td>
-                          <span class="inline-flex items-center gap-1.5">
-                            <Dot tone={!w.enabled ? 'neutral' : live ? 'ok' : 'warn'} />
-                            {!w.enabled ? 'Disabled' : live ? 'Broadcasting' : w.radioOff ? 'Radio off' : 'Not running'}
-                          </span>
+                          <WlanStatus wlan={w} live={live} onAps={onAps} aps={aps} />
                         </td>
                         <td>{w.network.map(networkLabel).join(', ') || '—'}</td>
                         <td>
@@ -257,7 +259,15 @@ export function WifiPage() {
 
         <Card title="Radios" flush>
           {radios.length === 0 ? (
-            <Empty>{wifi ? 'No radios found.' : <Spinner />}</Empty>
+            <Empty>
+              {!wifi ? (
+                <Spinner />
+              ) : aps ? (
+                'This router has no WiFi radios. The WiFi networks above are broadcast by your access points.'
+              ) : (
+                'This router has no WiFi radios. Adopt an access point under Devices to broadcast WiFi.'
+              )}
+            </Empty>
           ) : (
             <div class="overflow-x-auto">
               <table class="table">
@@ -304,6 +314,7 @@ export function WifiPage() {
         <WlanForm
           wlans={wlans}
           radios={radios}
+          aps={aps}
           networks={networkIds}
           isolated={isolated}
           wireless={wireless}
@@ -316,6 +327,7 @@ export function WifiPage() {
           wlan={current}
           wlans={wlans}
           radios={radios}
+          aps={aps}
           networks={networkIds}
           isolated={isolated}
           wireless={wireless}
@@ -333,6 +345,38 @@ export function WifiPage() {
       )}
       {sharing && <ShareWifi wlan={sharing} onClose={() => setShare(null)} />}
     </Page>
+  );
+}
+
+/**
+ * Whether a WiFi is on the air: on this router (its live interfaces) and on
+ * access points (their live radios).
+ */
+function WlanStatus({ wlan: w, live, onAps, aps }: { wlan: Wlan; live: boolean; onAps: string[]; aps: boolean }) {
+  const here = !w.apsOnly;
+  const apText = onAps.length === 1 ? onAps[0]! : `${onAps.length} access points`;
+  let tone: 'neutral' | 'ok' | 'warn' = 'warn';
+  let text: string;
+  if (!w.enabled) {
+    tone = 'neutral';
+    text = 'Disabled';
+  } else if (!here) {
+    if (onAps.length) {
+      tone = 'ok';
+      text = `On ${apText}`;
+    } else text = aps ? 'Not running on any access point' : 'No access points';
+  } else if (live) {
+    tone = 'ok';
+    text = 'Broadcasting';
+  } else text = w.radioOff ? 'Radio off' : 'Not running';
+  return (
+    <span class="inline-flex flex-col">
+      <span class="inline-flex items-center gap-1.5">
+        <Dot tone={tone} />
+        {text}
+      </span>
+      {here && w.enabled && onAps.length > 0 && <span class="text-xs text-muted">and on {apText}</span>}
+    </span>
   );
 }
 

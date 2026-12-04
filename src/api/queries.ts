@@ -623,7 +623,7 @@ export const useManagedDevices = (refetchInterval: number | false = LIVE_MS) =>
 
 /** Access points waiting for adoption. Probing the LAN is cheap but not free: every 15 s. */
 export const usePendingDevices = (enabled = true) =>
-  useQuery({ queryKey: deviceKeys.pending, queryFn: discoverDevices, enabled, refetchInterval: 15_000 });
+  useQuery({ queryKey: deviceKeys.pending, queryFn: () => discoverDevices(), enabled, refetchInterval: 15_000 });
 
 export interface DeviceSystem {
   info: SystemInfo;

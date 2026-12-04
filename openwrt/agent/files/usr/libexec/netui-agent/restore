@@ -1,0 +1,46 @@
+#!/bin/sh
+# Put back the settings this router had before a netui gateway adopted it,
+# then restart it. `access-point save` keeps them, and a copy of this script,
+# in /etc/netui-agent/before, so it still works after netui-agent is removed:
+#
+#   sh /etc/netui-agent/before/restore.sh
+#
+# What comes back: everything in /etc/config as it was (network, WiFi, DHCP,
+# firewall, system, the rpcd logins, so the gateway's login goes), root's
+# password, uhttpd's certificate and whether the firewall starts at boot.
+# Config files created since then stay. The saved copy is removed afterwards.
+
+dir=/etc/netui-agent/before
+[ -f "$dir/config/network" ] || { echo "netui-agent: no saved settings in $dir" >&2; exit 1; }
+
+cp -p "$dir"/config/* /etc/config/ || exit 1
+
+# root's password: its line in /etc/shadow, written in place (keeps the file's mode).
+if [ -s "$dir/shadow-root" ]; then
+	line=$(cat "$dir/shadow-root")
+	awk -v line="$line" 'BEGIN { FS = ":" } $1 == "root" { print line; next } { print }' /etc/shadow >"$dir/shadow.new" &&
+		[ -s "$dir/shadow.new" ] && cat "$dir/shadow.new" >/etc/shadow
+	rm -f "$dir/shadow.new"
+fi
+
+# uhttpd's certificate: the one it had, else none, so uhttpd makes a fresh one
+# (the one netui made names this device's addresses on the gateway's LAN).
+for f in crt key; do
+	path=$(cat "$dir/uhttpd.$f.path" 2>/dev/null)
+	if [ -n "$path" ] && [ -f "$dir/uhttpd.$f" ]; then
+		cp -p "$dir/uhttpd.$f" "$path"
+	else
+		path=$(uci -q get "uhttpd.main.$([ $f = crt ] && echo cert || echo key)")
+		rm -f "${path:-/etc/uhttpd.$f}"
+	fi
+done
+
+if [ -f "$dir/firewall-enabled" ]; then
+	/etc/init.d/firewall enable 2>/dev/null
+fi
+
+rm -f /etc/netui-agent/adopted.json /etc/netui-agent/cert.json
+rm -rf "$dir"
+sync
+echo "netui-agent: settings restored, restarting"
+reboot

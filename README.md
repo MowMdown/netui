@@ -221,13 +221,32 @@ from netui's **Devices** page. On that router:
 2. Run `netui-agent prepare` and confirm. It turns the router into a plain
    access point: every port joins one LAN bridge, it gets its address from the
    gateway's DHCP, and its own DHCP server, IPv6 announcements and firewall go off.
+   A router that is already an access point (its DHCP server off) with a fixed
+   address keeps that address. Its settings from before are saved first.
 3. Plug any of its ports into the gateway's LAN.
 
-On the gateway, open **Devices**: the router appears under *Ready to adopt*.
-Click **Adopt**, name it, and give its current root password (empty on a fresh
-install). netui then gives it a dedicated login and a new random root password
-(shown on its details page), and copies the gateway's WiFi networks to it.
-From then on every WiFi change on the gateway is copied to all access points.
+On the gateway, open **Devices**: the router appears under *Ready to adopt*
+(one that did not answer is checked again every 10 minutes, or when its DHCP
+lease renews; **Scan again** checks now). Click **Adopt**, name it, and give
+its current root password (empty on a fresh install). netui then gives it a
+dedicated login and a new random root password (shown on its details page),
+and copies the gateway's WiFi networks to it. From then on every WiFi change
+on the gateway is copied to all access points.
+
+To find an access point at the same address every time, use **Keep this
+address** on its details page: a DHCP reservation on the gateway, named like
+the access point, so `ssh root@<name>.lan` works too. A DHCP reservation made
+elsewhere, or a fixed address on the access point itself, works as well: the
+gateway follows it.
+
+WiFi networks can also be broadcast by the access points only: **Broadcast
+from → Access points only** on a WiFi network. A gateway without WiFi offers
+only that. The WiFi page shows which access points broadcast each network.
+
+To stop managing an access point, **Forget** it on its details page. It stays
+an access point, or (netui-agent 0.4.9 and later) puts back the settings it had
+before adoption, its root password included, and restarts. On the access point
+itself, `netui-agent restore` does the same.
 
 Each access point has its own details page under **Devices**: its uplink,
 the WiFi clients on it (also shown on **Client Devices** and in **Topology**),
@@ -443,6 +462,13 @@ opkg remove netui    # OpenWrt 24.10
 
 This removes the UI and its permissions file but keeps the `netui` login. To
 delete that as well: `uci delete rpcd.netui && uci commit rpcd && /etc/init.d/rpcd restart`.
+
+Removing `netui-agent` from an access point leaves it working as an access
+point, with the root password netui gave it (shown on its details page in the
+gateway's netui until you forget it there). To go back to the settings it had
+before adoption, Forget it with **Put back its settings** first, or run
+`netui-agent restore` on it; after removing the package,
+`sh /etc/netui-agent/before/restore.sh` still does it.
 
 ### Troubleshooting
 

@@ -24,6 +24,9 @@
 //   set_key  the gateway's login, once: the key, for a device adopted before
 //            keys existed.
 //   release  the gateway's login: forget the gateway (the device stays an AP).
+//   backup   the gateway's login: whether the settings from before adoption
+//            are saved (access-point save), and what the device was then.
+//   restore  the gateway's login: put them back and restart (restore.sh).
 //   ports    the gateway's login: this device's ports (board.json), the
 //            switch chip's link states, and the port that leads to the gateway.
 
@@ -34,6 +37,8 @@ import { cursor } from 'uci';
 import { connect } from 'ubus';
 
 const STATE = '/etc/netui-agent/adopted.json';
+// Settings from before adoption (access-point save), and restore.sh.
+const BEFORE = '/etc/netui-agent/before';
 const AGENT_VERSION = '@VERSION@';
 
 function shellquote(s) {
@@ -65,6 +70,7 @@ function save_state(state) {
 const KEY = /^[A-Za-z0-9]{32,64}$/;
 const CERT_STATE = '/etc/netui-agent/cert.json';
 const NONCE = /^[A-Za-z0-9]{16,64}$/;
+const IPV4 = /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/;
 
 // Hex SHA-256 of a string: ucode's digest module where installed, else
 // busybox sha256sum on a private temp file (never on a command line).
@@ -184,7 +190,7 @@ const methods = {
 	},
 
 	adopt: {
-		args: { gateway: 'gateway', username: 'username', password: 'password', root_password: 'root_password', key: 'key' },
+		args: { gateway: 'gateway', gateway_ip: 'gateway_ip', username: 'username', password: 'password', root_password: 'root_password', key: 'key' },
 		call: function(request) {
 			const a = request.args;
 			// The username doubles as the UCI section name: letters, digits, underscore.
@@ -200,6 +206,10 @@ const methods = {
 			const hash = crypt?.hash(a.password) ?? sh(`uhttpd -m ${shellquote(a.password)}`);
 			if (!match(hash, /^\$/))
 				return { error: 'could not hash the password' };
+
+			// What it was before any of this (root's password included), for restore.
+			if (system('/usr/libexec/netui-agent/access-point save >/dev/null 2>&1') != 0)
+				return { error: 'could not save the current settings' };
 
 			const uci = cursor();
 			const ok = uci.set('rpcd', a.username, 'login') &&
@@ -222,8 +232,10 @@ const methods = {
 				state.key = a.key;
 			save_state(state);
 
-			// Become a bridged AP after replying: the address may change.
-			system('(sleep 2; /usr/libexec/netui-agent/access-point apply) >/dev/null 2>&1 &');
+			// Become a bridged AP after replying: the address may change. The
+			// gateway's address is the default route of a fixed address kept.
+			const gw_ip = match(a.gateway_ip ?? '', IPV4) ? `NETUI_GATEWAY_IP=${a.gateway_ip} ` : '';
+			system(`(sleep 2; ${gw_ip}/usr/libexec/netui-agent/access-point apply) >/dev/null 2>&1 &`);
 			return { result: true };
 		}
 	},
@@ -291,6 +303,36 @@ const methods = {
 				switch_state: sw ? switch_state(sw, gw) : null,
 				uplink: length(gw) ? fdb_port('br-lan', gw) : null,
 			};
+		}
+	},
+
+	backup: {
+		call: function() {
+			if (!access(`${BEFORE}/config/network`))
+				return { error: 'none' };
+			// Committed values only: never this device's staged changes.
+			const c = cursor(`${BEFORE}/config`, '/var/run/netui-agent-nosave');
+			const lan = c.get_all('network', 'lan') ?? {};
+			let addr = lan.ipaddr;
+			if (type(addr) == 'array')
+				addr = addr[0];
+			return {
+				saved_at: +trim(readfile(`${BEFORE}/saved-at`) ?? '') || null,
+				proto: lan.proto,
+				address: addr ? split(addr, '/')[0] : null,
+				// Its DHCP server was on: it was a router, and serves addresses again.
+				router: c.get('dhcp', 'lan', 'ignore') != '1' && c.get('dhcp', 'lan') != null,
+			};
+		}
+	},
+
+	restore: {
+		call: function() {
+			if (!access(`${BEFORE}/restore.sh`))
+				return { error: 'none' };
+			// After replying: it restarts.
+			system(`(sleep 2; sh ${BEFORE}/restore.sh) >/dev/null 2>&1 &`);
+			return { result: true };
 		}
 	},
 

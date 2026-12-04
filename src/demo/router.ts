@@ -24,6 +24,7 @@ import type {
   WgInstances,
 } from '../api/types';
 import { ADDONS } from '../model/addons';
+import { apOnlyBand } from '../model/wifi';
 import { Status, UciStore } from './uci';
 import { DemoHistory } from './history';
 import {
@@ -981,7 +982,18 @@ export class DemoRouter {
     const object = str(args.object) ?? '';
     const method = str(args.method) ?? '';
     const a = (args.args ?? {}) as Args;
-    const wireless = () => ap.uci.committed('wireless');
+    // Its own WiFi, plus the gateway's WiFi for access points only on its radio for that band (sync, on a real one).
+    const wireless = (): UciConfig => {
+      const own = ap.uci.committed('wireless');
+      const radios = Object.values(own).filter((x) => x['.type'] === 'wifi-device');
+      const out: UciConfig = { ...own };
+      for (const g of Object.values(this.uci.committed('wireless'))) {
+        const band = g['.type'] === 'wifi-iface' ? apOnlyBand(str(g.device)) : undefined;
+        const radio = band && radios.find((r) => (str(r.band) ?? '2g') === band);
+        if (radio) out[`netui_${g['.name']}`] = { ...g, '.name': `netui_${g['.name']}`, device: radio['.name'] };
+      }
+      return out;
+    };
     const wlans = () => this.wlans(wireless(), ap.device.mac);
     const handlers: Record<string, () => unknown> = {
       'system.info': () => ({ ...this.systemInfo(), uptime: Math.floor(now() - ap.node.boot), memory: { total: 471_859_200, free: 301_989_888, available: 322_961_408, shared: 98_304, buffered: 0, cached: 30_408_704 } }),
@@ -1037,6 +1049,8 @@ export class DemoRouter {
       'uci.revert': () => ap.uci.revert(String(a.config)),
       'uci.changes': () => ap.uci.changes(str(a.config)),
       'netui.agent.ports': () => clone(AP_PORTS),
+      // As a 0.4.9 agent answers for a router that took its address from DHCP before adoption.
+      'netui.agent.backup': () => ({ saved_at: ap.device.adopted_at ?? Math.floor(now()), proto: 'dhcp', address: null, router: false }),
       'netui.packages.status': () => this.packagesStatus(ap.node),
       'netui.packages.install': () => this.packagesChange(ap.node, 'install', a.addon as AddonKey),
       'netui.packages.remove': () => this.packagesChange(ap.node, 'remove', a.addon as AddonKey),
