@@ -1,11 +1,4 @@
-# netui-agent is not in the OpenWrt feeds, so an attended sysupgrade builds an
-# image without it. Keep its files, and the adoption state, instead.
-/usr/share/rpcd/acl.d/netui-agent.json
-/usr/share/rpcd/ucode/netui-agent
-/usr/share/rpcd/ucode/netui-firmware
-/usr/share/rpcd/ucode/netui-packages
-/usr/share/ucode/netui/
-/usr/sbin/netui-agent
-/usr/libexec/netui-agent/
+# netui-agent's data (adoption, the settings from before it), kept over a
+# firmware upgrade and in backups. Its program files are kept over an upgrade
+# only: /lib/upgrade/netui-agent.sh.
 /etc/netui-agent/
-/lib/upgrade/keep.d/netui-agent

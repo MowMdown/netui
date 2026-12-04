@@ -73,13 +73,14 @@ define Package/netui/install
 	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/netui $(1)/lib/upgrade/keep.d/
+	$(INSTALL_DATA) ./files/lib/upgrade/netui.sh $(1)/lib/upgrade/
 endef
 
 # rpcd reads ACLs at startup.
 define Package/netui/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
-	# A firmware upgrade keeps /www/netui (keep.d) but forgets the package, so
+	# A firmware upgrade keeps /www/netui (lib/upgrade/netui.sh) but forgets the package, so
 	# reinstalling cannot remove the previous build's assets: drop what is not ours.
 	list=/lib/apk/packages/netui.list
 	[ -f "$$list" ] || list=/usr/lib/opkg/info/netui.list
@@ -143,6 +144,7 @@ define Package/netui-agent/install
 	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./agent/files/lib/upgrade/keep.d/netui-agent $(1)/lib/upgrade/keep.d/
+	$(INSTALL_DATA) ./agent/files/lib/upgrade/netui-agent.sh $(1)/lib/upgrade/
 endef
 
 define Package/netui-agent/postinst

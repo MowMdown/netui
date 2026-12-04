@@ -374,8 +374,8 @@ A few notes:
 
 ### Backup and restore
 
-**Settings → System → Backup** downloads all settings (and netui with its
-access point list) as one file, and restores such a file: netui shows what
+**Settings → System → Backup** downloads all settings (and netui's own data:
+its access point list and change history, not netui itself) as one file, and restores such a file: netui shows what
 it contains before anything is sent, and follows the router if the backup
 moves it to another address. A backup holds WiFi passwords and login hashes;
 keep it private.
@@ -450,7 +450,8 @@ need installing again afterwards.
 
 netui is not in the OpenWrt package feeds, so the new image is built without
 it. Its files are kept across the upgrade like settings are, so netui and the
-access point agent keep working. Afterwards `apk`/`opkg` no longer lists the
+access point agent keep working. (Backups leave them out: they hold settings
+only, and restoring an older one does not put back an older netui.) Afterwards `apk`/`opkg` no longer lists the
 package; installing it again (see Updating) puts it back on the list.
 
 ### Uninstalling

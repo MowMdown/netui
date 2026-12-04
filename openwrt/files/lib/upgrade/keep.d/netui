@@ -1,19 +1,4 @@
-# netui is not in the OpenWrt feeds, so an attended sysupgrade (owut, LuCI's
-# Attended Sysupgrade) builds an image without it. Keep its files instead.
-/www/netui/
-/usr/share/rpcd/acl.d/netui.json
-/usr/share/rpcd/ucode/netui-devices
-/usr/share/rpcd/ucode/netui-firmware
-/usr/share/rpcd/ucode/netui-packages
-/usr/share/rpcd/ucode/netui-speedtest
-/usr/share/rpcd/ucode/netui-services
-/usr/share/rpcd/ucode/netui-users
-/usr/share/rpcd/ucode/netui-tailscale
-/usr/share/rpcd/ucode/netui-history
-/usr/share/rpcd/ucode/netui-config
-/usr/share/rpcd/ucode/netui-traffic
-/usr/share/netui/
-/usr/share/ucode/netui/
-/usr/sbin/netui-passwd
+# netui's data (adopted access points, change history), kept over a firmware
+# upgrade and in backups. Its program files are kept over an upgrade only:
+# /lib/upgrade/netui.sh.
 /etc/netui/
-/lib/upgrade/keep.d/netui
