@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { getSession } from '../../api/ubus';
 import { useQueryClient } from '@tanstack/react-query';
 import { deviceBackup, deviceCredentials, forgetDevice, relay, renameDevice, syncDevices } from '../../api/devices';
 import { deviceKeys, useDeviceLinks, useDeviceNetwork, useDeviceRadios, useDeviceSystem, useUci } from '../../api/queries';
@@ -200,6 +201,8 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [creds, setCreds] = useState<DeviceCredentials | null>(null);
   const [confirm, setConfirm] = useState<'restart' | 'forget' | null>(null);
+  // A read-only login can look, not act: these all go through calls it lacks.
+  const readOnly = !!getSession()?.readOnly;
   const firmware = useFirmware(
     device.mac,
     async () => {
@@ -243,10 +246,10 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
       onClose={onClose}
       footer={
         <>
-          <Button variant="danger" class="mr-auto" disabled={!!busy || upgrading} onClick={() => setConfirm('forget')}>
+          <Button variant="danger" class="mr-auto" disabled={!!busy || upgrading || readOnly} onClick={() => setConfirm('forget')}>
             <IconTrash size={14} /> Forget
           </Button>
-          <Button disabled={!!busy || upgrading || !device.online} onClick={() => setConfirm('restart')}>
+          <Button disabled={!!busy || upgrading || !device.online || readOnly} onClick={() => setConfirm('restart')}>
             <IconPower size={14} /> Restart
           </Button>
         </>
@@ -332,7 +335,7 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
               <div class="flex gap-2">
                 <input id={id} class="input" value={name} maxLength={64} onInput={(e) => setName(e.currentTarget.value)} />
                 <Button
-                  disabled={!!busy || !name.trim() || name.trim() === device.name}
+                  disabled={!!busy || readOnly || !name.trim() || name.trim() === device.name}
                   onClick={() =>
                     void run('rename', async () => {
                       await renameDevice(device.mac, name.trim());
@@ -349,7 +352,7 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
           <div class="flex items-center justify-between gap-4 py-2.5">
             <p class="text-muted">WiFi and networks follow this router automatically after every change. Copy them now if they drifted.</p>
             <Button
-              disabled={!!busy || !device.online}
+              disabled={!!busy || !device.online || readOnly}
               onClick={() =>
                 void run('sync', async () => {
                   const text = syncText((await syncDevices(device.mac))[device.mac]);
@@ -369,7 +372,7 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
                 {creds.username} / {creds.password}
               </span>
             ) : (
-              <Button disabled={!!busy} onClick={() => void run('creds', async () => setCreds(await deviceCredentials(device.mac)))}>
+              <Button disabled={!!busy || readOnly} onClick={() => void run('creds', async () => setCreds(await deviceCredentials(device.mac)))}>
                 Show SSH password
               </Button>
             )}

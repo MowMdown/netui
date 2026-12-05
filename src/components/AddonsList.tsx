@@ -17,7 +17,14 @@ export function AddonsList({ mac, where, only }: { mac?: string; where?: string;
   const status = usePackages(mac);
   const [open, setOpen] = useState<{ addon: AddonKey; action: 'install' | 'remove' } | null>(null);
   const readOnly = !!getSession()?.readOnly;
-  if (status.error) return <p class="text-muted">Add-ons cannot be managed here: this router's netui is older than this page.</p>;
+  if (status.error)
+    return (
+      <p class="text-muted">
+        {readOnly && mac
+          ? 'Your account is read-only, so it cannot ask the access point which add-ons it has.'
+          : "Add-ons cannot be managed here: this router's netui is older than this page."}
+      </p>
+    );
   if (!status.data) return <Spinner />;
   const keys = (only ?? (Object.keys(ADDONS) as AddonKey[])).filter((k) => status.data!.addons[k]);
   return (

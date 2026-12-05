@@ -185,6 +185,14 @@ describe('Devices', () => {
     expect(added?.args).toMatchObject({ type: 'host', values: { mac: ['8C:DE:F9:B6:F3:24'], name: 'Office-AP', ip: '192.168.1.166' } });
   });
 
+  it('lets a read-only login look at an access point, not act on it', async () => {
+    seedDevices(router, { managed: [recorded.device], backup: true });
+    renderApp(`#/devices/${recorded.device.mac}`, undefined, { readOnly: true });
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    for (const name of [/Forget/, /Restart/, /Copy WiFi/, 'Show SSH password'])
+      expect((within(drawer).getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it('checks the LAN again on request', async () => {
     renderApp('#/devices');
     fireEvent.click(await screen.findByRole('button', { name: 'Scan again' }));
