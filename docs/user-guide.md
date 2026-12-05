@@ -453,8 +453,8 @@ it, `sh /etc/netui-agent/before/restore.sh` still puts back the old ones.
 **Watching an access point without changing it.** If you already have
 access points set up the way you like, you can add them to netui just to see
 them: their clients, radios, uptime and memory on the dashboard, the Devices
-page and in Topology. Install `netui-agent` on it (skip `netui-agent
-prepare`), then click **Adopt** and choose **Monitor only**. Its network,
+page and in Topology. Install `netui-agent` on it (0.4.10 or later; skip
+`netui-agent prepare`), then click **Adopt** and choose **Monitor only**. Its network,
 WiFi, firewall and root password stay exactly as they are. It gets one thing:
 a login for the main router that can read but not change anything.
 

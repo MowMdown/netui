@@ -109,7 +109,7 @@ simulates a gateway and an adopted access point running OpenWrt 25.12.
 
 netui runs on OpenWrt **24.10** and **25.x / snapshots**, on any router hardware
 (the package contains no compiled code). LuCI stays installed and keeps working
-alongside it. The examples use version `0.4.9` and the router at `192.168.1.1`;
+alongside it. The examples use version `0.4.10` and the router at `192.168.1.1`;
 substitute the latest version from [Releases](https://github.com/msjonker/netui/releases)
 and your router's address.
 
@@ -164,8 +164,8 @@ on your computer and copy it to the router's `/tmp` under the short name
 (on Windows, use PowerShell):
 
 ```sh
-scp -O netui-0.4.9-r1.apk root@192.168.1.1:/tmp/netui.apk        # OpenWrt 25.x / snapshots
-scp -O netui_0.4.9-r1_all.ipk root@192.168.1.1:/tmp/netui.ipk    # OpenWrt 24.10
+scp -O netui-0.4.10-r1.apk root@192.168.1.1:/tmp/netui.apk        # OpenWrt 25.x / snapshots
+scp -O netui_0.4.10-r1_all.ipk root@192.168.1.1:/tmp/netui.ipk    # OpenWrt 24.10
 ```
 
 `-O` is needed because OpenWrt's SSH server (dropbear) does not support the newer
@@ -247,7 +247,7 @@ from → Access points only** on a WiFi network. A gateway without WiFi offers
 only that. The WiFi page shows which access points broadcast each network.
 
 To watch an access point without changing it, choose **Monitor only** when
-adopting it (skip `netui-agent prepare`). Its settings, WiFi and root password
+adopting it (netui-agent 0.4.10 and later; skip `netui-agent prepare`). Its settings, WiFi and root password
 stay as they are; it only gets a read-only login for the gateway. Its clients,
 radios, uptime and ports show up on the dashboard, the Devices page and in
 Topology, and nothing is copied to it. **Secure connection** (on by default)
@@ -499,10 +499,10 @@ before adoption, Forget it with **Put back its settings** first, or run
 
 ## Release
 
-Push a tag: `git tag v0.4.9 && git push origin v0.4.9`. The Release workflow
+Push a tag: `git tag v0.4.10 && git push origin v0.4.10`. The Release workflow
 tests and builds the UI, packages it with the official OpenWrt SDK images
 (`.apk` from 25.12, `.ipk` from 24.10) and publishes both. Locally:
-`npm run build && npm run package x86-64-openwrt-25.12 0.4.9` (needs Docker).
+`npm run build && npm run package x86-64-openwrt-25.12 0.4.10` (needs Docker).
 
 ## Develop
 
