@@ -21,9 +21,16 @@
 //   adopt    root only: create the gateway's login, store its key, optionally
 //            set a new root password, and turn the device into a bridged
 //            access point.
+//   adopt_monitor
+//            root only: create a read-only login for the gateway and store
+//            its key, nothing else: the gateway shows this router's state and
+//            changes nothing. With {https: false} it keeps uhttpd's own
+//            certificate (cert answers "no https"); otherwise cert replaces it,
+//            and the old one comes back on release (/usr/libexec/netui-agent/monitor).
 //   set_key  the gateway's login, once: the key, for a device adopted before
 //            keys existed.
-//   release  the gateway's login: forget the gateway (the device stays an AP).
+//   release  the gateway's login: forget the gateway (the device stays an AP;
+//            a monitored one gets back its own certificate and loses the login).
 //   backup   the gateway's login: whether the settings from before adoption
 //            are saved (access-point save), and what the device was then.
 //   restore  the gateway's login: put them back and restart (restore.sh).
@@ -37,6 +44,9 @@ import { cursor } from 'uci';
 import { connect } from 'ubus';
 
 const STATE = '/etc/netui-agent/adopted.json';
+// Monitor-only adoption: what it added and how to take it away (monitor save).
+const MONITOR = '/usr/libexec/netui-agent/monitor';
+const MONITOR_DIR = '/etc/netui-agent/monitor';
 // Settings from before adoption (access-point save), and restore.sh.
 const BEFORE = '/etc/netui-agent/before';
 const AGENT_VERSION = '@VERSION@';
@@ -135,6 +145,51 @@ function lan_mac() {
 	return trim(readfile('/sys/class/net/br-lan/address') ?? '') || null;
 }
 
+// Made in ucode where it can be (netui.crypt), so the password stays off the command line.
+function password_hash(password) {
+	let crypt = null;
+	try {
+		crypt = require('netui.crypt');
+	}
+	catch (e) {}
+	const hash = crypt?.hash(password) ?? sh(`uhttpd -m ${shellquote(password)}`);
+	return match(hash, /^\$/) ? hash : null;
+}
+
+// The gateway's rpcd login, holding only `group` (and replacing any it had).
+function set_login(username, hash, group) {
+	const uci = cursor();
+	const ok = uci.set('rpcd', username, 'login') &&
+		uci.set('rpcd', username, 'username', username) &&
+		uci.set('rpcd', username, 'password', hash) &&
+		uci.set('rpcd', username, 'read', [group]) &&
+		uci.set('rpcd', username, 'write', [group]) &&
+		uci.commit('rpcd');
+	if (!ok)
+		uci.revert('rpcd');
+	return ok;
+}
+
+// Take a monitor-only adoption away (its login, the certificate netui made),
+// restarting uhttpd after this reply when its certificate changed back.
+function undo_monitor(restart) {
+	if (!access(MONITOR_DIR))
+		return;
+	const out = sh(`${MONITOR} undo --in-rpcd 2>/dev/null`) ?? '';
+	if (restart && index(out, 'restart uhttpd') >= 0)
+		system('(sleep 1; /etc/init.d/uhttpd restart) >/dev/null 2>&1 &');
+}
+
+// End the sessions of the gateway's login (only those holding ACL `group`,
+// if given): a session keeps the rights it logged in with, whatever its
+// login is changed to or whether it still exists. In the background: rpcd
+// answers it after this call (from inside it would wait for itself).
+function drop_sessions(username, group) {
+	if (!match(username ?? '', /^[a-z0-9_]{1,32}$/))
+		return;
+	system(`${MONITOR} drop-sessions ${shellquote(username)}${group ? ' ' + shellquote(group) : ''} >/dev/null 2>&1 &`);
+}
+
 
 // The bridge port behind which the bridge learned `mac`: the uplink to the
 // gateway, a port or the mesh interface. From the kernel's forwarding table
@@ -197,31 +252,23 @@ const methods = {
 			if (!match(a.username, /^[a-z0-9_]{1,32}$/) || length(a.password) < 16 || !length(a.gateway))
 				return { error: 'invalid arguments' };
 
-			// Made in ucode where it can be (netui.crypt), so the password stays off the command line.
-			let crypt = null;
-			try {
-				crypt = require('netui.crypt');
-			}
-			catch (e) {}
-			const hash = crypt?.hash(a.password) ?? sh(`uhttpd -m ${shellquote(a.password)}`);
-			if (!match(hash, /^\$/))
+			const hash = password_hash(a.password);
+			if (!hash)
 				return { error: 'could not hash the password' };
+
+			// Only monitored until now: that changed nothing but the login and
+			// the certificate, so take those back first and save the rest as it is.
+			if (adopted()?.monitor)
+				undo_monitor(false);
 
 			// What it was before any of this (root's password included), for restore.
 			if (system('/usr/libexec/netui-agent/access-point save >/dev/null 2>&1') != 0)
 				return { error: 'could not save the current settings' };
 
-			const uci = cursor();
-			const ok = uci.set('rpcd', a.username, 'login') &&
-				uci.set('rpcd', a.username, 'username', a.username) &&
-				uci.set('rpcd', a.username, 'password', hash) &&
-				uci.set('rpcd', a.username, 'read', ['netui-agent']) &&
-				uci.set('rpcd', a.username, 'write', ['netui-agent']) &&
-				uci.commit('rpcd');
-			if (!ok) {
-				uci.revert('rpcd');
+			if (!set_login(a.username, hash, 'netui-agent'))
 				return { error: 'could not create the gateway login' };
-			}
+			// Sessions of this login from before (another gateway's, a monitoring one's).
+			drop_sessions(a.username);
 
 			if (length(a.root_password) &&
 			    system(`(echo ${shellquote(a.root_password)}; sleep 1; echo ${shellquote(a.root_password)}) | /bin/busybox passwd root >/dev/null 2>&1`) != 0)
@@ -240,6 +287,38 @@ const methods = {
 		}
 	},
 
+	adopt_monitor: {
+		args: { gateway: 'gateway', username: 'username', password: 'password', key: 'key', https: true },
+		call: function(request) {
+			const a = request.args;
+			if (!match(a.username, /^[a-z0-9_]{1,32}$/) || length(a.password) < 16 || !length(a.gateway) || !match(a.key ?? '', KEY))
+				return { error: 'invalid arguments' };
+			const hash = password_hash(a.password);
+			if (!hash)
+				return { error: 'could not hash the password' };
+
+			// Managed by a gateway: monitoring it here would leave that gateway's
+			// login and sessions, and the settings netui gave it, as they are.
+			const prev = adopted();
+			if (prev && !prev.monitor)
+				return { error: 'a netui gateway manages it: forget it there first, or adopt it to manage it' };
+			// Monitored before (by this gateway or another): start from its own
+			// certificate (uhttpd serves it again unless cert makes a new one).
+			if (prev?.monitor)
+				undo_monitor(true);
+			if (system(`${MONITOR} save ${shellquote(a.username)} >/dev/null 2>&1`) != 0)
+				return { error: 'could not keep its certificate' };
+			if (!set_login(a.username, hash, 'netui-agent-monitor')) {
+				undo_monitor(false);
+				return { error: 'could not create the gateway login' };
+			}
+			save_state({ gateway: a.gateway, username: a.username, at: time(), key: a.key, monitor: true, https: a.https !== false });
+			// A session of this login from an earlier, managing adoption keeps its write rights.
+			drop_sessions(a.username, 'netui-agent');
+			return { result: true };
+		}
+	},
+
 	prove: {
 		args: { nonce: 'nonce' },
 		call: function(request) {
@@ -254,11 +333,13 @@ const methods = {
 	cert: {
 		args: { nonce: 'nonce' },
 		call: function(request) {
-			const key = adopted()?.key;
+			const state = adopted();
+			const key = state?.key;
 			const nonce = request.args.nonce ?? '';
 			if (!key || !match(nonce, NONCE))
 				return { error: 'nothing to prove' };
-			const files = https_files();
+			// Monitored without a secure connection: its certificate stays its own.
+			const files = state.monitor && state.https === false ? null : https_files();
 			// Tagged too, so nobody can claim it for this device to keep the gateway on plain HTTP.
 			if (!files)
 				return { error: 'no https', tag: sha256(`netui-nohttps:${key}:${nonce}`) };
@@ -339,12 +420,18 @@ const methods = {
 	release: {
 		call: function() {
 			const state = adopted();
-			if (state?.username) {
-				const uci = cursor();
-				uci.delete('rpcd', state.username);
-				uci.commit('rpcd');
+			if (state?.monitor)
+				undo_monitor(true);
+			else {
+				if (state?.username) {
+					const uci = cursor();
+					uci.delete('rpcd', state.username);
+					uci.commit('rpcd');
+				}
+				unlink(STATE);
 			}
-			unlink(STATE);
+			// A deleted login's sessions stay valid until they time out.
+			drop_sessions(state?.username);
 			return { result: true };
 		}
 	},

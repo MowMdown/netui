@@ -25,8 +25,8 @@ export interface WirelessLink {
   channel?: number;
   /** e.g. "HE80"; bounds the link rate the station can reach. */
   htmode?: string;
-  /** The adopted access point serving the station; absent for this router's own radios. */
-  ap?: { mac: string; name: string };
+  /** The adopted access point serving the station (monitor: only watched); absent for this router's own radios. */
+  ap?: { mac: string; name: string; monitor?: boolean };
 }
 
 export interface Reservation {
@@ -77,7 +77,7 @@ export interface ClientSources {
     ssid?: string;
     band?: string;
     stations: AssocStation[];
-    ap?: { mac: string; name: string };
+    ap?: { mac: string; name: string; monitor?: boolean };
     channel?: number;
     htmode?: string;
   }[];

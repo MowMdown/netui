@@ -12,11 +12,15 @@
 		}
 	},
 	"netui-agent-adopt": {
-		"description": "Adopting this device into a netui gateway (root only: root holds every group)",
+		"description": "Adopting this device into a netui gateway, as a managed access point or monitored only, and ending the root session that took (root only: root holds every group)",
 		"write": {
 			"ubus": {
 				"netui.agent": [
-					"adopt"
+					"adopt",
+					"adopt_monitor"
+				],
+				"session": [
+					"destroy"
 				]
 			}
 		}
@@ -116,6 +120,63 @@
 				"network",
 				"usteer"
 			]
+		}
+	},
+	"netui-agent-monitor": {
+		"description": "A netui gateway that only monitors this router: its state, never its settings",
+		"read": {
+			"ubus": {
+				"netui.agent": [
+					"info",
+					"ports"
+				],
+				"system": [
+					"board",
+					"info"
+				],
+				"network.interface": [
+					"dump"
+				],
+				"network.device": [
+					"status"
+				],
+				"iwinfo": [
+					"devices",
+					"info",
+					"assoclist",
+					"scan",
+					"survey",
+					"freqlist",
+					"txpowerlist",
+					"countrylist"
+				],
+				"hostapd.*": [
+					"get_status",
+					"get_clients"
+				],
+				"log": [
+					"read"
+				],
+				"uci": [
+					"get",
+					"state",
+					"changes"
+				]
+			},
+			"uci": [
+				"network",
+				"wireless",
+				"system",
+				"dhcp",
+				"usteer"
+			]
+		},
+		"write": {
+			"ubus": {
+				"netui.agent": [
+					"release"
+				]
+			}
 		}
 	}
 }

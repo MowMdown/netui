@@ -90,6 +90,8 @@ const RELAYED: Record<string, unknown> = {
   'iwinfo.txpowerlist.radio2': r2pow,
 };
 
+const MONITORED = 'it is monitored only: netui does not change it';
+
 /** Staging and applying on the AP itself (per-device radio settings) succeeds. */
 const AP_WRITES = new Set(['uci.set', 'uci.delete', 'uci.add', 'uci.apply', 'uci.confirm', 'uci.revert']);
 
@@ -120,6 +122,7 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
       if (!p) return { error: 'unreachable' };
       s.pending = s.pending.filter((d) => d !== p);
       const device: ManagedDevice = { ...recorded.device, mac: p.mac, ip: p.ip, name: (args.name as string) || p.model || 'AP' };
+      if (args.monitor === true) Object.assign(device, { monitor: true, secure: args.https !== false });
       s.managed.push(device);
       return { device };
     }
@@ -132,8 +135,12 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
       known.name = args.name as string;
       return { result: true, networks: 2, skipped: [] };
     case 'sync':
-      return mac ? { devices: { [mac]: (syncJson as { devices: Record<string, unknown> }).devices[recorded.device.mac] } } : syncJson;
+      // As the plugin: a monitored device is never synced, and refused by name.
+      if (known?.monitor) return { devices: { [known.mac]: { error: MONITORED } } };
+      if (mac) return { devices: { [mac]: (syncJson as { devices: Record<string, unknown> }).devices[recorded.device.mac] } };
+      return { devices: Object.fromEntries(Object.entries(syncJson.devices).filter(([m]) => !s.managed.some((d) => d.mac === m && d.monitor))) };
     case 'credentials':
+      if (known?.monitor) return { error: 'it is monitored only: its root password is still its own' };
       return known ? { ...credentials, password: 'ap-root-secret' } : { error: 'unknown device' };
     case 'batch': {
       if (!known) return { error: 'unknown device' };
@@ -144,6 +151,7 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
       if (!known) return { error: 'unknown device' };
       const a = (args.args ?? {}) as Record<string, unknown>;
       const key = [args.object, args.method, a.device].filter(Boolean).join('.');
+      if (known.monitor && (AP_WRITES.has(key) || key === 'system.reboot')) return { error: MONITORED };
       if (key === 'system.reboot') return { status: 0 };
       if (args.object === 'netui.firmware') return { status: 0, data: firmwareCall(router, known.mac, args.method as string, a) };
       if (args.object === 'netui.packages') return { status: 0, data: packagesCall(router, known.mac, args.method as string, a) };

@@ -211,6 +211,9 @@ function Reconnect({ c }: { c: Client }) {
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; done?: boolean; error?: string }>({});
   const w = c.wireless!;
+  // A monitored access point is never acted on, this included.
+  if (w.ap?.monitor)
+    return <p class="py-2.5 text-muted">It is on {w.ap.name}, which this router only monitors: reconnect it there.</p>;
   const run = async () => {
     setState({ busy: true });
     try {

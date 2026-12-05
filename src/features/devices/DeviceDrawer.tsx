@@ -34,6 +34,35 @@ function message(e: unknown): string {
  * netui set, so it is shown while it still exists.
  */
 function ForgetDialog({ device, onClose, onForget }: { device: ManagedDevice; onClose: () => void; onForget: (restore: boolean) => void }) {
+  if (device.monitor) return <ForgetMonitored device={device} onClose={onClose} onForget={() => onForget(false)} />;
+  return <ForgetManaged device={device} onClose={onClose} onForget={onForget} />;
+}
+
+/** A monitored device has nothing to put back and no root password from netui: only its login goes. */
+function ForgetMonitored({ device, onClose, onForget }: { device: ManagedDevice; onClose: () => void; onForget: () => void }) {
+  return (
+    <Modal
+      title={`Forget ${device.name}?`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="danger" onClick={onForget}>
+            Forget
+          </Button>
+        </>
+      }
+    >
+      <p class="py-2 text-muted">
+        This router stops monitoring it and removes its login there
+        {device.secure ? ', and its own web certificate comes back' : ''}. Its settings were never changed.
+        {!device.online && ' It is offline: its login stays on it until you remove it there (sh /etc/netui-agent/monitor/undo.sh).'}
+      </p>
+    </Modal>
+  );
+}
+
+function ForgetManaged({ device, onClose, onForget }: { device: ManagedDevice; onClose: () => void; onForget: (restore: boolean) => void }) {
   const [creds, setCreds] = useState<DeviceCredentials | null>(null);
   const [backup, setBackup] = useState<DeviceBackup | null | undefined>(device.online ? undefined : null);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -159,14 +188,17 @@ function AddressRow({ device }: { device: ManagedDevice }) {
 }
 
 /** One line about the access point's ports; they are edited on the Ports page. */
-function PortsSummary({ mac, online }: { mac: string; online: boolean }) {
+function PortsSummary({ mac, online, monitor }: { mac: string; online: boolean; monitor: boolean }) {
   const net = useDeviceNetwork(mac, online);
   const { sw } = useSwitch();
   const ap = net.data?.layout;
   let text: string;
   if (!online) text = 'The device is offline.';
   else if (!ap || !sw) text = 'Reading its ports…';
-  else {
+  else if (monitor) {
+    const linked = ap.ports.filter((p) => p.carrier).length;
+    text = `${ap.ports.length} port${ap.ports.length === 1 ? '' : 's'} · ${linked} linked`;
+  } else {
     const gw = gatewayVlans(sw);
     const moved = ap.ports.filter((p) => p.profile.native !== gw.lan);
     const notCarried = hasVlans(gw) && gw.vlans.some((v) => !ap.vids.includes(v.vid));
@@ -184,7 +216,7 @@ function PortsSummary({ mac, online }: { mac: string; online: boolean }) {
     <div class="flex items-center justify-between gap-4 py-2.5">
       <p class="text-muted">{text}</p>
       <Link href={`/settings/ports/${mac}`} class="shrink-0 font-medium text-accent hover:underline">
-        Manage ports
+        {monitor ? 'View ports' : 'Manage ports'}
       </Link>
     </div>
   );
@@ -203,6 +235,8 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
   const [confirm, setConfirm] = useState<'restart' | 'forget' | null>(null);
   // A read-only login can look, not act: these all go through calls it lacks.
   const readOnly = !!getSession()?.readOnly;
+  // Neither can this router on a device it only monitors (its login there reads).
+  const monitor = !!device.monitor;
   const firmware = useFirmware(
     device.mac,
     async () => {
@@ -211,7 +245,8 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
       void qc.invalidateQueries({ queryKey: deviceKeys.system(device.mac) });
       return r;
     },
-    device.online,
+    // A monitored device's login cannot read its firmware status (and it is not offered).
+    device.online && !device.monitor,
   );
   const upgrading = !!firmware.step || !!firmware.view?.upgrade;
 
@@ -249,13 +284,20 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
           <Button variant="danger" class="mr-auto" disabled={!!busy || upgrading || readOnly} onClick={() => setConfirm('forget')}>
             <IconTrash size={14} /> Forget
           </Button>
-          <Button disabled={!!busy || upgrading || !device.online || readOnly} onClick={() => setConfirm('restart')}>
-            <IconPower size={14} /> Restart
-          </Button>
+          {!monitor && (
+            <Button disabled={!!busy || upgrading || !device.online || readOnly} onClick={() => setConfirm('restart')}>
+              <IconPower size={14} /> Restart
+            </Button>
+          )}
         </>
       }
     >
       <div class="px-5">
+        {monitor && (
+          <div class="mt-4">
+            <Banner role="status">Monitored only: this router shows its state and changes nothing on it.</Banner>
+          </div>
+        )}
         {device.verified === false && device.online && (
           <div class="mt-4">
             <Banner tone="warn">
@@ -267,8 +309,9 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
         {device.verified !== false && device.secure === false && device.online && (
           <div class="mt-4">
             <Banner tone="warn">
-              The connection to this access point is not encrypted: it has no HTTPS. Install Secure access (HTTPS) under
-              its Add-ons below; netui then uses it by itself.
+              {monitor
+                ? 'The connection to this access point is not encrypted: it kept its own web certificate, or has no HTTPS. To encrypt it, forget it and monitor it again with Secure connection on.'
+                : 'The connection to this access point is not encrypted: it has no HTTPS. Install Secure access (HTTPS) under its Add-ons below; netui then uses it by itself.'}
             </Banner>
           </div>
         )}
@@ -293,22 +336,26 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
           />
         </FormSection>
 
-        <FormSection title="Firmware">
-          <FirmwarePanel fw={firmware} what="access point" mac={device.mac} where={device.name} />
-        </FormSection>
+        {!monitor && (
+          <>
+            <FormSection title="Firmware">
+              <FirmwarePanel fw={firmware} what="access point" mac={device.mac} where={device.name} />
+            </FormSection>
 
-        <FormSection title="Add-ons">
-          <Suspense fallback={<Spinner />}>
-            <AddonsList mac={device.mac} where={device.name} only={['mesh', 'steering', 'firmware']} />
-          </Suspense>
-        </FormSection>
+            <FormSection title="Add-ons">
+              <Suspense fallback={<Spinner />}>
+                <AddonsList mac={device.mac} where={device.name} only={['mesh', 'steering', 'firmware']} />
+              </Suspense>
+            </FormSection>
+          </>
+        )}
 
         <FormSection title="Radios">
-          <RadioSettings mac={device.mac} online={device.online} />
+          <RadioSettings mac={device.mac} online={device.online} readOnly={readOnly || monitor} />
         </FormSection>
 
         <FormSection title="Ports">
-          <PortsSummary mac={device.mac} online={device.online} />
+          <PortsSummary mac={device.mac} online={device.online} monitor={monitor} />
         </FormSection>
 
         <FormSection title={`Clients (${served.length})`}>
@@ -330,7 +377,7 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
         </FormSection>
 
         <FormSection title="Settings">
-          <Field label="Name" stacked hint="Also the device's hostname.">
+          <Field label="Name" stacked hint={monitor ? 'Shown in netui only; its hostname stays.' : "Also the device's hostname."}>
             {(id) => (
               <div class="flex gap-2">
                 <input id={id} class="input" value={name} maxLength={64} onInput={(e) => setName(e.currentTarget.value)} />
@@ -349,34 +396,42 @@ export function DeviceDrawer({ device, onClose }: { device: ManagedDevice; onClo
               </div>
             )}
           </Field>
-          <div class="flex items-center justify-between gap-4 py-2.5">
-            <p class="text-muted">WiFi and networks follow this router automatically after every change. Copy them now if they drifted.</p>
-            <Button
-              disabled={!!busy || !device.online || readOnly}
-              onClick={() =>
-                void run('sync', async () => {
-                  const text = syncText((await syncDevices(device.mac))[device.mac]);
-                  await qc.invalidateQueries({ queryKey: deviceKeys.radios(device.mac) });
-                  await qc.invalidateQueries({ queryKey: deviceKeys.network(device.mac) });
-                  return text;
-                })
-              }
-            >
-              {busy === 'sync' ? <Spinner /> : <IconRefresh size={14} />} Copy WiFi
-            </Button>
-          </div>
-          <div class="flex items-center justify-between gap-4 py-2.5">
-            <p class="text-muted">SSH login for the device itself.</p>
-            {creds ? (
-              <span class="font-mono text-xs">
-                {creds.username} / {creds.password}
-              </span>
-            ) : (
-              <Button disabled={!!busy || readOnly} onClick={() => void run('creds', async () => setCreds(await deviceCredentials(device.mac)))}>
-                Show SSH password
-              </Button>
-            )}
-          </div>
+          {monitor ? (
+            <p class="py-2.5 text-muted">
+              Its WiFi, networks and root password are its own: change them on the device itself (its web interface or ssh).
+            </p>
+          ) : (
+            <>
+              <div class="flex items-center justify-between gap-4 py-2.5">
+                <p class="text-muted">WiFi and networks follow this router automatically after every change. Copy them now if they drifted.</p>
+                <Button
+                  disabled={!!busy || !device.online || readOnly}
+                  onClick={() =>
+                    void run('sync', async () => {
+                      const text = syncText((await syncDevices(device.mac))[device.mac]);
+                      await qc.invalidateQueries({ queryKey: deviceKeys.radios(device.mac) });
+                      await qc.invalidateQueries({ queryKey: deviceKeys.network(device.mac) });
+                      return text;
+                    })
+                  }
+                >
+                  {busy === 'sync' ? <Spinner /> : <IconRefresh size={14} />} Copy WiFi
+                </Button>
+              </div>
+              <div class="flex items-center justify-between gap-4 py-2.5">
+                <p class="text-muted">SSH login for the device itself.</p>
+                {creds ? (
+                  <span class="font-mono text-xs">
+                    {creds.username} / {creds.password}
+                  </span>
+                ) : (
+                  <Button disabled={!!busy || readOnly} onClick={() => void run('creds', async () => setCreds(await deviceCredentials(device.mac)))}>
+                    Show SSH password
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
         </FormSection>
       </div>
 

@@ -146,7 +146,8 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
 }
 
 /** An access point's radios: what each carries, its channel, width and power, editable per device. */
-export function RadioSettings({ mac, online }: { mac: string; online: boolean }) {
+/** `readOnly`: shown, not edited (a read-only login, or a device that is only monitored). */
+export function RadioSettings({ mac, online, readOnly = false }: { mac: string; online: boolean; readOnly?: boolean }) {
   const wireless = useDeviceWireless(mac, online);
   const live = useDeviceRadios(mac, online);
   const [editing, setEditing] = useState<string | null>(null);
@@ -172,7 +173,7 @@ export function RadioSettings({ mac, online }: { mac: string; online: boolean })
                 <td>{r.role === 'off' ? '—' : powerLabel(r)}</td>
                 <td>{r.role === 'wifi' || r.role === 'both' ? r.clients : '—'}</td>
                 <td class="text-right">
-                  {r.role !== 'off' && (
+                  {r.role !== 'off' && !readOnly && (
                     <Button variant="ghost" aria-label={`Edit ${r.bandLabel} radio`} onClick={() => setEditing(r.section)}>
                       Edit
                     </Button>

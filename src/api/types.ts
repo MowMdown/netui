@@ -518,6 +518,11 @@ export interface ManagedDevice {
   verified?: boolean;
   /** The gateway talks to it over HTTPS checked against its pinned certificate (false: plain HTTP, it has no HTTPS). */
   secure?: boolean;
+  /**
+   * Adopted to watch only: the gateway reads its state and never changes it
+   * (no sync, no settings, no restart; its login there is read-only). Absent from older gateways.
+   */
+  monitor?: boolean;
 }
 
 /** An access point running netui-agent that no gateway here has adopted. */

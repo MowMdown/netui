@@ -94,7 +94,9 @@ function RadioRow({
 
 export function WifiPage() {
   const { clients, wifi, wirelessError, firewall } = useClients();
-  const devices = useManagedDevices().data;
+  // Access points that broadcast this router's WiFi: monitored ones keep their own.
+  const all = useManagedDevices().data;
+  const devices = useMemo(() => all?.filter((d) => !d.monitor), [all]);
   const aps = !!devices?.length;
   const broadcasts = useApBroadcasts(devices);
   const { networks } = useNetworks();

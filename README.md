@@ -46,6 +46,9 @@ OpenWrt 24.10, a router without internet access or adding access points, see
   router and click **Adopt**: it becomes an access point with your WiFi
   networks, and every later WiFi change is copied to it. Each access point
   has its own panel with its uplink, clients, radios, firmware and add-ons.
+  Access points you already set up yourself can be adopted to **monitor
+  only**: their clients, radios and uptime show up, and nothing on them
+  changes.
 - **Wireless mesh with failover.** One switch gives every access point an
   encrypted mesh link to the gateway. With a cable it uses the cable and keeps
   the mesh as a backup; unplug it and it moves to the mesh within about 20
@@ -243,6 +246,17 @@ WiFi networks can also be broadcast by the access points only: **Broadcast
 from → Access points only** on a WiFi network. A gateway without WiFi offers
 only that. The WiFi page shows which access points broadcast each network.
 
+To watch an access point without changing it, choose **Monitor only** when
+adopting it (skip `netui-agent prepare`). Its settings, WiFi and root password
+stay as they are; it only gets a read-only login for the gateway. Its clients,
+radios, uptime and ports show up on the dashboard, the Devices page and in
+Topology, and nothing is copied to it. **Secure connection** (on by default)
+replaces its self-signed web certificate with one for its addresses so the
+gateway can read over pinned HTTPS; off, the gateway reads over plain HTTP
+after the access point proves its identity. **Forget** removes the login and
+puts the old certificate back; after removing `netui-agent`,
+`sh /etc/netui-agent/monitor/undo.sh` on the access point does the same.
+
 To stop managing an access point, **Forget** it on its details page. It stays
 an access point, or (netui-agent 0.4.9 and later) puts back the settings it had
 before adoption, its root password included, and restarts. On the access point
@@ -417,6 +431,9 @@ like the one `netui-passwd` creates.
   access point without HTTPS proves itself before every new connection
   instead, and its panel suggests the HTTPS add-on. Access points with an
   older netui-agent cannot prove themselves; their panel says so.
+  A monitored access point gives the gateway a login that can only read
+  (its own ACL group, `netui-agent-monitor`), and the gateway refuses to
+  relay anything but reads to it, so neither side can change it.
 - **Passwords** for netui's logins are hashed (SHA-256-crypt) inside netui
   itself, so they never appear on a command line.
 - **Releases** list a SHA256SUMS file; check a package against it before

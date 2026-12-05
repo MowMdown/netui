@@ -40,6 +40,15 @@ const ctx2d = new Proxy(
   { get: (target, key) => (key in target ? target[key as keyof typeof target] : noop), set: () => true },
 );
 HTMLCanvasElement.prototype.getContext = (() => ctx2d) as unknown as HTMLCanvasElement['getContext'];
+// uPlot builds series paths once a chart has two points (3 s of throughput
+// polling: a slower test gets there, and the draw lands after it ends).
+if (typeof globalThis.Path2D !== 'function') {
+  globalThis.Path2D = class {
+    constructor() {
+      return new Proxy(this, { get: (target, key) => (key in target ? target[key as keyof typeof target] : noop) });
+    }
+  } as unknown as typeof Path2D;
+}
 
 // No test reaches the internet: the update check (src/api/update.ts) gets the
 // recorded latest release. Tests that need another answer stub fetch themselves.

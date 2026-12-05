@@ -136,7 +136,7 @@ define Package/netui-agent/install
 	$(INSTALL_DATA) ./agent/files/usr/share/rpcd/acl.d/netui-agent.json $(1)/usr/share/rpcd/acl.d/
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/libexec/netui-agent
 	$(INSTALL_BIN) ./agent/files/usr/sbin/netui-agent $(1)/usr/sbin/
-	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point ./agent/files/usr/libexec/netui-agent/restore $(1)/usr/libexec/netui-agent/
+	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point ./agent/files/usr/libexec/netui-agent/restore ./agent/files/usr/libexec/netui-agent/monitor $(1)/usr/libexec/netui-agent/
 	# Same firmware plugin as the gateway's; the gateway relays to it.
 	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-packages $(1)/usr/share/rpcd/ucode/
 	# Password hashes made in ucode (shared with the gateway package).
@@ -157,13 +157,22 @@ exit 0
 endef
 
 # The device stays the access point adoption made it (with the root password
-# the gateway set): say so, and how to go back. /etc/netui-agent is not the
-# package's, so the saved settings and their restore script stay.
+# the gateway set), or monitored with the gateway's login: say so, and how to
+# go back. /etc/netui-agent is not the package's, so the saved settings and
+# their restore and undo scripts stay.
 define Package/netui-agent/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/rpcd restart
-if [ -f /etc/netui-agent/adopted.json ]; then
+if [ -f /etc/netui-agent/monitor/undo.sh ]; then
+	echo "netui-agent: a netui gateway monitored this router (monitoring changed none of its settings)."
+	echo "  To remove the gateway's login (and its web certificate, if it made one):"
+	echo "    sh /etc/netui-agent/monitor/undo.sh"
+	if [ -f /etc/netui-agent/before/restore.sh ]; then
+		echo "  An earlier adoption also saved its settings from before then; to put them back:"
+		echo "    sh /etc/netui-agent/before/restore.sh"
+	fi
+elif [ -f /etc/netui-agent/adopted.json ]; then
 	echo "netui-agent: this router stays an access point with the settings netui gave it."
 	echo "  Its root password (ssh, LuCI) is the one netui set: the gateway's netui shows it"
 	echo "  under Devices until you forget this router there."

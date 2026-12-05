@@ -7,7 +7,7 @@
 'use strict';
 
 import { connect } from 'ubus';
-import { readfile, writefile, open, popen, lsdir, unlink } from 'fs';
+import { readfile, writefile, open, popen, lsdir, unlink, mkdir } from 'fs';
 
 let failed = 0;
 function check(ok, name, detail) {
@@ -49,7 +49,7 @@ check(pid != null, 'rpcd is running');
 // A plugin that fails to compile is silently missing from ubus.
 
 for (let o in ['netui.devices', 'netui.traffic', 'netui.config', 'netui.history', 'netui.users', 'netui.packages',
-	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.tailscale'])
+	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.tailscale', 'netui.agent'])
 	check(conn.list(o) != null, `${o} is registered`);
 
 // --- Connection table --------------------------------------------------------
@@ -175,6 +175,102 @@ t = call('netui.devices', 'batch', { mac: '02:4e:55:00:00:01', calls: [{ object:
 const single = call('netui.devices', 'call', { mac: '02:4e:55:00:00:01', object: 'system', method: 'info', args: {} });
 check(type(t.r?.error) == 'string' && t.r.error == single.r?.error, 'batch to a device that does not answer fails as a whole, like call',
 	`${t.r?.error}, ${t.ms} ms`);
+
+// --- A monitored device ----------------------------------------------------
+// Watched, never changed: the gateway relays it reads only.
+
+const MON = '02:4e:55:00:00:02';
+writefile('/etc/netui/devices.json', sprintf('%J', { devices: { [MON]: {
+	mac: MON, name: 'Watched AP', ip: `${base}.251`, password: 'not-used', model: 'Example AP', monitor: true, root_password: 'never-shown',
+} } }));
+check(call('netui.devices', 'list').r?.devices?.[0]?.monitor === true, 'list says a device is monitored');
+check(match(call('netui.devices', 'call', { mac: MON, object: 'uci', method: 'set', args: {} }).r?.error ?? '', /monitored only/),
+	'call refuses writes to a monitored device');
+check(match(call('netui.devices', 'call', { mac: MON, object: 'system', method: 'reboot', args: {} }).r?.error ?? '', /monitored only/),
+	'and a restart');
+r = call('netui.devices', 'call', { mac: MON, object: 'system', method: 'info', args: {} }).r;
+check(length(r?.error) && !match(r.error, /monitored/), 'but relays reads (to a device that does not answer here)', r?.error);
+check(length(keys(call('netui.devices', 'sync').r?.devices ?? { x: 1 })) == 0, 'sync leaves it out');
+check(match(call('netui.devices', 'sync', { mac: MON }).r?.devices?.[MON]?.error ?? '', /monitored only/), 'and says no when asked for it');
+check(match(call('netui.devices', 'credentials', { mac: MON }).r?.error ?? '', /monitored only/), 'credentials has no root password for it');
+check(call('netui.devices', 'rename', { mac: MON, name: 'Hall AP' }).r?.result === true &&
+	call('netui.devices', 'list').r?.devices?.[0]?.name == 'Hall AP', 'rename only renames it here');
+check(match(call('netui.devices', 'forget', { mac: MON, restore: true }).r?.error ?? '', /only monitored/), 'forget has nothing to restore');
+
+// The access point's side (netui-agent): adopt_monitor adds a read-only login
+// and nothing else; release takes it away again.
+const cfg = () => sh('uci -q show rpcd');
+const KEY = 'k1234567890abcdefghijklmnopqrstuv';
+const PW = 'a-long-enough-password';
+const monitor = (https) => conn.call('netui.agent', 'adopt_monitor',
+	{ gateway: '02:4e:55:00:00:fe', username: 'netui_gw', password: PW, key: KEY, ...(https == null ? {} : { https }) });
+const login = () => conn.call('session', 'login', { username: 'netui_gw', password: PW })?.ubus_rpc_session;
+const may = (sid, object, fn) => conn.call('session', 'access', { ubus_rpc_session: sid, scope: 'ubus', object, function: fn })?.access;
+const alive = (sid) => conn.call('session', 'access', { ubus_rpc_session: sid, scope: 'ubus', object: 'system', function: 'info' }) != null;
+
+// One that a gateway manages is not monitored from another.
+mkdir('/etc/netui-agent', 0700);
+writefile('/etc/netui-agent/adopted.json', '{"gateway":"02:4e:55:00:00:fd","username":"netui_gw"}');
+check(match(monitor(false)?.error ?? '', /manages it/), 'adopt_monitor refuses an access point a gateway manages');
+unlink('/etc/netui-agent/adopted.json');
+
+const rpcd_before = cfg();
+writefile('/etc/uhttpd.crt', 'own certificate');
+writefile('/etc/uhttpd.key', 'own key');
+// Left by an earlier, forgotten adoption: access-point save looks for it.
+writefile('/etc/netui-agent/cert.json', '{"ips":"192.0.2.9"}');
+r = monitor(false);
+check(r?.result === true, 'adopt_monitor answers', sprintf('%J', r));
+check(sh('uci -q get rpcd.netui_gw.read') == 'netui-agent-monitor' && sh('uci -q get rpcd.netui_gw.write') == 'netui-agent-monitor',
+	'it creates a login with the monitor group only');
+const state = json(readfile('/etc/netui-agent/adopted.json') ?? 'null');
+check(state?.monitor === true && state?.https === false && state?.key == KEY, 'and remembers it is monitored', sprintf('%J', state));
+check(readfile('/etc/netui-agent/monitor/uhttpd.crt') == 'own certificate' && length(readfile('/etc/netui-agent/monitor/undo.sh') ?? ''),
+	'it keeps the web certificate and an undo script');
+r = conn.call('netui.agent', 'cert', { nonce: 'n1234567890abcdef' });
+check(r?.error == 'no https' && length(r?.tag), 'without a secure connection, cert keeps its own certificate (tagged "no https")');
+
+const mon = login();
+check(length(mon) == 32, 'the gateway can log in with it');
+check(may(mon, 'system', 'info') && may(mon, 'iwinfo', 'assoclist') && may(mon, 'uci', 'get'), 'and read');
+let writes = [];
+for (let c in [['uci', 'set'], ['uci', 'apply'], ['system', 'reboot'], ['hostapd.phy0-ap0', 'del_client'], ['netui.agent', 'restore'],
+	['netui.agent', 'set_key'], ['netui.agent', 'adopt'], ['netui.agent', 'adopt_monitor'], ['netui.firmware', 'upgrade'], ['netui.packages', 'install']])
+	if (may(mon, c[0], c[1]))
+		push(writes, join('.', c));
+check(!length(writes), 'but change nothing', join(', ', writes));
+check(may(mon, 'netui.agent', 'release'), 'except let go of it');
+// The gateway ends the root session it adopted with (uhttpd passes the caller's own).
+// (The rootfs images' root has no password, like a fresh router.)
+const root = conn.call('session', 'login', { username: 'root', password: '' })?.ubus_rpc_session;
+check(may(root, 'session', 'destroy'), 'root may end its own session after adopting');
+
+// A session of this login from a managing adoption keeps its rights until it ends: monitoring ends it.
+sh("uci -q delete rpcd.netui_gw.read; uci -q delete rpcd.netui_gw.write; uci add_list rpcd.netui_gw.read=netui-agent; uci add_list rpcd.netui_gw.write=netui-agent; uci commit rpcd");
+const full = login();
+check(may(full, 'uci', 'set'), '(a session with the managing group)');
+check(monitor(false)?.result === true, 'monitoring again answers');
+sh('sleep 2');
+check(!alive(full), 'and ends the managing session');
+
+check(conn.call('netui.agent', 'release', {})?.result === true, 'release answers');
+sh('sleep 2');
+check(cfg() == rpcd_before, 'release removes the login', cfg());
+check(!readfile('/etc/netui-agent/adopted.json') && !readfile('/etc/netui-agent/monitor/login'), 'and forgets the gateway');
+check(!alive(mon), 'and ends its sessions');
+check(readfile('/etc/uhttpd.crt') == 'own certificate', 'its certificate stays its own');
+check(readfile('/etc/netui-agent/cert.json') == '{"ips":"192.0.2.9"}', 'and what an earlier adoption left stays');
+unlink('/etc/netui-agent/cert.json');
+
+// With a secure connection the certificate netui makes is replaced by the own one on release.
+r = monitor();
+check(r?.result === true && json(readfile('/etc/netui-agent/adopted.json') ?? 'null')?.https === true, 'adopt_monitor with a secure connection by default');
+writefile('/etc/uhttpd.crt', 'made by netui');
+writefile('/etc/netui-agent/cert.json', '{"ips":"192.0.2.1"}');
+conn.call('netui.agent', 'release', {});
+check(readfile('/etc/uhttpd.crt') == 'own certificate' && readfile('/etc/uhttpd.key') == 'own key' && !readfile('/etc/netui-agent/cert.json'),
+	'release puts back the certificate it had');
+check(cfg() == rpcd_before, 'and removes the login again');
 
 // --- Time services ----------------------------------------------------------
 // No procd here: no service is running, and the call must still answer.

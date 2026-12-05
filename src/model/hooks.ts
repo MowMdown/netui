@@ -226,7 +226,7 @@ export function useApAssoc(devices: ManagedDevice[] | undefined) {
             ssid: r.info.ssid,
             band: BAND_OF_MHZ(r.info.frequency),
             stations: r.stations,
-            ap: { mac: d.mac, name: d.name },
+            ap: { mac: d.mac, name: d.name, ...(d.monitor ? { monitor: true } : {}) },
             channel: r.info.channel,
             htmode: r.info.htmode,
           })),

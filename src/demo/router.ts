@@ -64,6 +64,9 @@ import mwanFixture from '../../test/fixtures/ubus/bench-v2/gateway.mwan3.status.
 type Args = Record<string, unknown>;
 type Handler = (args: Args, sid: string) => unknown;
 
+/** Relayed calls that change an access point (the gateway plugin's ALLOWED minus READS). */
+const DEMO_WRITES = /^(uci\.(set|add|delete|rename|order|apply|confirm|rollback|revert)|system\.reboot|hostapd\..+\.del_client|netui\.firmware\.(check|upgrade)|netui\.packages\.(install|remove))$/;
+
 const now = () => Date.now() / 1000;
 const clone = <T>(v: T): T => structuredClone(v);
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
@@ -1004,6 +1007,8 @@ export class DemoRouter {
     if (!ap.device.online) return { error: 'The device did not answer', code: 4 };
     const object = str(args.object) ?? '';
     const method = str(args.method) ?? '';
+    // As the gateway plugin: a monitored device gets reads only.
+    if (ap.device.monitor && DEMO_WRITES.test(`${object}.${method}`)) return { error: 'it is monitored only: netui does not change it' };
     const a = (args.args ?? {}) as Args;
     const wireless = () => this.apWifiConfig(ap);
     const wlans = () => this.wlans(wireless(), ap.device.mac);
@@ -1285,6 +1290,7 @@ export class DemoRouter {
           release: p.release,
           agent: p.agent,
           adopted_at: Math.floor(now()),
+          ...(a.monitor === true ? { monitor: true, secure: a.https !== false } : {}),
         };
         const ap: Ap = { device, uci: new UciStore({ wireless: apWireless(), network: apNetwork(false) }, () => true), node: this.apNode(() => ap) };
         this.aps.push(ap);
@@ -1303,10 +1309,17 @@ export class DemoRouter {
       },
       'netui.devices.sync': (a) => {
         const out: Record<string, unknown> = {};
-        for (const ap of this.aps) if (!a.mac || ap.device.mac === a.mac) out[ap.device.mac] = ap.device.online ? { result: true, networks: this.wlans().length } : { error: 'The device did not answer' };
+        for (const ap of this.aps)
+          if (ap.device.monitor) {
+            if (ap.device.mac === a.mac) out[ap.device.mac] = { error: 'it is monitored only: netui does not change it' };
+          } else if (!a.mac || ap.device.mac === a.mac)
+            out[ap.device.mac] = ap.device.online ? { result: true, networks: this.wlans().length } : { error: 'The device did not answer' };
         return { devices: out };
       },
-      'netui.devices.credentials': () => ({ username: 'netui_gw', password: 'demo-ap-password' }),
+      'netui.devices.credentials': (a) =>
+        this.aps.find((d) => d.device.mac === str(a.mac))?.device.monitor
+          ? { error: 'it is monitored only: its root password is still its own' }
+          : { username: 'netui_gw', password: 'demo-ap-password' },
       'netui.devices.call': (a) => this.relay(a),
       // Reads only on the router (its READS table); the demo relays whatever is asked.
       'netui.devices.batch': (a) => {

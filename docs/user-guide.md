@@ -450,6 +450,30 @@ again, so plug your main router into its internet port, or unplug it, first.
 Removing `netui-agent` from it later does not change its settings; signed in to
 it, `sh /etc/netui-agent/before/restore.sh` still puts back the old ones.
 
+**Watching an access point without changing it.** If you already have
+access points set up the way you like, you can add them to netui just to see
+them: their clients, radios, uptime and memory on the dashboard, the Devices
+page and in Topology. Install `netui-agent` on it (skip `netui-agent
+prepare`), then click **Adopt** and choose **Monitor only**. Its network,
+WiFi, firewall and root password stay exactly as they are. It gets one thing:
+a login for the main router that can read but not change anything.
+
+**Secure connection** (on by default) encrypts what the main router reads
+from it. To do that it replaces the access point's self-signed web
+certificate with one for its addresses, so your browser asks once more before
+opening the access point's own web interface. Turn it off to keep the
+certificate; the main router then reads over plain HTTP, after the access
+point proves who it is.
+
+A monitored access point shows **Monitored** in Devices, and its panel shows
+everything with no buttons that change it: no WiFi copying, radio edits,
+restarts, firmware or add-ons. Its ports are shown read-only. Your WiFi
+changes on the main router are not copied to it, and it does not join the
+mesh. **Forget** removes the login again and puts its old certificate back.
+To manage it fully later, Forget it and adopt it again with **Manage it**.
+Removing `netui-agent` from a monitored access point leaves the login;
+`sh /etc/netui-agent/monitor/undo.sh` removes it.
+
 **Wireless mesh.** Once adopted with a cable, an access point can also
 connect to the main router over WiFi. Turn on **Settings → WiFi → Wireless
 mesh**. Then you can move the access point somewhere without a cable: it

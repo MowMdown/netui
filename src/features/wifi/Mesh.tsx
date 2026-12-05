@@ -39,6 +39,8 @@ export function MeshCard() {
   const wireless = useUci('wireless');
   const network = useUci('network');
   const aps = useManagedDevices();
+  // Monitored access points keep their own settings and never join the mesh.
+  const managed = (aps.data ?? []).filter((d) => !d.monitor);
   const mesh = useMemo(
     () => (wireless.data && network.data ? readMesh(wireless.data, network.data) : undefined),
     [wireless.data, network.data],
@@ -90,9 +92,9 @@ export function MeshCard() {
               for about a minute. A channel from 36-48 or 149-165 avoids that.
             </Banner>
           )}
-          {(aps.data?.length ?? 0) > 0 ? (
+          {managed.length > 0 ? (
             <ul class="divide-y divide-line" aria-label="Access point uplinks">
-              {aps.data!.map((d) => (
+              {managed.map((d) => (
                 <ApUplink key={d.mac} d={d} />
               ))}
             </ul>

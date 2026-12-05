@@ -4,6 +4,7 @@ import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { wireless } from '../../../test/wireless';
 import { compactRate } from './DashboardPage';
+import { recorded, seedDevices } from '../../../test/fakeReads/devices';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
 
@@ -24,6 +25,29 @@ describe('compactRate', () => {
 });
 
 describe('Dashboard', () => {
+  it('lists access points, managed or monitored, with their WiFi clients', async () => {
+    seedDevices(router, {
+      managed: [
+        { ...recorded.device, monitor: true },
+        { ...recorded.device, mac: '02:4e:55:00:00:77', name: 'Attic AP', online: false },
+      ],
+      stations: [
+        { mac: '02:4E:55:00:01:10', signal: -61, noise: -105, inactive: 200, connected_time: 900, rx: { rate: 288200, packets: 900, bytes: 120_000 }, tx: { rate: 576500, packets: 1200, bytes: 4_500_000 } },
+      ],
+    });
+    renderApp('#/');
+    const aps = await screen.findByRole('list', { name: 'Access points' });
+    const rows = within(aps).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/^Office APMonitored\d+$/), 'Attic AP—']);
+    await waitFor(() => expect(rows[0]!.textContent).toBe('Office APMonitored1'));
+  });
+
+  it('has no access point card without access points', async () => {
+    renderApp('#/');
+    await screen.findByRole('list', { name: 'Radios' });
+    expect(screen.queryByRole('list', { name: 'Access points' })).toBeNull();
+  });
+
   it('shows gateway health, ports, radios and recent events', async () => {
     renderApp('#/');
     const health = await screen.findByLabelText('Gateway health');

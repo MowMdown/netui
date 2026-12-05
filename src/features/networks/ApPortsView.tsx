@@ -83,10 +83,12 @@ export function ApPortsView({ device, sw }: { device: ManagedDevice; sw: Switch 
   }
 
   const { layout: ap, network } = net.data;
+  // Monitored: shown as it is, never changed (the gateway refuses it too).
+  const monitor = !!device.monitor;
   const gw = gatewayVlans(sw);
   const vlans = hasVlans(gw);
-  const notCarried = vlans && !ap.unsupported && gw.vlans.some((v) => !ap.vids.includes(v.vid));
-  const editable = vlans && !ap.unsupported && !notCarried;
+  const notCarried = !monitor && vlans && !ap.unsupported && gw.vlans.some((v) => !ap.vids.includes(v.vid));
+  const editable = !monitor && vlans && !ap.unsupported && !notCarried;
   const ports = viewPorts(ap);
   const port = ports.find((p) => p.name === selected);
   const toggle = (p: string) => setSelected(p === selected ? null : p);
@@ -108,7 +110,12 @@ export function ApPortsView({ device, sw }: { device: ManagedDevice; sw: Switch 
 
   return (
     <div class="space-y-4">
-      {ap.unsupported && vlans && (
+      {monitor && (
+        <Banner role="status">
+          {device.name} is monitored only: its ports are shown as they are. Change them on the device itself.
+        </Banner>
+      )}
+      {!monitor && ap.unsupported && vlans && (
         <Banner tone="warn" role="status">
           This router's networks are not carried to {device.name}: {AP_UNSUPPORTED[ap.unsupported]}
         </Banner>
@@ -125,7 +132,7 @@ export function ApPortsView({ device, sw }: { device: ManagedDevice; sw: Switch 
           {device.name} does not carry all of this router's networks yet. It does after the next change, or now.
         </Banner>
       )}
-      {ap.meshUplink && <MeshVlans sw={sw} />}
+      {!monitor && ap.meshUplink && <MeshVlans sw={sw} />}
       {error && (
         <Banner tone="bad" role="alert">
           {error}
@@ -151,13 +158,15 @@ export function ApPortsView({ device, sw }: { device: ManagedDevice; sw: Switch 
           <Card flush>
             <PortTable sw={sw} ports={ports} vids={ap.vids} selected={selected} onSelect={toggle} />
           </Card>
-          <p class="text-xs text-muted">
-            {!vlans
-              ? 'Every port is on LAN. Create a VLAN network under Networks to put ports of access points on another network.'
-              : ap.meshUplink
-                ? 'It reaches this router over the wireless mesh, which carries every network.'
-                : 'The port to this router carries LAN and, tagged, every other network.'}
-          </p>
+          {!monitor && (
+            <p class="text-xs text-muted">
+              {!vlans
+                ? 'Every port is on LAN. Create a VLAN network under Networks to put ports of access points on another network.'
+                : ap.meshUplink
+                  ? 'It reaches this router over the wireless mesh, which carries every network.'
+                  : 'The port to this router carries LAN and, tagged, every other network.'}
+            </p>
+          )}
         </>
       )}
       {port && (
@@ -169,7 +178,9 @@ export function ApPortsView({ device, sw }: { device: ManagedDevice; sw: Switch 
           bridge={ap.bridge}
           details={[['Device', device.name]]}
           readOnly={
-            port.uplink
+            monitor
+              ? `${device.name} is monitored only: netui does not change its ports.`
+              : port.uplink
               ? 'This port connects to this router, so it always carries LAN and every other network, tagged.'
               : ap.unsupported
                 ? AP_UNSUPPORTED[ap.unsupported]

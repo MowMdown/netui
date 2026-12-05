@@ -76,7 +76,7 @@ function DeviceRow({ d, onOpen }: { d: ManagedDevice; onOpen: () => void }) {
         </span>
       </td>
       <td>{d.model ?? '—'}</td>
-      <td><Pill>Access point</Pill></td>
+      <td><Pill>{d.monitor ? 'Monitored' : 'Access point'}</Pill></td>
       <td>{d.online ? uplinkLabel(uplink) : '—'}</td>
       <td class="font-mono">{d.ip ?? '—'}</td>
       <td>{clients ?? '—'}</td>
@@ -197,7 +197,7 @@ export function DevicesPage() {
   }, [devices, fresh, qc]);
 
   return (
-    <Page title="Devices" subtitle="This router and the access points it manages">
+    <Page title="Devices" subtitle="This router and the access points it manages or monitors">
       <div class="space-y-4">
         <LoadError error={managed.error} />
         {fresh.length > 0 && (
@@ -237,7 +237,9 @@ export function DevicesPage() {
           onClose={() => setAdopting(null)}
           onAdopted={(d) => {
             setAdopting(null);
-            setFresh((f) => [...f, d.mac]);
+            // A monitored one changes nothing, so it is back right away and gets no WiFi.
+            if (d.monitor) setFreshNote(`${d.name} is monitored now. Its settings are unchanged.`);
+            else setFresh((f) => [...f, d.mac]);
           }}
         />
       )}

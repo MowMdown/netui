@@ -45,9 +45,17 @@ export const listDevices = async () => check(await read<ManagedDeviceList & Devi
 export const discoverDevices = async (rescan = false): Promise<PendingDeviceList> =>
   check(await read<PendingDeviceList & DevicePluginError>('netui.devices', 'discover', rescan ? { rescan: true } : {}));
 
+export interface AdoptOptions {
+  /** Watch it only: nothing on it changes but a read-only login for this router. */
+  monitor?: boolean;
+  /** Monitor only: false keeps its own web certificate, and the connection is plain HTTP. */
+  https?: boolean;
+}
+
 /** `password` is the access point's current root password ('' on a fresh install). */
-export async function adoptDevice(ip: string, password: string, name: string) {
-  return check(await call<AdoptResult>('netui.devices', 'adopt', { ip, password, name })).device!;
+export async function adoptDevice(ip: string, password: string, name: string, opts: AdoptOptions = {}) {
+  const extra = opts.monitor ? { monitor: true, https: opts.https !== false } : {};
+  return check(await call<AdoptResult>('netui.devices', 'adopt', { ip, password, name, ...extra })).device!;
 }
 
 /** `restore`: the access point puts back the settings it had before adoption and restarts (see deviceBackup). */
@@ -81,11 +89,12 @@ export async function renameDevice(mac: string, name: string) {
 /**
  * Bring one device, or every online device without `mac`, in line with this
  * router: first its networks (the gateway's VLANs, see model/apPorts), then
- * the gateway plugin copies WiFi, mesh and steering.
+ * the gateway plugin copies WiFi, mesh and steering. Monitored devices are
+ * never changed (the gateway refuses them too).
  */
 export async function syncDevices(mac?: string): Promise<Record<string, SyncOutcome>> {
   const gw = gatewayVlans(normalizeSwitch(await getConfig('network'), undefined, undefined, undefined));
-  const macs = mac ? [mac] : (await listDevices()).filter((d) => d.online).map((d) => d.mac);
+  const macs = mac ? [mac] : (await listDevices()).filter((d) => d.online && !d.monitor).map((d) => d.mac);
   const failed: Record<string, string> = {};
   const changed: string[] = [];
   for (const m of macs) {

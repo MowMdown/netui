@@ -219,6 +219,101 @@ describe('Devices', () => {
   });
 });
 
+describe('monitored access points', () => {
+  const watched = { ...recorded.device, monitor: true, secure: true };
+
+  it('adopts one to monitor only, without a secure connection when asked, and copies nothing to it', async () => {
+    seedDevices(router, { pending: [recorded.pending] });
+    renderApp('#/devices');
+    const pending = await screen.findByRole('table', { name: 'Ready to adopt' });
+    fireEvent.click(within(pending).getByRole('button', { name: 'Adopt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adopt Xiaomi AX3600' });
+    expect(within(dialog).queryByLabelText(/Secure connection/)).toBeNull();
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Monitor only/ }));
+    expect(dialog.textContent).toContain('Its network, WiFi, firewall and root password stay as they are.');
+    const secure = within(dialog).getByRole('checkbox', { name: /Secure connection/ }) as HTMLInputElement;
+    expect(secure.checked).toBe(true);
+    fireEvent.click(secure);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Monitor' }));
+
+    await waitFor(() =>
+      expect(calls('adopt')).toEqual([{ ip: '192.168.1.2', password: '', name: 'Xiaomi AX3600 AP', monitor: true, https: false }]),
+    );
+    expect(await screen.findByText('Xiaomi AX3600 AP is monitored now. Its settings are unchanged.')).toBeTruthy();
+    const row = (await screen.findByText('Xiaomi AX3600 AP')).closest('tr')!;
+    expect(row.textContent).toContain('Monitored');
+    expect(calls('sync')).toEqual([]);
+  });
+
+  it('does not monitor an access point another gateway manages', async () => {
+    seedDevices(router, { pending: [{ ...recorded.pending, adopted: true }] });
+    renderApp('#/devices');
+    fireEvent.click(within(await screen.findByRole('table', { name: 'Ready to adopt' })).getByRole('button', { name: 'Adopt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adopt Xiaomi AX3600' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Monitor only/ }));
+    expect(within(dialog).getByText(/cannot be monitored from here/)).toBeTruthy();
+    expect((within(dialog).getByRole('button', { name: 'Monitor' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('sends a secure connection by default', async () => {
+    seedDevices(router, { pending: [recorded.pending] });
+    renderApp('#/devices');
+    fireEvent.click(within(await screen.findByRole('table', { name: 'Ready to adopt' })).getByRole('button', { name: 'Adopt' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Adopt Xiaomi AX3600' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /Monitor only/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Monitor' }));
+    await waitFor(() => expect(calls('adopt')).toEqual([expect.objectContaining({ monitor: true, https: true })]));
+  });
+
+  it('shows its state in the drawer and offers nothing that changes it', async () => {
+    seedDevices(router, { managed: [watched] });
+    renderApp(`#/devices/${watched.mac}`);
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    expect(within(drawer).getByText(/Monitored only: this router shows its state and changes nothing on it/)).toBeTruthy();
+    await waitFor(() => expect(drawer.textContent).toMatch(/Uptime\d+m \d+s|Uptime\d+h \d+m/));
+    const radios = await within(drawer).findByRole('table', { name: 'Radios' });
+    expect(within(radios).getAllByRole('row').length).toBeGreaterThan(1);
+    expect(within(radios).queryByRole('button', { name: /Edit/ })).toBeNull();
+    for (const name of [/Restart/, /Copy WiFi/, 'Show SSH password']) expect(within(drawer).queryByRole('button', { name })).toBeNull();
+    expect(within(drawer).queryByText('Firmware', { selector: 'h2,h3' })).toBeNull();
+    expect(within(drawer).getByRole('link', { name: 'View ports' })).toBeTruthy();
+    // Nothing that writes was relayed to it.
+    expect(router.calls.filter((c) => c.object === 'netui.devices' && c.method === 'call' && !/^(system|iwinfo|network|uci|hostapd|netui\.agent)$/.test(String(c.args.object)))).toEqual([]);
+    expect(router.calls.some((c) => c.method === 'call' && c.args.object === 'netui.firmware')).toBe(false);
+
+    fireEvent.click(within(drawer).getByRole('button', { name: /Forget/ }));
+    const forget = await screen.findByRole('dialog', { name: 'Forget Office AP?' });
+    expect(forget.textContent).toContain('removes its login there, and its own web certificate comes back');
+    expect(within(forget).queryByRole('radio')).toBeNull();
+    fireEvent.click(within(forget).getByRole('button', { name: 'Forget' }));
+    await waitFor(() => expect(calls('forget')).toEqual([{ mac: watched.mac }]));
+    expect(calls('credentials')).toEqual([]);
+    expect(calls('call').some((a) => a.object === 'netui.agent' && a.method === 'backup')).toBe(false);
+  });
+
+  it('renames it in netui only', async () => {
+    seedDevices(router, { managed: [watched] });
+    renderApp(`#/devices/${watched.mac}`);
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    expect(within(drawer).getByText("Shown in netui only; its hostname stays.")).toBeTruthy();
+  });
+
+  it('is left alone when WiFi changes are copied to access points', async () => {
+    seedDevices(router, { managed: [watched] });
+    expect(await runServiceHooks(['wireless', 'network'])).toEqual([]);
+    expect(calls('sync')).toEqual([{}]);
+    // Its networks were not read for a VLAN sync, let alone changed.
+    expect(calls('call')).toEqual([]);
+  });
+
+  it('shows its ports read-only on the Ports page', async () => {
+    seedDevices(router, { managed: [watched] });
+    renderApp(`#/settings/ports/${watched.mac}`);
+    expect(await screen.findByText(/Office AP is monitored only: its ports are shown as they are/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Carry them now/ })).toBeNull();
+  });
+});
+
 describe('how the gateway reaches an access point', () => {
   const open = async () => {
     renderApp('#/devices');
@@ -375,6 +470,14 @@ describe('clients on access points', () => {
         args: { addr: '02:4e:55:00:01:10', reason: 5, deauth: true, ban_time: 0 },
       }),
     );
+  });
+
+  it('does not offer to reconnect a client on an access point it only monitors', async () => {
+    seedDevices(router, { managed: [{ ...recorded.device, monitor: true }], stations: [laptop] });
+    renderApp('#/clients/02:4e:55:00:01:10');
+    const drawer = await screen.findByRole('complementary');
+    expect(await within(drawer).findByText('It is on Office AP, which this router only monitors: reconnect it there.')).toBeTruthy();
+    expect(within(drawer).queryByRole('button', { name: /Reconnect/ })).toBeNull();
   });
 
   it('lists the client under its access point in Topology and in the device drawer', async () => {

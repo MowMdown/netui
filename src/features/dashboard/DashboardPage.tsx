@@ -1,7 +1,7 @@
 import { useMemo } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import { Link } from 'wouter-preact';
-import { firstError, useInterfaces, useSystemBoard, useSystemInfo, useThroughput, useUci } from '../../api/queries';
+import { firstError, useInterfaces, useManagedDevices, useSystemBoard, useSystemInfo, useThroughput, useUci } from '../../api/queries';
 import { findUplink, lanUplink, networkLabel, normalizeSystem, uplinkOnline, wanNetworks } from '../../model/network';
 import { clientAddresses, displayName, isOffline } from '../../model/clients';
 import { averageExperience } from '../../model/experience';
@@ -15,6 +15,7 @@ import { formatBitrate, formatBytes, formatDuration, formatPercent } from '../..
 import { TimeSeriesChart } from '../../components/TimeSeriesChart';
 import { EventRow } from '../../components/EventRow';
 import {
+  IconAccessPoint,
   IconArrowDown,
   IconArrowUp,
   IconBell,
@@ -417,6 +418,33 @@ function TopClients() {
   );
 }
 
+/**
+ * Adopted access points, managed or monitored: online and their WiFi clients.
+ * The same device list and clients the rest of the page polls; nothing extra is relayed.
+ */
+function AccessPoints() {
+  const aps = useManagedDevices().data ?? [];
+  const { clients } = useClients();
+  if (!aps.length) return null;
+  const sorted = [...aps].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  return (
+    <Card title="Access points" icon={<IconAccessPoint size={16} />} actions={<Link href="/devices" class="text-accent hover:underline">Devices</Link>}>
+      <ul class="divide-y divide-line" aria-label="Access points">
+        {sorted.map((d) => (
+          <li key={d.mac}>
+            <Link href={`/devices/${d.mac}`} class="flex h-9 items-center gap-2 hover:text-accent">
+              <Dot tone={d.online ? 'ok' : 'bad'} />
+              <span class="min-w-0 flex-1 truncate">{d.name}</span>
+              {d.monitor && <span class="text-xs text-muted">Monitored</span>}
+              <Pill>{d.online ? clients.filter((c) => c.wireless?.ap?.mac === d.mac && !isOffline(c)).length : '—'}</Pill>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 export function DashboardPage() {
   const ifaces = useInterfaces();
   const board = useSystemBoard();
@@ -434,6 +462,7 @@ export function DashboardPage() {
         <ClientsAndWifi />
         <RecentEvents />
         <TopClients />
+        <AccessPoints />
       </div>
     </Page>
   );

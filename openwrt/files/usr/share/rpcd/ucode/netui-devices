@@ -6,6 +6,11 @@
 // mirrors the gateway's WiFi onto them. Requests to APs go over HTTP to their
 // /ubus with uclient-fetch, so nothing stays resident.
 //
+// A device adopted with {monitor: true} is only watched: its login on the AP
+// can read and nothing else (netui-agent-monitor), and this plugin relays it
+// reads only, never syncs it, never renames it there and has no root password
+// for it.
+//
 // rpcd serves one call at a time, so every request to an AP has a short
 // timeout and discovery probes all candidates in parallel.
 
@@ -423,6 +428,8 @@ function public_view(dev, live, ip) {
 		verified: !!dev.key,
 		// The gateway talks to it over HTTPS checked against its pinned certificate.
 		secure: !!dev.key && !!access(pin_of(dev)),
+		// Watched, never changed (see the top of this file).
+		monitor: !!dev.monitor,
 	};
 }
 
@@ -588,6 +595,15 @@ const BATCH_MAX = 32;
 function readable(object, method) {
 	const key = match(object ?? '', /^hostapd\./) ? 'hostapd.*' : object;
 	return index(READS[key] ?? [], method) >= 0;
+}
+
+// What a monitored device's login may read (netui-agent-monitor): READS minus
+// what it has no use for. Anything else would come back "Access denied",
+// which relaying takes for a lost session and logs in again for.
+const NOT_MONITOR = { 'netui.agent': ['backup'], 'netui.firmware': ['status'], 'netui.packages': ['status'] };
+
+function readable_for(dev, object, method) {
+	return readable(object, method) && !(dev.monitor && index(NOT_MONITOR[object] ?? [], method) >= 0);
 }
 
 // Relay one call to an adopted AP over the channel opened for its current
@@ -846,7 +862,11 @@ function sync_stp(dev) {
 
 const SKIP_OPTIONS = ['device', 'ifname', 'macaddr', 'network', 'bssid'];
 
+const MONITORED = 'it is monitored only: netui does not change it';
+
 function sync_wifi(dev) {
+	if (dev.monitor)
+		return { error: MONITORED };
 	const want = gateway_wifi();
 	const got = relay(dev, 'uci', 'get', { config: 'wireless' });
 	if (got.status != 0)
@@ -1080,8 +1100,11 @@ const methods = {
 		}
 	},
 
+	// monitor: watch it without changing anything on it (netui.agent
+	// adopt_monitor); https: false keeps its own web certificate, and the
+	// gateway then talks to it over plain HTTP after it proves who it is.
 	adopt: {
-		args: { ip: 'ip', password: 'password', name: 'name' },
+		args: { ip: 'ip', password: 'password', name: 'name', monitor: false, https: true },
 		call: function(request) {
 			const a = request.args;
 			if (!match(a.ip, /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/))
@@ -1104,6 +1127,7 @@ const methods = {
 				return { error: 'netui-agent is not installed on that device' };
 
 			const me = trim(readfile('/sys/class/net/br-lan/address') ?? '');
+			const monitor = !!a.monitor;
 			const dev = {
 				mac: info.data.mac,
 				name: length(a.name) ? a.name : info.data.hostname,
@@ -1113,30 +1137,62 @@ const methods = {
 				ip: a.ip,
 				username: AP_LOGIN,
 				password: random_secret(32),
-				root_password: random_secret(20),
 				key: random_secret(48),
 				adopted_at: time(),
 			};
-			// The gateway's LAN address: the default route of an access point that keeps a fixed address.
-			const gw_ip = connect()?.call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
-			const args = {
-				gateway: me, gateway_ip: gw_ip, username: dev.username, password: dev.password, root_password: dev.root_password, key: dev.key,
-			};
-			// rpcd refuses arguments a method does not declare (status 2, before
-			// the method runs): an older agent gets the call again without the
-			// newer ones, gateway_ip (0.4.9) and then key (0.4.1).
-			let r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', args, 6, tls);
-			for (let k in ['gateway_ip', 'key']) {
-				if (r.status != 2)
-					break;
-				delete args[k];
-				r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', args, 6, tls);
+			let r;
+			if (monitor) {
+				dev.monitor = true;
+				// Its own method, never a flag on adopt: an older agent would be
+				// asked again without it (below) and become a managed access point.
+				r = ubus_at(a.ip, sid, 'netui.agent', 'adopt_monitor',
+					{ gateway: me, username: dev.username, password: dev.password, key: dev.key, https: a.https !== false }, 6, tls);
+				// An older agent: no group grants the method ("Access denied"), or rpcd has none.
+				if (r.code == -32002 || r.status == 3 || r.status == 6)
+					return { error: 'its netui-agent is too old to be monitored: install the current one on it' };
 			}
-			if (r.status != 0 || r.data?.error)
+			else {
+				dev.root_password = random_secret(20);
+				// The gateway's LAN address: the default route of an access point that keeps a fixed address.
+				const gw_ip = connect()?.call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
+				const args = {
+					gateway: me, gateway_ip: gw_ip, username: dev.username, password: dev.password, root_password: dev.root_password, key: dev.key,
+				};
+				// rpcd refuses arguments a method does not declare (status 2, before
+				// the method runs): an older agent gets the call again without the
+				// newer ones, gateway_ip (0.4.9) and then key (0.4.1).
+				r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', args, 6, tls);
+				for (let k in ['gateway_ip', 'key']) {
+					if (r.status != 2)
+						break;
+					delete args[k];
+					r = ubus_at(a.ip, sid, 'netui.agent', 'adopt', args, 6, tls);
+				}
+			}
+			// The root session is not needed after this (it would stay valid for 5 minutes).
+			const end_root = () => ubus_at(a.ip, sid, 'session', 'destroy', {}, 3, tls);
+			if (r.status != 0 || r.data?.error) {
+				end_root();
 				return { error: r.data?.error ?? r.error ?? `adopt failed (${r.status})` };
+			}
 			// An agent from before keys does not take one: then it stays unverified.
-			if (!proves(dev, a.ip))
+			// Every agent that can be monitored has keys: one that cannot prove it
+			// holds the key it was just given is not used unverified.
+			if (!proves(dev, a.ip)) {
+				if (monitor) {
+					ubus_at(a.ip, sid, 'netui.agent', 'release', {}, 6, tls);
+					end_root();
+					return { error: 'it could not prove its identity, so it is not monitored' };
+				}
 				delete dev.key;
+			}
+			end_root();
+			// A session from an earlier adoption of this device has that adoption's rights.
+			const s = sessions();
+			if (s[dev.mac]) {
+				delete s[dev.mac];
+				save_sessions(s);
+			}
 
 			const reg = load_registry();
 			reg.devices[dev.mac] = dev;
@@ -1158,6 +1214,8 @@ const methods = {
 			const dev = reg.devices[request.args.mac];
 			if (!dev)
 				return { error: 'unknown device' };
+			if (request.args.restore && dev.monitor)
+				return { error: 'it was only monitored: there is nothing to put back' };
 			if (request.args.restore) {
 				const r = relay(dev, 'netui.agent', 'restore', {});
 				if (r.error || r.status != 0 || r.data?.error)
@@ -1186,8 +1244,8 @@ const methods = {
 			const dev = load_registry().devices[a.mac];
 			if (!dev)
 				return { error: 'unknown device' };
-			if (!allowed(a.object, a.method))
-				return { error: 'not allowed' };
+			if (!allowed(a.object, a.method) || (dev.monitor && !readable_for(dev, a.object, a.method)))
+				return { error: dev.monitor && allowed(a.object, a.method) ? MONITORED : 'not allowed' };
 			return relay(dev, a.object, a.method, a.args);
 		}
 	},
@@ -1204,7 +1262,7 @@ const methods = {
 			if (type(a.calls) != 'array' || !length(a.calls) || length(a.calls) > BATCH_MAX)
 				return { error: 'invalid calls' };
 			for (let c in a.calls)
-				if (type(c) != 'object' || !readable(c.object, c.method) || (c.args != null && type(c.args) != 'object'))
+				if (type(c) != 'object' || !readable_for(dev, c.object, c.method) || (c.args != null && type(c.args) != 'object'))
 					return { error: 'not allowed' };
 			return relay_batch(dev, a.calls);
 		}
@@ -1214,7 +1272,8 @@ const methods = {
 		args: { mac: 'mac' },
 		call: function(request) {
 			const reg = load_registry();
-			const targets = request.args.mac ? [reg.devices[request.args.mac]] : values(reg.devices);
+			// All: the ones it manages (a monitored one only when asked for by name, to say no).
+			const targets = request.args.mac ? [reg.devices[request.args.mac]] : filter(values(reg.devices), (d) => !d.monitor);
 			const out = {};
 			for (let dev in targets)
 				if (dev)
@@ -1235,7 +1294,8 @@ const methods = {
 				return { error: 'unknown device' };
 			dev.name = name;
 			save_registry(reg);
-			return sync_wifi(dev);
+			// A monitored one keeps its own hostname.
+			return dev.monitor ? { result: true } : sync_wifi(dev);
 		}
 	},
 
@@ -1243,6 +1303,8 @@ const methods = {
 		args: { mac: 'mac' },
 		call: function(request) {
 			const dev = load_registry().devices[request.args.mac];
+			if (dev?.monitor)
+				return { error: 'it is monitored only: its root password is still its own' };
 			return dev ? { username: 'root', password: dev.root_password } : { error: 'unknown device' };
 		}
 	},
