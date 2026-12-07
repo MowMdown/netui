@@ -356,6 +356,7 @@ export const INSTALLED: Record<AddonKey, boolean> = {
   wol: true,
   doh: false,
   tailscale: false,
+  capture: true,
   tunnel: false,
   mesh: false,
   https: true,

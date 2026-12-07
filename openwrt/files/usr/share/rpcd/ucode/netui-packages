@@ -52,6 +52,7 @@ const ADDONS = {
 	wol: { packages: ['etherwake'] },
 	doh: { packages: ['https-dns-proxy'], after: '/etc/init.d/https-dns-proxy stop; /etc/init.d/https-dns-proxy disable' },
 	tailscale: { packages: ['tailscale'] },
+	capture: { packages: ['tcpdump'] },
 	tunnel: { packages: ['cloudflared'] },
 	// Removing the basic build stops the wpad service and installing the full one
 	// does not start it again: restart it, then bring the radios back.

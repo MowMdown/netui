@@ -29,6 +29,7 @@ import { SettingsLayout } from './SettingsLayout';
 // Rarely opened screens load on demand (not counted in the initial bundle budget).
 const TopologyPage = lazy(() => import('../features/topology/TopologyPage').then((m) => ({ default: m.TopologyPage })));
 const DiagnosticsPage = lazy(() => import('../features/diagnostics/DiagnosticsPage').then((m) => ({ default: m.DiagnosticsPage })));
+const CapturePage = lazy(() => import('../features/capture/CapturePage').then((m) => ({ default: m.CapturePage })));
 const SetupPage = lazy(() => import('../features/setup/SetupPage').then((m) => ({ default: m.SetupPage })));
 const VpnPage = lazy(() => import('../features/vpn/VpnPage').then((m) => ({ default: m.VpnPage })));
 const RoutingPage = lazy(() => import('../features/routing/RoutingPage').then((m) => ({ default: m.RoutingPage })));
@@ -180,6 +181,7 @@ function SignedIn({
                   <Route path="/settings/routing" component={RoutingPage} />
                   <Route path="/settings/system" component={SystemPage} />
                   <Route path="/settings/diagnostics" component={DiagnosticsPage} />
+                  <Route path="/settings/capture" component={CapturePage} />
                   <Route path="/settings/health" component={HealthPage} />
                   <Route path="/settings/history" component={HistoryPage} />
                   <Route>

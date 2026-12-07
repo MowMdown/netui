@@ -1,0 +1,179 @@
+// netui.capture: a packet capture with tcpdump, saved as a .pcap
+// for Wireshark, with a live one-line summary of the newest packets.
+//
+//   status   tcpdump installed, the interfaces, a capture running or the
+//            last one (its settings, size, packet count, newest lines).
+//   start    { interface, filter?, seconds, max_mb, headers_only? }
+//   stop     end the running capture; the file stays for download.
+//   clear    delete the last capture (it lives in RAM until then).
+//
+// rpcd runs ucode in-process and one call at a time, so tcpdump runs as a
+// detached job in DIR. The job's loop enforces the time and size limits and
+// keeps small files (tail.txt, count) for status to read: status never reads
+// the capture itself. The filter goes to tcpdump in a file (-F), never
+// through a shell; the interface must exist and match a strict pattern.
+// The admin downloads DIR/capture.pcap through cgi-io (ACL: read, admins).
+
+'use strict';
+
+import { readfile, writefile, mkdir, access, unlink, lsdir, stat } from 'fs';
+
+const DIR = '/tmp/netui-capture';
+const TCPDUMP = '/usr/bin/tcpdump';
+const FILES = ['capture.pcap', 'live.txt', 'tail.txt', 'count', 'err', 'exit', 'pid', 'cur', 'reason', 'stop', 'filter', 'meta.json', 'job.sh'];
+const MAX_SECONDS = 3600;
+const MAX_MB = 100;
+const LINES = 100;
+
+const IFNAME = /^[A-Za-z0-9_@-][A-Za-z0-9._@:-]{0,14}$/;
+
+// ucode regexes cannot hold a NUL, so control characters are checked by code.
+function control(s) {
+	for (let i = 0; i < length(s); i++)
+		if (ord(s, i) < 32 || ord(s, i) == 127)
+			return true;
+	return false;
+}
+
+function interfaces() {
+	const out = [];
+	for (let n in (lsdir('/sys/class/net') ?? []))
+		if (n != 'lo' && match(n, IFNAME))
+			push(out, n);
+	sort(out);
+	return out;
+}
+
+function parse(s) {
+	try {
+		return length(s) ? json(s) : null;
+	}
+	catch (e) {
+		return null;
+	}
+}
+
+function running() {
+	const pid = trim(readfile(`${DIR}/pid`) ?? '');
+	return !access(`${DIR}/exit`) && length(pid) > 0 && !!access(`/proc/${pid}`);
+}
+
+const job = (iface, seconds, max, snap, filtered) => `#!/bin/sh
+cd ${DIR} || exit 1
+echo $$ > pid
+${TCPDUMP} -i '${iface}' -Z root -nn -l -U${snap ? ` -s ${snap}` : ''} -w capture.pcap --print${filtered ? ' -F filter' : ''} > live.txt 2> err &
+t=$!
+echo $t > cur
+i=0
+while kill -0 $t 2>/dev/null; do
+	sleep 1
+	i=$((i + 1))
+	tail -n ${LINES} live.txt > tail.new 2>/dev/null && mv tail.new tail.txt
+	[ $((i % 3)) = 0 ] && wc -l < live.txt > count
+	s=$(ls -ln capture.pcap live.txt 2>/dev/null | awk '{ s += $5 } END { print s + 0 }')
+	if [ -f stop ]; then echo stopped > reason
+	elif [ $i -ge ${seconds} ]; then echo time > reason
+	elif [ $s -ge ${max} ]; then echo size > reason
+	else continue
+	fi
+	kill $t 2>/dev/null
+done
+wait $t
+rc=$?
+tail -n ${LINES} live.txt > tail.txt 2>/dev/null
+wc -l < live.txt > count
+rm -f live.txt
+echo $rc > exit
+`;
+
+const methods = {
+	status: {
+		call: function() {
+			const meta = parse(readfile(`${DIR}/meta.json`));
+			const run = running();
+			const exit = trim(readfile(`${DIR}/exit`) ?? '');
+			const reason = trim(readfile(`${DIR}/reason`) ?? '');
+			const lines = filter(split(readfile(`${DIR}/tail.txt`) ?? '', '\n'), (l) => length(l));
+			const size = stat(`${DIR}/capture.pcap`)?.size;
+			if (meta) {
+				meta.size = size ?? 0;
+				meta.packets = +(trim(readfile(`${DIR}/count`) ?? '') || 0);
+				meta.reason = length(reason) ? reason : null;
+				meta.file = size != null;
+			}
+			let error = null;
+			// Stopped by the job itself (time, size, stop) is a normal end.
+			if (length(exit) && exit != '0' && !length(reason))
+				error = join(' ', filter(split(readfile(`${DIR}/err`) ?? '', '\n'), (l) => match(l, /^tcpdump: /))) ||
+					`tcpdump exited with ${exit}`;
+			return {
+				available: !!access(TCPDUMP),
+				interfaces: interfaces(),
+				running: run,
+				capture: meta,
+				now: time(),
+				lines: slice(lines, -LINES),
+				error: error,
+			};
+		}
+	},
+
+	start: {
+		args: { interface: 'interface', filter: 'filter', seconds: 60, max_mb: 20, headers_only: false },
+		call: function(req) {
+			const a = req.args ?? {};
+			if (!access(TCPDUMP))
+				return { error: 'tcpdump is not installed' };
+			if (running())
+				return { error: 'a capture is already running' };
+			const iface = a.interface;
+			if (type(iface) != 'string' || !(iface == 'any' || (match(iface, IFNAME) && access(`/sys/class/net/${iface}`))))
+				return { error: 'unknown interface' };
+			const f = trim(a.filter ?? '');
+			if (length(f) > 512 || control(f))
+				return { error: 'the filter is too long or has control characters' };
+			const seconds = int(a.seconds ?? 60);
+			const mb = int(a.max_mb ?? 20);
+			if (seconds < 1 || seconds > MAX_SECONDS)
+				return { error: `the time limit must be 1 to ${MAX_SECONDS} seconds` };
+			if (mb < 1 || mb > MAX_MB)
+				return { error: `the size limit must be 1 to ${MAX_MB} MB` };
+			mkdir(DIR, 0700);
+			for (let n in FILES)
+				unlink(`${DIR}/${n}`);
+			if (length(f))
+				writefile(`${DIR}/filter`, f + '\n');
+			writefile(`${DIR}/meta.json`, sprintf('%J', {
+				interface: iface,
+				filter: f,
+				seconds: seconds,
+				max_mb: mb,
+				headers_only: !!a.headers_only,
+				started: time(),
+			}));
+			writefile(`${DIR}/job.sh`, job(iface, seconds, mb * 1048576, a.headers_only ? 128 : 0, length(f) > 0));
+			system(`/bin/sh ${DIR}/job.sh </dev/null >/dev/null 2>&1 &`);
+			return { result: true };
+		}
+	},
+
+	stop: {
+		call: function() {
+			if (running())
+				writefile(`${DIR}/stop`, '');
+			return { result: true };
+		}
+	},
+
+	clear: {
+		call: function() {
+			if (running())
+				return { error: 'stop the capture first' };
+			for (let n in FILES)
+				unlink(`${DIR}/${n}`);
+			return { result: true };
+		}
+	},
+};
+
+return { 'netui.capture': methods };

@@ -459,6 +459,11 @@ export async function cgiBackup(): Promise<Blob> {
   return (await cgi('cgi-backup', new URLSearchParams({ sessionid: requireSession().id }))).blob();
 }
 
+/** Read `path` from the router; the session's ACL must allow reading it. */
+export async function cgiDownload(path: string): Promise<Blob> {
+  return (await cgi('cgi-download', new URLSearchParams({ sessionid: requireSession().id, path }))).blob();
+}
+
 /** Write `file` to `path` on the router; the session's ACL must allow writing there. */
 export async function cgiUpload(
   path: string,

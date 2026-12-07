@@ -44,6 +44,7 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
   firmware: { label: 'Firmware updates', description: 'Updates the firmware from netui, keeping settings and add-ons.', mb: 0.2 },
   wol: { label: 'Wake-on-LAN', description: 'Wakes a sleeping computer from its client panel.', mb: 0.1 },
   doh: { label: 'DNS over HTTPS', description: 'Encrypts the router’s DNS lookups. Installed switched off.', mb: 1 },
+  capture: { label: 'Packet capture', description: 'Records traffic on the router for Wireshark (tcpdump).', mb: 0.8 },
   tailscale: { label: 'Tailscale', description: 'Remote access that works even behind carrier-grade NAT.', mb: 26, note: 'Needs a Tailscale account.' },
   tunnel: {
     label: 'Cloudflare Tunnel',

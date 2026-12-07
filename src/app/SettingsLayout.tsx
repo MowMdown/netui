@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { Link, useLocation } from 'wouter-preact';
 import {
   IconEthernet,
+  IconCapture,
   IconCheckCircle,
   IconExternal,
   IconHistory,
@@ -26,6 +27,7 @@ const SECTIONS = [
   { href: '/settings/routing', label: 'Routing & DNS', icon: IconRoute },
   { href: '/settings/system', label: 'System', icon: IconSystem },
   { href: '/settings/diagnostics', label: 'Diagnostics', icon: IconPulse },
+  { href: '/settings/capture', label: 'Packet Capture', icon: IconCapture },
   { href: '/settings/health', label: 'Health Check', icon: IconCheckCircle },
   { href: '/settings/history', label: 'Change History', icon: IconHistory },
 ];

@@ -661,6 +661,37 @@ export interface SpeedTestStatus {
   history: SpeedTestResult[];
 }
 
+// --- netui.capture -----------------------------------------------
+
+export interface CaptureInfo {
+  interface: string;
+  filter: string;
+  seconds: number;
+  max_mb: number;
+  headers_only: boolean;
+  /** Unix seconds, router clock. */
+  started: number;
+  /** Bytes of the .pcap so far. */
+  size: number;
+  packets: number;
+  /** Why it ended: the time or size limit, or Stop. */
+  reason: 'time' | 'size' | 'stopped' | null;
+  /** A .pcap exists to download. */
+  file: boolean;
+}
+
+export interface CaptureStatus {
+  available: boolean;
+  interfaces: string[];
+  running: boolean;
+  capture: CaptureInfo | null;
+  /** Router clock, unix seconds. */
+  now: number;
+  /** tcpdump's one-line summaries of the newest packets, oldest first. */
+  lines: string[];
+  error: string | null;
+}
+
 // --- nlbwmon (usage history) ------------------------------------------------
 
 /** `file exec` result: rpcd leaves out stdout/stderr when they are empty. */
@@ -840,6 +871,7 @@ export type AddonKey =
   | 'wol'
   | 'doh'
   | 'tailscale'
+  | 'capture'
   | 'tunnel'
   | 'mesh'
   | 'https';

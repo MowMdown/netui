@@ -69,6 +69,11 @@ async function cgiResponse(router: DemoRouter, path: string, body: BodyInit | nu
     const hex = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
     return Response.json({ size: bytes.length, checksum: hex.slice(0, 32), sha256sum: hex });
   }
+  if (path === 'cgi-download') {
+    // An empty .pcap (global header only, Ethernet) for Packet Capture.
+    const pcap = new Uint8Array([0xd4, 0xc3, 0xb2, 0xa1, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0, 0, 0]);
+    return new Response(pcap, { headers: { 'Content-Type': 'application/vnd.tcpdump.pcap' } });
+  }
   return new Response('Not found', { status: 404 });
 }
 

@@ -342,6 +342,7 @@ too.
 | Wake-on-LAN | `etherwake` | Client Devices → a device |
 | WiFi schedules | `wifischedule` | Settings → WiFi |
 | Ad blocking | `adblock-fast` | Settings → Firewall & Security |
+| Packet capture | `tcpdump` | Settings → Packet Capture |
 | Guest portal | `opennds` | Settings → Networks |
 | Usage history | `nlbwmon` | Insights → Usage history, client details |
 | Firmware updates | `owut` (included in standard 25.x images) | Settings → System, Devices |

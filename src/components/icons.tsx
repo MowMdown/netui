@@ -207,6 +207,14 @@ export const IconPulse = (p: P) => (
   </Svg>
 );
 
+// Packet Capture (a waveform in a lens).
+export const IconCapture = (p: P) => (
+  <Svg {...p}>
+    <circle cx="9" cy="9" r="6" />
+    <path d="M5.5 9h1.5l1-2 2 4 1-2h1.5M13.5 13.5 17 17" />
+  </Svg>
+);
+
 export const IconWarning = (p: P) => (
   <Svg {...p}>
     <path d="M8.7 3.3 2.2 15a1.5 1.5 0 0 0 1.3 2.2h13a1.5 1.5 0 0 0 1.3-2.2L11.3 3.3a1.5 1.5 0 0 0-2.6 0Z" />

@@ -213,6 +213,52 @@ export class DemoRouter {
     profile: `example_ax3000 (${BOARD.board_name})`,
     restart: (seconds, after) => this.restart(seconds, after),
   };
+  // Packet Capture, with made-up packets.
+  private cap: { at: number; end: number | null; reason: string | null; a: Record<string, unknown> } | null = null;
+
+  private captureStatus() {
+    const c = this.cap;
+    const t = now();
+    if (c && c.end == null && t - c.at >= Number(c.a.seconds)) {
+      c.end = c.at + Number(c.a.seconds);
+      c.reason = 'time';
+    }
+    const running = !!c && c.end == null;
+    const span = c ? (c.end ?? t) - c.at : 0;
+    const n = Math.floor(span * 23);
+    const lines: string[] = [];
+    const SAMPLE = [
+      (i: number) => `IP 192.168.1.${100 + (i % 7)}.${50000 + i} > 1.1.1.1.443: Flags [P.], seq ${i * 517}:${i * 517 + 517}, ack 1, win 501, length 517`,
+      (i: number) => `IP 1.1.1.1.443 > 192.168.1.${100 + (i % 7)}.${50000 + i}: Flags [.], ack ${i * 517 + 517}, win 1024, length 0`,
+      (i: number) => `IP 192.168.1.${100 + (i % 7)}.${40000 + i} > 192.168.1.1.53: ${1000 + i}+ A? example.com. (29)`,
+      (i: number) => `IP 192.168.1.1.53 > 192.168.1.${100 + (i % 7)}.${40000 + i}: ${1000 + i} 1/0/0 A 93.184.215.14 (45)`,
+      () => 'ARP, Request who-has 192.168.1.1 tell 192.168.1.104, length 28',
+      (i: number) => `IP 192.168.1.${100 + (i % 7)}.5353 > 224.0.0.251.5353: 0 PTR (QM)? _airplay._tcp.local. (38)`,
+      (i: number) => `IP6 fe80::1c2:3ff:fe4d:${(i % 90) + 10}.546 > ff02::1:2.547: dhcp6 solicit`,
+    ];
+    for (let i = Math.max(0, n - 100); i < n; i++) {
+      const ts = new Date((c!.at + i / 23) * 1000);
+      const time = `${ts.toTimeString().slice(0, 8)}.${String(ts.getMilliseconds()).padStart(3, '0')}000`;
+      lines.push(`${time} ${SAMPLE[i % SAMPLE.length]!(i)}`);
+    }
+    return {
+      available: true,
+      interfaces: ['br-lan', 'eth0', 'eth1', 'lan1', 'lan2', 'lan3', 'lan4', 'phy0-ap0', 'phy1-ap0'],
+      running,
+      now: Math.floor(t),
+      capture: c && {
+        ...c.a,
+        started: Math.floor(c.at),
+        size: n * (c.a.headers_only ? 110 : 380),
+        packets: n,
+        reason: c.reason,
+        file: true,
+      },
+      lines,
+      error: null,
+    };
+  }
+
   private speed: { job: Job | null; history: SpeedTestResult[] } = {
     job: null,
     history: [{ at: Math.floor(now() - 86400 * 2), download: 912_400_000, upload: 41_800_000, ping: 9.8, jitter: 1.2, latency: { idle: 9.6, download: 74.3, upload: 22.1 }, server: 'Example City' }],
@@ -1333,6 +1379,20 @@ export class DemoRouter {
       'netui.packages.status': () => this.packagesStatus(this.gw),
       'netui.packages.install': (a) => this.packagesChange(this.gw, 'install', a.addon as AddonKey),
       'netui.packages.remove': (a) => this.packagesChange(this.gw, 'remove', a.addon as AddonKey),
+      'netui.capture.status': () => this.captureStatus(),
+      'netui.capture.start': (a) => {
+        if (this.cap && this.cap.end == null) return { error: 'a capture is already running' };
+        this.cap = { at: now(), end: null, reason: null, a: { ...a } };
+        return { result: true };
+      },
+      'netui.capture.stop': () => {
+        if (this.cap && this.cap.end == null) Object.assign(this.cap, { end: now(), reason: 'stopped' });
+        return { result: true };
+      },
+      'netui.capture.clear': () => {
+        this.cap = null;
+        return { result: true };
+      },
       'netui.speedtest.status': () => this.speedStatus(),
       'netui.speedtest.start': () => {
         if (this.speed.job && jobLog(this.speed.job).running) return { error: 'A test is already running.' };
@@ -1514,6 +1574,9 @@ const WRITES = new Set([
   'netui.firmware.check',
   'netui.firmware.upgrade',
   'netui.speedtest.start',
+  'netui.capture.start',
+  'netui.capture.stop',
+  'netui.capture.clear',
   'netui.services.adblock_apply',
   'netui.services.portal_apply',
   'netui.services.portal_auth',
@@ -1541,6 +1604,7 @@ const PACKAGE_NAMES: Record<AddonKey, string> = {
   wol: 'etherwake',
   doh: 'https-dns-proxy',
   tailscale: 'tailscale',
+  capture: 'tcpdump',
   tunnel: 'cloudflared',
   mesh: 'wpad-mbedtls',
   https: 'luci-ssl',
