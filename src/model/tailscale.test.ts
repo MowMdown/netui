@@ -84,7 +84,7 @@ describe('Tailscale firewall', () => {
 
   it('adds the interface and zone, then forwardings as access is granted and withdrawn', () => {
     const c = wrx();
-    let s = staged(c, tailscaleFirewallOps({ share: false, exitNode: false }, c));
+    let s = staged(c, tailscaleFirewallOps({ share: false, masquerade: true, exitNode: false }, c));
     expect(s.network.tailscale).toMatchObject({ proto: 'none', device: 'tailscale0' });
     expect(s.firewall.netui_tailscale_zone).toMatchObject({
       name: 'tailscale',
@@ -94,14 +94,26 @@ describe('Tailscale firewall', () => {
     });
     expect(s.firewall.netui_tailscale_out).toMatchObject({ src: 'lan', dest: 'tailscale' });
     expect(s.firewall.netui_tailscale_lan).toBeUndefined();
+    expect(s.firewall.netui_tailscale_snat).toBeUndefined();
 
-    s = staged(s, tailscaleFirewallOps({ share: true, exitNode: true }, s));
+    s = staged(s, tailscaleFirewallOps({ share: true, masquerade: true, exitNode: true }, s));
     expect(s.firewall.netui_tailscale_lan).toMatchObject({ src: 'tailscale', dest: 'lan' });
+    expect(s.firewall.netui_tailscale_snat).toMatchObject({ src: 'lan', family: 'ipv4', src_ip: '100.64.0.0/10', target: 'MASQUERADE' });
+    expect(s.firewall.netui_tailscale_snat6).toMatchObject({ src: 'lan', family: 'ipv6', target: 'MASQUERADE' });
     expect(s.firewall.netui_tailscale_wan).toMatchObject({ src: 'tailscale', dest: 'wan' });
-    expect(tailscaleFirewallOps({ share: true, exitNode: true }, s)).toEqual([]);
+    expect(tailscaleFirewallOps({ share: true, masquerade: true, exitNode: true }, s)).toEqual([]);
 
-    s = staged(s, tailscaleFirewallOps({ share: true, exitNode: false }, s));
+    s = staged(s, tailscaleFirewallOps({ share: true, masquerade: true, exitNode: false }, s));
     expect(s.firewall.netui_tailscale_wan).toBeUndefined();
+
+    s = staged(s, tailscaleFirewallOps({ share: true, masquerade: false, exitNode: false }, s));
+    expect(s.firewall.netui_tailscale_lan).toBeDefined();
+    expect(s.firewall.netui_tailscale_snat).toBeUndefined();
+    expect(s.firewall.netui_tailscale_snat6).toBeUndefined();
+
+    s = staged(s, tailscaleFirewallOps({ share: false, masquerade: true, exitNode: false }, s));
+    expect(s.firewall.netui_tailscale_snat).toBeUndefined();
+    expect(s.firewall.netui_tailscale_snat6).toBeUndefined();
 
     const gone = staged(s, removeTailscaleOps(s));
     expect(gone).toEqual(c);

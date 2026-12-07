@@ -225,9 +225,40 @@ describe('Tailscale', () => {
     await applyReviewed();
     expect(router.configs.network!.tailscale).toMatchObject({ proto: 'none', device: 'tailscale0' });
     expect(router.configs.firewall!.netui_tailscale_zone).toMatchObject({ name: 'tailscale' });
+    // Sharing, masquerading and the exit node all start off.
+    expect(router.configs.firewall!.netui_tailscale_lan).toBeUndefined();
+    expect(router.configs.firewall!.netui_tailscale_snat).toBeUndefined();
+    expect(router.configs.firewall!.netui_tailscale_wan).toBeUndefined();
     const link = await within(card).findByRole('link', { name: 'Sign in to Tailscale' }, { timeout: 8000 });
     expect(link.getAttribute('href')).toBe(tsRec.authUrl.AuthURL);
     expect(router.calls.filter((c) => c.object === 'netui.tailscale' && c.method === 'login')).toHaveLength(1);
+  });
+
+  it('turns masquerading off while sharing stays on', async () => {
+    const r = resetRouter();
+    const sec = (name: string, type: string, v: Record<string, string | string[]>) =>
+      ({ '.anonymous': false, '.index': 99, '.name': name, '.type': type, ...v });
+    r.configs.network!.tailscale = sec('tailscale', 'interface', { proto: 'none', device: 'tailscale0' });
+    r.configs.firewall!.netui_tailscale_zone = sec('netui_tailscale_zone', 'zone', { name: 'tailscale', network: ['tailscale'], input: 'ACCEPT', masq: '1' });
+    r.configs.firewall!.netui_tailscale_out = sec('netui_tailscale_out', 'forwarding', { src: 'lan', dest: 'tailscale' });
+    r.configs.firewall!.netui_tailscale_lan = sec('netui_tailscale_lan', 'forwarding', { src: 'tailscale', dest: 'lan' });
+    r.configs.firewall!.netui_tailscale_snat = sec('netui_tailscale_snat', 'nat', { src: 'lan', family: 'ipv4', src_ip: '100.64.0.0/10', target: 'MASQUERADE' });
+    r.configs.firewall!.netui_tailscale_snat6 = sec('netui_tailscale_snat6', 'nat', { src: 'lan', family: 'ipv6', src_ip: 'fd7a:115c:a1e0::/48', target: 'MASQUERADE' });
+    r.overrides.push((c) => {
+      if (c.object !== 'netui.tailscale') return undefined;
+      if (c.method === 'set') return {};
+      return { installed: true, status: { ...tsRec.needsLogin, BackendState: 'Running' }, prefs: { AdvertiseRoutes: ['192.168.1.0/24'], WantRunning: true } };
+    });
+    renderApp('#/settings/vpn');
+    const card = (await screen.findByRole('heading', { name: /^Tailscale/ })).closest('section')!;
+    const masq = await within(card).findByRole('switch', { name: 'Masquerade as the router' });
+    expect((masq as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(masq);
+    fireEvent.click(within(card).getByRole('button', { name: 'Apply Changes' }));
+    await applyReviewed();
+    expect(r.configs.firewall!.netui_tailscale_snat).toBeUndefined();
+    expect(r.configs.firewall!.netui_tailscale_snat6).toBeUndefined();
+    expect(r.configs.firewall!.netui_tailscale_lan).toBeDefined();
   });
 
   it('offers the add-on when it is not installed', async () => {
@@ -338,6 +369,33 @@ describe('Cloudflare Tunnel', () => {
     const c = await card();
     expect(await within(c).findByText('Connected')).toBeTruthy();
     expect(within(c).queryByRole('button')).toBeNull();
+  });
+
+  it('turns masquerading off while sharing stays on', async () => {
+    const r = resetRouter();
+    const sec = (name: string, type: string, v: Record<string, string | string[]>) =>
+      ({ '.anonymous': false, '.index': 99, '.name': name, '.type': type, ...v });
+    r.configs.network!.tailscale = sec('tailscale', 'interface', { proto: 'none', device: 'tailscale0' });
+    r.configs.firewall!.netui_tailscale_zone = sec('netui_tailscale_zone', 'zone', { name: 'tailscale', network: ['tailscale'], input: 'ACCEPT', masq: '1' });
+    r.configs.firewall!.netui_tailscale_out = sec('netui_tailscale_out', 'forwarding', { src: 'lan', dest: 'tailscale' });
+    r.configs.firewall!.netui_tailscale_lan = sec('netui_tailscale_lan', 'forwarding', { src: 'tailscale', dest: 'lan' });
+    r.configs.firewall!.netui_tailscale_snat = sec('netui_tailscale_snat', 'nat', { src: 'lan', family: 'ipv4', src_ip: '100.64.0.0/10', target: 'MASQUERADE' });
+    r.configs.firewall!.netui_tailscale_snat6 = sec('netui_tailscale_snat6', 'nat', { src: 'lan', family: 'ipv6', src_ip: 'fd7a:115c:a1e0::/48', target: 'MASQUERADE' });
+    r.overrides.push((c) => {
+      if (c.object !== 'netui.tailscale') return undefined;
+      if (c.method === 'set') return {};
+      return { installed: true, status: { ...tsRec.needsLogin, BackendState: 'Running' }, prefs: { AdvertiseRoutes: ['192.168.1.0/24'], WantRunning: true } };
+    });
+    renderApp('#/settings/vpn');
+    const card = (await screen.findByRole('heading', { name: /^Tailscale/ })).closest('section')!;
+    const masq = await within(card).findByRole('switch', { name: 'Masquerade as the router' });
+    expect((masq as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(masq);
+    fireEvent.click(within(card).getByRole('button', { name: 'Apply Changes' }));
+    await applyReviewed();
+    expect(r.configs.firewall!.netui_tailscale_snat).toBeUndefined();
+    expect(r.configs.firewall!.netui_tailscale_snat6).toBeUndefined();
+    expect(r.configs.firewall!.netui_tailscale_lan).toBeDefined();
   });
 
   it('offers the add-on when it is not installed', async () => {

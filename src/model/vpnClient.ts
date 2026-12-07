@@ -18,6 +18,15 @@
 // Chosen devices: route_allowed_ips 0, a default route in table 51
 // (netui_vpnclient_route) and one `rule` per device (netui_vpnclient_dev<n>,
 // src <ip>/32 lookup 51). Their DNS still goes to the router.
+// Chosen sites: route_allowed_ips 0, the same table 51 route, and one rule
+// (netui_vpnclient_sites, fwmark SITES_MARK lookup 51). Packets from the LAN to
+// a member of the fw4 set netui_vpnsites4 get the mark (firewall
+// netui_vpnclient_mark: dest '*' puts it in mangle_prerouting; without a
+// dest fw4 uses mangle_input, which forwarded packets never pass). Listed
+// IPv4 addresses are the set's entries; listed domains go in dhcp.netui_vpnsites, so dnsmasq adds
+// their answers to netui_vpnsites4 (and 6). IPv6 answers are rejected towards
+// the WAN (netui_vpnclient_no6), so devices fall back to IPv4 and the VPN.
+// The mark bit sits clear of mwan3 (0x3F00) and Tailscale (0xff0000).
 // Kill switch: firewall.netui_vpnclient_kill rejects lan -> wan (all devices,
 // or the chosen devices by MAC, which covers their IPv6 too): when the tunnel
 // is down the traffic falls back to the WAN and is refused there.
@@ -33,17 +42,48 @@ import { parseCidr } from '../lib/ip';
 import { wanZoneName } from './network';
 import { normalizePeerLive, restartOps, type PeerLive } from './vpn';
 
-export const CLIENT_IFACE = 'vpnclient';
-export const CLIENT_TABLE = '51';
+export { CLIENT_IFACE, CLIENT_TABLE, clientSection } from './vpnClientNames';
+import { CLIENT_IFACE, CLIENT_TABLE, clientSection } from './vpnClientNames';
 
-export const clientSection = {
-  peer: 'netui_vpnclient_peer',
-  route: 'netui_vpnclient_route',
-  device: (n: number) => `netui_vpnclient_dev${n}`,
-  zone: 'netui_vpnclient_zone',
-  lan: 'netui_vpnclient_lan',
-  kill: 'netui_vpnclient_kill',
-};
+export const SITES_MARK = '0x10000000/0x10000000';
+export const SITES_SET4 = 'netui_vpnsites4';
+export const SITES_SET6 = 'netui_vpnsites6';
+
+/**
+ * The chosen sites from a text box: IPv4 addresses and ranges, and domains
+ * (a URL keeps its host only). Separated by spaces, commas or new lines.
+ */
+export function parseSites(text: string): { ips: string[]; domains: string[] } | { error: string } {
+  const ips: string[] = [];
+  const domains: string[] = [];
+  for (const raw of text.split(/[\s,]+/).filter(Boolean)) {
+    const bare = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').toLowerCase();
+    const host = /^[\d.]+\/\d+$/.test(bare)
+      ? bare
+      : bare
+          .replace(/[/?#].*$/, '')
+          .replace(/^([^:]+):\d+$/, '$1')
+          .replace(/^\*\./, '');
+    if (/^[\d.]+(\/\d+)?$/.test(host)) {
+      const c = parseCidr(host);
+      if (!c) return { error: `${raw} is not a valid IPv4 address or range.` };
+      const v = c.prefix === 32 ? c.address : `${c.address}/${c.prefix}`;
+      if (!ips.includes(v)) ips.push(v);
+      continue;
+    }
+    if (host.includes(':') || host.startsWith('[')) {
+      return {
+        error: `${raw}: IPv6 addresses are not supported. Enter the site’s name instead.`,
+      };
+    }
+    const name = host.replace(/\.$/, '');
+    if (!/^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(name)) {
+      return { error: `${raw} is not a website or IPv4 address.` };
+    }
+    if (!domains.includes(name)) domains.push(name);
+  }
+  return { ips, domains };
+}
 
 // ---------------------------------------------------------------------------
 // The provider's file
@@ -124,7 +164,7 @@ export function parseWgConf(text: string): WgConf | { error: string } {
 // ---------------------------------------------------------------------------
 // What is on the router
 
-export type ClientMode = 'all' | 'some';
+export type ClientMode = 'all' | 'some' | 'sites';
 
 export interface VpnClient {
   enabled: boolean;
@@ -134,6 +174,8 @@ export interface VpnClient {
   mode: ClientMode;
   /** Chosen devices' IPv4 addresses (mode 'some'). */
   devices: string[];
+  /** Chosen sites (mode 'sites'): IPv4 addresses and ranges, then domains. */
+  sites: string[];
   /** Configured; its rule is switched off with the service. */
   killSwitch: boolean;
   live?: PeerLive;
@@ -145,6 +187,7 @@ export function normalizeVpnClient(
   dump: InterfaceDump | undefined,
   wg: WgInstances | undefined,
   nowS: number,
+  dhcp?: UciConfig,
 ): VpnClient | undefined {
   const s = network[CLIENT_IFACE];
   const peer = network[clientSection.peer];
@@ -159,11 +202,12 @@ export function normalizeVpnClient(
     address: list(s.addresses)
       .find((a) => parseCidr(a))
       ?.split('/')[0],
-    mode: bool(peer.route_allowed_ips, false) ? 'all' : 'some',
+    mode: bool(peer.route_allowed_ips, false) ? 'all' : network[clientSection.sites] ? 'sites' : 'some',
     devices: sectionsOfType(network, 'rule')
       .filter((r) => r['.name'].startsWith('netui_vpnclient_dev'))
       .map((r) => (str(r.src) ?? '').replace(/\/32$/, ''))
       .filter(Boolean),
+    sites: [...list(firewall?.[clientSection.set4]?.entry), ...list(dhcp?.[clientSection.dns]?.domain)],
     killSwitch: !!kill,
     live: status && normalizePeerLive(status, nowS),
   };
@@ -177,20 +221,35 @@ export interface ClientDraft {
   mode: ClientMode;
   /** Chosen devices (mode 'some'). The MAC lets the kill switch cover IPv6. */
   devices: { ip: string; mac?: string }[];
+  /** Chosen sites as typed (mode 'sites'): see parseSites. */
+  sites: string;
   killSwitch: boolean;
 }
+
+export type ClientCtx = {
+  network: UciConfig;
+  firewall: UciConfig;
+  dhcp?: UciConfig;
+};
+type Pkg = 'network' | 'firewall' | 'dhcp';
 
 export function clientDraft(c: VpnClient, macOf: (ip: string) => string | undefined): ClientDraft {
   return {
     enabled: c.enabled,
     mode: c.mode,
     devices: c.devices.map((ip) => ({ ip, mac: macOf(ip) })),
+    sites: c.sites.join('\n'),
     killSwitch: c.killSwitch,
   };
 }
 
 export function validateClient(d: ClientDraft): string | undefined {
   if (d.mode === 'some' && d.devices.length === 0) return 'Choose at least one device.';
+  if (d.mode === 'sites') {
+    const p = parseSites(d.sites);
+    if ('error' in p) return p.error;
+    if (!p.ips.length && !p.domains.length) return 'Enter at least one website or IP address.';
+  }
   return undefined;
 }
 
@@ -199,17 +258,21 @@ function lanZone(firewall: UciConfig): string {
   return (z && str(z.name)) ?? 'lan';
 }
 
-type Wanted = Record<string, { config: 'network' | 'firewall'; type: string; values: Record<string, UciValue> }>;
+type Wanted = Record<string, { config: Pkg; type: string; values: Record<string, UciValue> }>;
 
 /** Routing and kill switch sections for the draft (the parts that differ between modes). */
 function modeSections(d: ClientDraft, firewall: UciConfig): Wanted {
   const out: Wanted = {};
-  if (d.mode === 'some') {
+  const sites = d.mode === 'sites' ? parseSites(d.sites) : undefined;
+  const site = sites && !('error' in sites) ? sites : undefined;
+  if (d.mode !== 'all') {
     out[clientSection.route] = {
       config: 'network',
       type: 'route',
       values: { interface: CLIENT_IFACE, target: '0.0.0.0/0', table: CLIENT_TABLE },
     };
+  }
+  if (d.mode === 'some') {
     d.devices.forEach((x, i) => {
       out[clientSection.device(i)] = {
         config: 'network',
@@ -217,6 +280,64 @@ function modeSections(d: ClientDraft, firewall: UciConfig): Wanted {
         values: { src: `${x.ip}/32`, lookup: CLIENT_TABLE },
       };
     });
+  }
+  if (site) {
+    const lan = lanZone(firewall);
+    out[clientSection.sites] = {
+      config: 'network',
+      type: 'rule',
+      values: { mark: SITES_MARK, lookup: CLIENT_TABLE },
+    };
+    out[clientSection.set4] = {
+      config: 'firewall',
+      type: 'ipset',
+      values: {
+        name: SITES_SET4,
+        family: 'ipv4',
+        match: ['dest_net'],
+        ...(site.ips.length ? { entry: site.ips } : {}),
+      },
+    };
+    out[clientSection.mark] = {
+      config: 'firewall',
+      type: 'rule',
+      values: {
+        name: 'netui: VPN sites',
+        src: lan,
+        // Any destination: fw4 then marks in mangle_prerouting (no dest = mangle_input, the router's own).
+        dest: '*',
+        family: 'ipv4',
+        proto: 'all',
+        ipset: SITES_SET4,
+        target: 'MARK',
+        set_mark: SITES_MARK,
+      },
+    };
+    if (site.domains.length) {
+      out[clientSection.set6] = {
+        config: 'firewall',
+        type: 'ipset',
+        values: { name: SITES_SET6, family: 'ipv6', match: ['dest_ip'] },
+      };
+      out[clientSection.no6] = {
+        config: 'firewall',
+        type: 'rule',
+        values: {
+          name: 'netui: VPN sites over IPv4',
+          src: lan,
+          dest: wanZoneName(firewall),
+          family: 'ipv6',
+          proto: 'all',
+          ipset: SITES_SET6,
+          target: 'REJECT',
+        },
+      };
+      out[clientSection.dns] = {
+        config: 'dhcp',
+        type: 'ipset',
+        values: { name: [SITES_SET4, SITES_SET6], domain: site.domains },
+      };
+    }
   }
   if (d.killSwitch) {
     const values: Record<string, UciValue> = {
@@ -232,6 +353,10 @@ function modeSections(d: ClientDraft, firewall: UciConfig): Wanted {
       if (macs.length === d.devices.length) values.src_mac = macs;
       else values.src_ip = d.devices.map((x) => x.ip);
     }
+    if (d.mode === 'sites') {
+      values.family = 'ipv4';
+      values.ipset = SITES_SET4;
+    }
     if (!d.enabled) values.enabled = '0';
     out[clientSection.kill] = { config: 'firewall', type: 'rule', values };
   }
@@ -239,29 +364,24 @@ function modeSections(d: ClientDraft, firewall: UciConfig): Wanted {
 }
 
 /** Names of the mode sections on the router now. */
-function currentModeSections(
-  network: UciConfig,
-  firewall: UciConfig,
-): { config: 'network' | 'firewall'; name: string }[] {
+function currentModeSections(ctx: ClientCtx): { config: Pkg; name: string }[] {
+  const fw = [clientSection.kill, clientSection.set4, clientSection.set6, clientSection.mark, clientSection.no6];
   return [
-    ...Object.keys(network)
-      .filter((n) => n === clientSection.route || n.startsWith('netui_vpnclient_dev'))
+    ...Object.keys(ctx.network)
+      .filter((n) => n === clientSection.route || n === clientSection.sites || n.startsWith('netui_vpnclient_dev'))
       .map((name) => ({ config: 'network' as const, name })),
-    ...(firewall[clientSection.kill] ? [{ config: 'firewall' as const, name: clientSection.kill }] : []),
+    ...fw.filter((n) => ctx.firewall[n]).map((name) => ({ config: 'firewall' as const, name })),
+    ...(ctx.dhcp?.[clientSection.dns] ? [{ config: 'dhcp' as const, name: clientSection.dns }] : []),
   ];
 }
 
 /** Bring the router's sections in line with `wanted`: add, change (every option) or delete. */
-function sync(
-  wanted: Wanted,
-  current: { config: 'network' | 'firewall'; name: string }[],
-  ctx: { network: UciConfig; firewall: UciConfig },
-): UciOp[] {
+function sync(wanted: Wanted, current: { config: Pkg; name: string }[], ctx: ClientCtx): UciOp[] {
   const ops: UciOp[] = current
     .filter((c) => !wanted[c.name])
     .map((c): UciOp => ({ op: 'delete', config: c.config, section: c.name }));
   for (const [name, w] of Object.entries(wanted)) {
-    const before = ctx[w.config][name];
+    const before = ctx[w.config]?.[name];
     if (!before || before['.type'] !== w.type) {
       if (before) ops.push({ op: 'delete', config: w.config, section: name });
       ops.push({ op: 'add', config: w.config, type: w.type, name, values: w.values });
@@ -275,11 +395,7 @@ function sync(
   return ops;
 }
 
-export function createClientOps(
-  conf: WgConf,
-  d: ClientDraft,
-  ctx: { network: UciConfig; firewall: UciConfig },
-): UciOp[] {
+export function createClientOps(conf: WgConf, d: ClientDraft, ctx: ClientCtx): UciOp[] {
   const iface: Record<string, UciValue> = {
     proto: 'wireguard',
     private_key: conf.privateKey,
@@ -301,12 +417,7 @@ export function createClientOps(
     persistent_keepalive: conf.keepalive ?? '25',
   };
   if (conf.presharedKey) peer.preshared_key = conf.presharedKey;
-  const add = (
-    config: 'network' | 'firewall',
-    name: string,
-    type: string,
-    values: Record<string, UciValue>,
-  ): UciOp => ({
+  const add = (config: Pkg, name: string, type: string, values: Record<string, UciValue>): UciOp => ({
     op: 'add',
     config,
     type,
@@ -333,8 +444,8 @@ export function createClientOps(
 }
 
 /** Mode, devices, kill switch and on/off for an existing setup. */
-export function editClientOps(c: VpnClient, d: ClientDraft, ctx: { network: UciConfig; firewall: UciConfig }): UciOp[] {
-  const ops = sync(modeSections(d, ctx.firewall), currentModeSections(ctx.network, ctx.firewall), ctx);
+export function editClientOps(c: VpnClient, d: ClientDraft, ctx: ClientCtx): UciOp[] {
+  const ops = sync(modeSections(d, ctx.firewall), currentModeSections(ctx), ctx);
   const s = ctx.network[CLIENT_IFACE];
   if (d.enabled !== c.enabled) {
     ops.push(
@@ -354,19 +465,19 @@ export function editClientOps(c: VpnClient, d: ClientDraft, ctx: { network: UciC
     const dns = list(s?.netui_dns);
     if (d.mode === 'all' && dns.length)
       ops.push({ op: 'set', config: 'network', section: CLIENT_IFACE, values: { dns } });
-    if (d.mode === 'some' && s?.dns)
+    if (d.mode !== 'all' && s?.dns)
       ops.push({ op: 'unset', config: 'network', section: CLIENT_IFACE, options: ['dns'] });
     ops.push(...restartOps(CLIENT_IFACE, ctx.network));
   }
   return ops;
 }
 
-export function deleteClientOps(ctx: { network: UciConfig; firewall: UciConfig }): UciOp[] {
+export function deleteClientOps(ctx: ClientCtx): UciOp[] {
   return [
     ...[CLIENT_IFACE, clientSection.peer]
       .filter((n) => ctx.network[n])
       .map((n): UciOp => ({ op: 'delete', config: 'network', section: n })),
-    ...currentModeSections(ctx.network, ctx.firewall).map((c): UciOp => ({
+    ...currentModeSections(ctx).map((c): UciOp => ({
       op: 'delete',
       config: c.config,
       section: c.name,

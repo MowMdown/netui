@@ -10,6 +10,11 @@
 //   firewall.netui_tailscale_out      forwarding lan -> tailscale
 //   firewall.netui_tailscale_lan      forwarding tailscale -> lan (sharing the
 //                                     home network: subnet routes)
+//   firewall.netui_tailscale_snat     nat: tailnet traffic into the LAN is
+//   firewall.netui_tailscale_snat6    masqueraded (sharing + masquerade on), so
+//                                     it comes from the router
+//                                     (done in fw4, whatever tailscaled's
+//                                     own netfilter mode)
 //   firewall.netui_tailscale_wan      forwarding tailscale -> wan (exit node)
 //
 // An exit node is advertised as the routes 0.0.0.0/0 and ::/0 (recorded
@@ -97,12 +102,16 @@ export const tsSection = {
   zone: 'netui_tailscale_zone',
   out: 'netui_tailscale_out',
   lan: 'netui_tailscale_lan',
+  snat: 'netui_tailscale_snat',
+  snat6: 'netui_tailscale_snat6',
   wan: 'netui_tailscale_wan',
 };
 
 export interface TailscaleAccess {
   /** Tailnet devices may reach the home network (subnet routes). */
   share: boolean;
+  /** Tailnet traffic into the home network comes from the router's address. */
+  masquerade: boolean;
   exitNode: boolean;
 }
 
@@ -110,6 +119,9 @@ function lanZone(fw: UciConfig): string {
   const z = sectionsOfType(fw, 'zone').find((x) => list(x.network).includes('lan'));
   return (z && str(z.name)) ?? 'lan';
 }
+
+/** Masquerading is set up (netui's nat section exists). */
+export const hasTailscaleMasquerade = (fw: UciConfig) => !!fw[tsSection.snat];
 
 /** The zone exists (set up by netui). */
 export const hasTailscaleZone = (network: UciConfig, fw: UciConfig) =>
@@ -139,11 +151,17 @@ export function tailscaleFirewallOps(
     mtu_fix: '1',
   });
   add('firewall', tsSection.out, 'forwarding', { src: lanZone(firewall), dest: 'tailscale' });
-  const want = (name: string, on: boolean, values: Record<string, UciValue>) => {
-    if (on) add('firewall', name, 'forwarding', values);
+  const want = (name: string, on: boolean, values: Record<string, UciValue>, type = 'forwarding') => {
+    if (on) add('firewall', name, type, values);
     else if (firewall[name]) ops.push({ op: 'delete', config: 'firewall', section: name });
   };
   want(tsSection.lan, access.share, { src: 'tailscale', dest: lanZone(firewall) });
+  // fw4 nat `src` is the zone the traffic leaves through.
+  const snat = (family: string, srcIp: string) =>
+    ({ src: lanZone(firewall), family, src_ip: srcIp, target: 'MASQUERADE' });
+  const masq = access.share && access.masquerade;
+  want(tsSection.snat, masq, snat('ipv4', '100.64.0.0/10'), 'nat');
+  want(tsSection.snat6, masq, snat('ipv6', 'fd7a:115c:a1e0::/48'), 'nat');
   want(tsSection.wan, access.exitNode, { src: 'tailscale', dest: wanZoneName(firewall) });
   return ops;
 }
@@ -152,7 +170,7 @@ export function tailscaleFirewallOps(
 export function removeTailscaleOps(ctx: { network: UciConfig; firewall: UciConfig }): UciOp[] {
   return [
     ...(ctx.network[tsSection.iface] ? [{ op: 'delete', config: 'network', section: tsSection.iface } as UciOp] : []),
-    ...[tsSection.zone, tsSection.out, tsSection.lan, tsSection.wan]
+    ...[tsSection.zone, tsSection.out, tsSection.lan, tsSection.snat, tsSection.snat6, tsSection.wan]
       .filter((n) => ctx.firewall[n])
       .map((n): UciOp => ({ op: 'delete', config: 'firewall', section: n })),
   ];

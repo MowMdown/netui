@@ -251,7 +251,9 @@ function GatewayCard() {
 // Clients, WiFi, networks
 
 function ClientsAndWifi() {
-  const { clients, subnets, wifi, wirelessError } = useClients();
+  // With traffic, as the Clients page: a wired device without a DHCP lease
+  // (a fixed address set on the device) counts once it is seen talking.
+  const { clients, subnets, wifi, wirelessError } = useClientDetails({ traffic: true });
   const exp = useMemo(() => averageExperience(clients), [clients]);
   // Connected now, as the Clients page counts them: a known device that is away is not wired.
   const online = clients.filter((c) => !isOffline(c));

@@ -11,10 +11,12 @@ import {
   deleteClientOps,
   editClientOps,
   normalizeVpnClient,
+  parseSites,
   parseWgConf,
   validateClient,
   type ClientDraft,
   type WgConf,
+  SITES_MARK,
 } from './vpnClient';
 
 const PRIV = fakeKey('CLIENT-PRIVATE');
@@ -48,7 +50,7 @@ function staged(ctx: { network: UciConfig; firewall: UciConfig }, ops: UciOp[]) 
   return { network: out.network!, firewall: out.firewall! };
 }
 
-const ALL: ClientDraft = { enabled: true, mode: 'all', devices: [], killSwitch: false };
+const ALL: ClientDraft = { enabled: true, mode: 'all', devices: [], sites: '', killSwitch: false };
 
 describe('parseWgConf', () => {
   it('reads a provider file', () => {
@@ -129,6 +131,7 @@ describe('VPN client config', () => {
         { ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' },
         { ip: '192.168.1.150', mac: 'aa:bb:cc:00:00:01' },
       ],
+      sites: '',
       killSwitch: true,
     };
     const out = staged(c, createClientOps(conf(), d, c));
@@ -165,7 +168,7 @@ describe('VPN client config', () => {
       ),
     ).toEqual([]);
 
-    const some: ClientDraft = { enabled: true, mode: 'some', devices: [{ ip: '192.168.1.201' }], killSwitch: true };
+    const some: ClientDraft = { enabled: true, mode: 'some', devices: [{ ip: '192.168.1.201' }], sites: '', killSwitch: true };
     const ops = editClientOps(v, some, s);
     s = staged(s, ops);
     expect(s.network.netui_vpnclient_peer!.route_allowed_ips).toBe('0');
@@ -199,6 +202,105 @@ describe('VPN client config', () => {
 
     const gone = staged(s, deleteClientOps(s));
     expect(gone.network).toEqual(c.network);
+    expect(gone.firewall).toEqual(c.firewall);
+  });
+
+  it('parses chosen sites: URLs to domains, IPv4 and ranges, no IPv6', () => {
+    expect(
+      parseSites('https://www.Example.com/path?q=1\nexample.org:8443, 203.0.113.7 198.51.100.0/24 *.foo.net'),
+    ).toEqual({
+      ips: ['203.0.113.7', '198.51.100.0/24'],
+      domains: ['www.example.com', 'example.org', 'foo.net'],
+    });
+    expect(parseSites('example.com/path')).toEqual({
+      ips: [],
+      domains: ['example.com'],
+    });
+    expect(parseSites('2001:db8::1')).toMatchObject({
+      error: expect.stringMatching(/IPv6/),
+    });
+    expect(parseSites('300.1.1.1')).toMatchObject({
+      error: expect.any(String),
+    });
+    expect(parseSites('not a site')).toMatchObject({
+      error: expect.any(String),
+    });
+  });
+
+  it('routes chosen sites by mark, with domains through dnsmasq and a kill switch', () => {
+    const c = { ...wrx(), dhcp: {} as UciConfig };
+    const d: ClientDraft = {
+      enabled: true,
+      mode: 'sites',
+      devices: [],
+      sites: 'somewebsite.com\n203.0.113.0/24',
+      killSwitch: true,
+    };
+    const ops = createClientOps(conf(), d, c);
+    const r = new FakeRouter(c);
+    const out = stageOn(r, ops);
+    const dhcp = out.dhcp!;
+    expect(out.network!.netui_vpnclient_peer!.route_allowed_ips).toBe('0');
+    expect(out.network!.netui_vpnclient_route).toMatchObject({ table: '51' });
+    expect(out.network!.netui_vpnclient_sites).toMatchObject({
+      '.type': 'rule',
+      mark: SITES_MARK,
+      lookup: '51',
+    });
+    expect(out.firewall!.netui_vpnclient_set4).toMatchObject({
+      '.type': 'ipset',
+      name: 'netui_vpnsites4',
+      family: 'ipv4',
+      entry: ['203.0.113.0/24'],
+    });
+    expect(out.firewall!.netui_vpnclient_mark).toMatchObject({
+      src: 'lan',
+      dest: '*',
+      target: 'MARK',
+      set_mark: SITES_MARK,
+    });
+    expect(out.firewall!.netui_vpnclient_no6).toMatchObject({
+      family: 'ipv6',
+      dest: 'wan',
+      target: 'REJECT',
+    });
+    expect(out.firewall!.netui_vpnclient_kill).toMatchObject({
+      dest: 'wan',
+      ipset: 'netui_vpnsites4',
+    });
+    expect(dhcp.netui_vpnsites).toMatchObject({
+      '.type': 'ipset',
+      name: ['netui_vpnsites4', 'netui_vpnsites6'],
+      domain: ['somewebsite.com'],
+    });
+    const s = { network: out.network!, firewall: out.firewall!, dhcp };
+    const v = normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, dhcp)!;
+    expect(v).toMatchObject({
+      mode: 'sites',
+      sites: ['203.0.113.0/24', 'somewebsite.com'],
+    });
+    expect(
+      editClientOps(
+        v,
+        clientDraft(v, () => undefined),
+        s,
+      ),
+    ).toEqual([]);
+    expect(validateClient({ ...d, sites: ' ' })).toMatch(/at least one/);
+
+    // IPs only: no dnsmasq or IPv6 sections; then back to all devices clears it all.
+    const ipOnly = stageOn(new FakeRouter(s), editClientOps(v, { ...d, sites: '203.0.113.7', killSwitch: false }, s));
+    expect(ipOnly.dhcp!.netui_vpnsites).toBeUndefined();
+    expect(ipOnly.firewall!.netui_vpnclient_no6).toBeUndefined();
+    expect(ipOnly.firewall!.netui_vpnclient_set4!.entry).toEqual(['203.0.113.7']);
+    const all = stageOn(new FakeRouter(s), editClientOps(v, { ...d, mode: 'all' }, s));
+    expect(all.network!.netui_vpnclient_sites).toBeUndefined();
+    expect(all.firewall!.netui_vpnclient_mark).toBeUndefined();
+    expect(all.dhcp!.netui_vpnsites).toBeUndefined();
+    expect(all.network!.netui_vpnclient_peer!.route_allowed_ips).toBe('1');
+
+    const gone = stageOn(new FakeRouter(s), deleteClientOps(s));
+    expect(gone.dhcp).toEqual(c.dhcp);
     expect(gone.firewall).toEqual(c.firewall);
   });
 

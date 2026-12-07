@@ -3,6 +3,7 @@ import type { InterfaceDump, UciConfig, WgInstances } from '../../api/types';
 import { useApply } from '../../api/useApply';
 import { displayName } from '../../model/clients';
 import { useClients } from '../../model/hooks';
+import { useUci } from '../../api/queries';
 import {
   clientDraft,
   createClientOps,
@@ -38,9 +39,10 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
   const apply = useApply();
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const dhcp = useUci('dhcp').data;
   const client = useMemo(
-    () => normalizeVpnClient(network, firewall, dump, wg, nowS),
-    [network, firewall, dump, wg, nowS],
+    () => normalizeVpnClient(network, firewall, dump, wg, nowS, dhcp),
+    [network, firewall, dump, wg, nowS, dhcp],
   );
   const { clients } = useClients();
   const macOf = (ip: string) => clients.find((c) => c.ip === ip)?.mac;
@@ -69,7 +71,7 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
             {noWireguard ? (
               <InstallAddon addon="wireguard" />
             ) : (
-              <Button variant="primary" onClick={() => setOpen(true)} disabled={apply.busy}>
+              <Button variant="primary" onClick={() => setOpen(true)} disabled={apply.busy || !dhcp}>
                 Set Up
               </Button>
             )}
@@ -90,15 +92,15 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
               <Toggle
                 label="VPN service on"
                 checked={client.enabled}
-                disabled={apply.busy}
+                disabled={apply.busy || !dhcp}
                 onChange={(enabled) =>
                   void apply.start(
-                    editClientOps(client, { ...clientDraft(client, macOf), enabled }, { network, firewall }),
+                    editClientOps(client, { ...clientDraft(client, macOf), enabled }, { network, firewall, dhcp }),
                     PLAN,
                   )
                 }
               />
-              <Button onClick={() => setOpen(true)} disabled={apply.busy}>
+              <Button onClick={() => setOpen(true)} disabled={apply.busy || !dhcp}>
                 Edit
               </Button>
             </>
@@ -115,7 +117,14 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           </div>
           <Detail
             rows={[
-              ['Devices', client.mode === 'all' ? 'All devices' : client.devices.map(label).join(', ')],
+              [
+                'Devices',
+                client.mode === 'all'
+                  ? 'All devices'
+                  : client.mode === 'sites'
+                    ? `All devices, for ${client.sites.join(', ')}`
+                    : client.devices.map(label).join(', '),
+              ],
               [
                 'If the VPN is down',
                 !client.enabled
@@ -129,11 +138,12 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           />
         </Card>
       )}
-      {open && (
+      {open && dhcp && (
         <ClientDrawer
           client={client}
           network={network}
           firewall={firewall}
+          dhcp={dhcp}
           clients={clients
             .filter((c) => c.ip)
             .map((c) => ({ ip: c.ip!, mac: c.mac, name: displayName(c), fixed: !!c.reservation?.ip }))}
@@ -151,7 +161,7 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           onClose={() => setRemoving(false)}
           onConfirm={() => {
             setRemoving(false);
-            void apply.start(deleteClientOps({ network, firewall }), PLAN);
+            void apply.start(deleteClientOps({ network, firewall, dhcp }), PLAN);
           }}
         >
           <p class="text-muted">
@@ -174,6 +184,7 @@ function ClientDrawer({
   client,
   network,
   firewall,
+  dhcp,
   clients,
   onRemove,
   onClose,
@@ -181,6 +192,7 @@ function ClientDrawer({
   client?: VpnClient;
   network: UciConfig;
   firewall: UciConfig;
+  dhcp: UciConfig;
   clients: Choice[];
   onRemove: () => void;
   onClose: () => void;
@@ -191,13 +203,19 @@ function ClientDrawer({
   const [draft, setDraft] = useState<ClientDraft>(() =>
     client
       ? clientDraft(client, (ip) => clients.find((c) => c.ip === ip)?.mac)
-      : { enabled: true, mode: 'all', devices: [], killSwitch: false },
+      : {
+          enabled: true,
+          mode: 'all',
+          devices: [],
+          sites: '',
+          killSwitch: false,
+        },
   );
   const parsed = text.trim() ? parseWgConf(text) : undefined;
   const conf = parsed && !('error' in parsed) ? (parsed as WgConf) : undefined;
   const confError = parsed && 'error' in parsed ? parsed.error : undefined;
   const deviceError = validateClient(draft);
-  const ctx = { network, firewall };
+  const ctx = { network, firewall, dhcp };
   const ops = conf ? createClientOps(conf, draft, ctx) : client ? editClientOps(client, draft, ctx) : [];
   const ready = !deviceError && !confError && (client ? ops.length > 0 : !!conf);
 
@@ -293,10 +311,26 @@ function ClientDrawer({
             options={[
               { value: 'all', label: 'All devices' },
               { value: 'some', label: 'Chosen devices' },
+              { value: 'sites', label: 'Chosen sites' },
             ]}
           />
           {draft.mode === 'all' ? (
             <p class="text-xs text-muted">Everything goes through the VPN, the router’s own traffic too.</p>
+          ) : draft.mode === 'sites' ? (
+            <>
+              <p class="text-xs text-muted">
+                Every device uses the VPN for these sites only. One per line: a website (covers its subdomains) or an
+                IPv4 address or range.
+              </p>
+              <textarea
+                class="input h-28 font-mono text-xs"
+                aria-label="Chosen sites"
+                placeholder={'somewebsite.com\n203.0.113.7\n198.51.100.0/24'}
+                value={draft.sites}
+                onInput={(e) => setDraft((d) => ({ ...d, sites: e.currentTarget.value }))}
+              />
+              {deviceError && <p class="text-xs text-bad">{deviceError}</p>}
+            </>
           ) : (
             <>
               <p class="text-xs text-muted">

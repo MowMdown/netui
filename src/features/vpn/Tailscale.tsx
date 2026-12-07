@@ -16,6 +16,7 @@ import { zoneOfNetwork } from '../../model/policy';
 import {
   hasTailscaleZone,
   normalizeTailscale,
+  hasTailscaleMasquerade,
   removeTailscaleOps,
   tailscaleFirewallOps,
   type TailscaleAccess,
@@ -101,9 +102,18 @@ export function TailscaleCard({
   }
 
   const leftover = ts.state === 'not-installed' ? removeTailscaleOps({ network, firewall }) : [];
-  const current: TailscaleAccess = { share: ts.routes.length > 0, exitNode: ts.exitNode };
+  const sharing = ts.routes.length > 0;
+  // On by default when sharing is turned on.
+  const current: TailscaleAccess = {
+    share: sharing,
+    masquerade: !sharing || hasTailscaleMasquerade(firewall),
+    exitNode: ts.exitNode,
+  };
   const draft = access ?? current;
-  const dirty = draft.share !== current.share || draft.exitNode !== current.exitNode;
+  const dirty =
+    draft.share !== current.share ||
+    draft.exitNode !== current.exitNode ||
+    (draft.share && draft.masquerade !== current.masquerade);
   const tone =
     ts.state === 'running' ? 'ok' : ts.state === 'needs-login' || ts.state === 'starting' ? 'warn' : 'neutral';
   const label = {
@@ -227,6 +237,14 @@ export function TailscaleCard({
                 checked={draft.share}
                 onChange={(share) => setAccess({ ...draft, share })}
               />
+              {draft.share && (
+                <ToggleRow
+                  label="Masquerade as the router"
+                  hint="On: your home devices see tailnet traffic coming from the router. Off: they see each tailnet device's own 100.x address, and only reply if their traffic goes back through this router."
+                  checked={draft.masquerade}
+                  onChange={(masquerade) => setAccess({ ...draft, masquerade })}
+                />
+              )}
               <ToggleRow
                 label="Use this router as an exit node"
                 hint="Your devices can send all their internet traffic through home, e.g. on public WiFi."
