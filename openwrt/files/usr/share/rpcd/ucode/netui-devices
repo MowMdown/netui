@@ -130,6 +130,11 @@ function post_at(ip, payload, timeout, tls) {
 		// Not the pinned certificate, or one that does not name this address.
 		if (type(tls) == 'string' && match(err, /SSL|certificate/i))
 			return { error: 'certificate', tls_failed: true };
+		// Plain HTTP redirected to HTTPS (see PROBE_SH): ask over HTTPS. What
+		// goes over plain HTTP is public (info) or proves itself with the
+		// shared key (cert, prove), so not checking the certificate loses nothing.
+		if (!tls && match(err, /SSL|certificate/i))
+			return post_at(ip, payload, timeout, true);
 		return { error: 'unreachable' };
 	}
 	return { json: r };
@@ -302,8 +307,15 @@ const PROBE_WAVE = 16;
 // each answer in $1/<ip>.out (empty when there was none: uclient-fetch leaves
 // no file then). A fixed script over a list, so the list's length costs
 // nothing to build (a command with 200 probes in it took 0.3 s on MIPS).
+// A router that sends HTTP to HTTPS (LuCI's "Redirect to HTTPS", uhttpd's
+// redirect_https: a 307 on 25.12) makes uclient-fetch follow into its
+// self-signed certificate and fail with exit status 5; following without the
+// check would lose the request body. Such a host is asked over HTTPS, without
+// checking the certificate: info is public and carries nothing secret. Only on
+// status 5, so a dead or refusing address costs no second try.
 const PROBE_SH = 'n=0; while read ip; do ' +
 	'(uclient-fetch -q -T 2 -O "$1/$ip.part" --header="Content-Type: application/json" --post-file="$1/body" "http://$ip/ubus" >/dev/null 2>&1; ' +
+	'[ $? -eq 5 ] && uclient-fetch -q -T 2 -O "$1/$ip.part" --no-check-certificate --header="Content-Type: application/json" --post-file="$1/body" "https://$ip/ubus" >/dev/null 2>&1; ' +
 	'mv "$1/$ip.part" "$1/$ip.out" 2>/dev/null || : >"$1/$ip.out") & ' +
 	`n=$((n + 1)); [ $((n % ${PROBE_WAVE})) -eq 0 ] && wait; done <"$1/ips"; wait`;
 
