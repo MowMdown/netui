@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
 import { firstError, useDevices, useInterfaces, useUci } from '../../api/queries';
 import { normalizeWan, wanExposure, wanL3Device } from '../../model/internet';
@@ -7,9 +8,10 @@ import { IconExternal } from '../../components/icons';
 import { Card, LoadError, Page, Spinner } from '../../components/ui';
 import { DdnsCard, SqmCard, UpnpCard } from './Services';
 import { LanUplinkCard, WanDrawer, WanStatusCard } from './Wan';
-import { SpeedTestCard } from './SpeedTest';
 import { MultiWanCard } from './MultiWan';
 import { AddonCard } from '../../components/InstallAddon';
+
+const SpeedTestCard = lazy(() => import('./SpeedTest').then((m) => ({ default: m.SpeedTestCard })));
 
 const LUCI = '/cgi-bin/luci/admin';
 
@@ -71,7 +73,9 @@ export function InternetPage() {
             </Card>
           )}
           <MultiWanCard network={network.data} firewall={firewall.data} />
-          <SpeedTestCard />
+          <Suspense fallback={null}>
+            <SpeedTestCard />
+          </Suspense>
           {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} />}
           {upnpd.data && <UpnpCard cfg={upnpd.data} />}
           {ddns.data && wan && <DdnsCard cfg={ddns.data} wan={wan.section} wan6={wan.v6?.section} />}
