@@ -12,6 +12,7 @@ import { MultiWanCard } from './MultiWan';
 import { AddonCard } from '../../components/InstallAddon';
 
 const SpeedTestCard = lazy(() => import('./SpeedTest').then((m) => ({ default: m.SpeedTestCard })));
+const OffloadCard = lazy(() => import('./Offload').then((m) => ({ default: m.OffloadCard })));
 
 const LUCI = '/cgi-bin/luci/admin';
 
@@ -76,7 +77,10 @@ export function InternetPage() {
           <Suspense fallback={null}>
             <SpeedTestCard />
           </Suspense>
-          {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} />}
+          {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} fw={firewall.data} />}
+          <Suspense fallback={null}>
+            {firewall.data && <OffloadCard fw={firewall.data} sqm={sqm.data} />}
+          </Suspense>
           {upnpd.data && <UpnpCard cfg={upnpd.data} />}
           {ddns.data && wan && <DdnsCard cfg={ddns.data} wan={wan.section} wan6={wan.v6?.section} />}
           {missing.map(([, addon, title, text]) => (
