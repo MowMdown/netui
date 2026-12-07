@@ -1,0 +1,30 @@
+#!/bin/sh
+# netui: a WiFi repeater as WAN2 on standby (wireless.wanb_sta.netui_standby=1,
+# failover; see src/model/multiwan.ts) stays off while WAN1 works. Its link is
+# taken down or up at runtime; the config is never changed.
+#
+#   connected / disconnected  mwan3's tracking of WAN1 (INTERFACE wan)
+#   ifup                      WAN2 came up (WiFi reloaded, standby just set)
+#                             while mwan3 has WAN1 online: idle again
+[ "$(uci -q get wireless.wanb_sta.netui_standby)" = 1 ] || exit 0
+[ "$(uci -q get mwan3.wanb.enabled)" = 1 ] || exit 0
+dev=$(uci -q get wireless.wanb_sta.ifname)
+dev=${dev:-wanb-sta}
+[ -e "/sys/class/net/$dev" ] || exit 0
+
+idle() {
+	logger -t netui "WAN1 is online: the WiFi repeater goes idle"
+	ip link set "$dev" down
+}
+
+case "$ACTION:$INTERFACE" in
+connected:wan) idle ;;
+disconnected:wan)
+	logger -t netui "WAN1 is offline: the WiFi repeater connects"
+	ip link set "$dev" up
+	;;
+ifup:wanb)
+	mwan3 interfaces 2>/dev/null | grep -q '^ *interface wan is online' && idle
+	;;
+esac
+exit 0
