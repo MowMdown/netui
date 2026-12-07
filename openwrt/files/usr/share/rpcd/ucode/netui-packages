@@ -52,6 +52,9 @@ const ADDONS = {
 	wol: { packages: ['etherwake'] },
 	doh: { packages: ['https-dns-proxy'], after: '/etc/init.d/https-dns-proxy stop; /etc/init.d/https-dns-proxy disable' },
 	tailscale: { packages: ['tailscale'] },
+	// AdGuard Home's wizard sets it up from netui; removing it gives DNS back to
+	// the router first (port 53).
+	adguard: { packages: ['adguardhome'], remove_before: '/usr/libexec/netui/adguard off' },
 	capture: { packages: ['tcpdump'] },
 	tunnel: { packages: ['cloudflared'] },
 	// Removing the basic build stops the wpad service and installing the full one
@@ -152,6 +155,8 @@ function script(mgr, action, addon, a, pkgs) {
 			s += `echo "Finishing"\n${a.after}\n`;
 	}
 	else {
+		if (a.remove_before)
+			s += `${a.remove_before}\n`;
 		s += `echo "Removing ${join(', ', pkgs)}"\n`;
 		s += mgr == 'apk' ? `apk del ${quote_all(pkgs)} || return 1\n` : `opkg remove --autoremove ${quote_all(pkgs)} || return 1\n`;
 		if (a.after && match(a.after, /rpcd reload/))

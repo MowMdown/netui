@@ -1,0 +1,178 @@
+'use strict';
+// netui.adguard: AdGuard Home (OpenWrt's adguardhome package) as the network's
+// DNS, set up with its own wizard; the switching is /usr/libexec/netui/adguard.
+//
+//   status      installed, running, its config file and ports, and the setup
+//               state (configured, setting up, enabled, the router's DNS port)
+//   setup       move the router's DNS to 3053 and start AdGuard's wizard
+//   revert      the router's DNS back on 53 (wizard cancelled)
+//   on / off    AdGuard Home as the network's DNS, or the router again
+//   stats       its statistics, with the sign-in given once (connect)
+//   connect     { username, password }: check and save the sign-in
+//   disconnect  forget the sign-in
+
+import { readfile, writefile, access, popen, chmod, rename, unlink, mkdir } from 'fs';
+import { cursor } from 'uci';
+
+const AGH_CMD = '/usr/libexec/netui/adguard';
+
+function run_cmd(cmd) {
+	const p = popen(`${cmd} 2>&1`);
+	if (!p)
+		return { error: 'cannot run the AdGuard Home script' };
+	const out = trim(p.read('all') ?? '');
+	const code = p.close();
+	return code == 0 ? { result: true } : { error: out || `failed (${code})` };
+}
+
+// AdGuard Home: installed, running, and the ports in its config (the package's
+// paths and older/newer key names alike). Forcing DNS needs it on port 53.
+const AGH_INIT = '/etc/init.d/adguardhome';
+const AGH_CONFIGS = ['/etc/adguardhome/adguardhome.yaml', '/etc/adguardhome.yaml', '/etc/AdGuardHome/AdGuardHome.yaml'];
+
+// The package's config file (uci adguardhome, config_file) first.
+function agh_configs() {
+	const out = [];
+	cursor().foreach('adguardhome', 'adguardhome', (s) => { if (s.config_file) push(out, s.config_file); });
+	return [...out, ...AGH_CONFIGS];
+}
+
+function agh_ports() {
+	for (let path in agh_configs()) {
+		const text = readfile(path);
+		if (!text)
+			continue;
+		let section = null, web = null, dns = null, host = null;
+		for (let line in split(text, '\n')) {
+			const top = match(line, /^([a-z_]+):/);
+			if (top) {
+				section = top[1];
+				const bp = match(line, /^bind_port:\s*([0-9]+)/);
+				if (bp) web = +bp[1];
+				const bh = match(line, /^bind_host:\s*(\S+)/);
+				if (bh) host = bh[1];
+				continue;
+			}
+			const addr = match(line, /^\s+address:\s*(\S*):([0-9]+)['"]?\s*$/);
+			if (section == 'http' && addr) { host = addr[1]; web = +addr[2]; }
+			const port = match(line, /^\s+port:\s*([0-9]+)/);
+			if (section == 'dns' && port) dns = +port[1];
+		}
+		return { config: path, web_host: host, web_port: web, dns_port: dns };
+	}
+	return { config: null, web_host: null, web_port: null, dns_port: null };
+}
+
+function agh_status() {
+	if (!access(AGH_INIT))
+		return { installed: false, running: false };
+	const p = popen(`${AGH_INIT} running >/dev/null 2>&1; echo $?`);
+	const running = p ? trim(p.read('all') ?? '') == '0' : false;
+	p?.close();
+	// Set up with AdGuard's own wizard (/usr/libexec/netui/adguard).
+	let setup = null;
+	const s = popen(`${AGH_CMD} status 2>/dev/null`);
+	if (s) {
+		try { setup = json(trim(s.read('all') ?? '')); } catch (e) { setup = null; }
+		s.close();
+	}
+	return { installed: true, running, ...agh_ports(), setup };
+}
+
+// AdGuard Home's statistics, through its API with a sign-in the user gave
+// once (root-only, as curl's netrc, so it never shows in a command line).
+const AGH_NETRC = '/etc/netui/adguard-netrc';
+
+// Where to reach the web interface: 127.0.0.1 when it listens on every
+// address, else the one address it listens on (such as the LAN address only,
+// which 127.0.0.1 does not reach). The netrc's "default" entry fits any host.
+function agh_web_host(h) {
+	h = replace(replace(h ?? '', /['"]/g, ''), /^\[|\]$/g, '');
+	if (h == '' || h == '0.0.0.0' || h == '::' || !match(h, /^[0-9A-Za-z.:-]+$/))
+		return '127.0.0.1';
+	return index(h, ':') >= 0 ? `[${h}]` : h;
+}
+
+function agh_get(path, netrc) {
+	const ports = agh_ports();
+	if (!ports.web_port)
+		return { code: 0 };
+	const url = `http://${agh_web_host(ports.web_host)}:${+ports.web_port}${path}`;
+	const p = popen(`curl -s -g --max-time 5 --netrc-file ${netrc} -w '\n%{http_code}' '${url}' 2>/dev/null`);
+	const out = p?.read('all') ?? '';
+	p?.close();
+	const nl = rindex(out, '\n');
+	return { code: +substr(out, nl + 1), body: nl > 0 ? substr(out, 0, nl) : '' };
+}
+
+// [{ "example.com": 12 }, …] -> [["example.com", 12], …], at most n.
+function top(list, n) {
+	const out = [];
+	for (let o in (type(list) == 'array' ? list : [])) {
+		for (let k, v in o)
+			push(out, [k, +v]);
+		if (length(out) >= n)
+			break;
+	}
+	return out;
+}
+
+function agh_stats() {
+	if (!access(AGH_NETRC))
+		return { connected: false };
+	const r = agh_get('/control/stats', AGH_NETRC);
+	if (r.code == 401 || r.code == 403)
+		return { connected: false, error: 'AdGuard Home no longer accepts the saved sign-in' };
+	if (r.code != 200)
+		return { connected: true, error: 'AdGuard Home did not answer' };
+	let d = null;
+	try { d = json(r.body); } catch (e) {}
+	if (type(d) != 'object')
+		return { connected: true, error: 'AdGuard Home sent something unexpected' };
+	return {
+		connected: true,
+		hours: d.time_units == 'days' ? 24 * length(d.dns_queries ?? []) : length(d.dns_queries ?? []),
+		queries: +d.num_dns_queries || 0,
+		blocked: (+d.num_blocked_filtering || 0) + (+d.num_replaced_safebrowsing || 0) + (+d.num_replaced_parental || 0),
+		avg_ms: int((+d.avg_processing_time || 0) * 1000 + 0.5),
+		top_blocked: top(d.top_blocked_domains, 5),
+		top_clients: top(d.top_clients, 5),
+	};
+}
+
+function netrc_quote(s) {
+	return '"' + replace(replace(s, /\\/g, '\\\\'), /"/g, '\\"') + '"';
+}
+
+function agh_connect(user, pass) {
+	if (type(user) != 'string' || type(pass) != 'string' || !length(user) || !length(pass) ||
+	    length(user) > 128 || length(pass) > 256 || match(user + pass, /[[:cntrl:]]/))
+		return { error: 'Enter the AdGuard Home user name and password.' };
+	mkdir('/etc/netui');
+	const tmp = `${AGH_NETRC}.new`;
+	if (!writefile(tmp, `default login ${netrc_quote(user)} password ${netrc_quote(pass)}\n`))
+		return { error: 'could not save the sign-in' };
+	chmod(tmp, 0600);
+	const r = agh_get('/control/stats', tmp);
+	if (r.code != 200) {
+		unlink(tmp);
+		return { error: r.code == 401 || r.code == 403 ? 'AdGuard Home did not accept that user name and password.' : 'AdGuard Home did not answer.' };
+	}
+	return rename(tmp, AGH_NETRC) ? { result: true } : { error: 'could not save the sign-in' };
+}
+
+return {
+	'netui.adguard': {
+		status: { call: agh_status },
+		setup: { call: () => run_cmd(`${AGH_CMD} setup`) },
+		revert: { call: () => run_cmd(`${AGH_CMD} revert`) },
+		on: { call: () => run_cmd(`${AGH_CMD} on`) },
+		off: { call: () => run_cmd(`${AGH_CMD} off`) },
+		stats: { call: agh_stats },
+		connect: {
+			args: { username: '', password: '' },
+			call: (req) => agh_connect(req.args.username, req.args.password),
+		},
+		disconnect: { call: () => { unlink(AGH_NETRC); return { result: true }; } },
+	},
+};

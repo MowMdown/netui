@@ -1,5 +1,6 @@
 import type { AddonKey, PackagesJob, UciConfig } from '../api/types';
 import type { UciOp } from '../api/uci';
+import { forceDnsOps } from './forceDns';
 import { removeTailscaleOps } from './tailscale';
 
 // What each add-on is for, in the words the install dialog and the Add-ons
@@ -44,6 +45,12 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
   firmware: { label: 'Firmware updates', description: 'Updates the firmware from netui, keeping settings and add-ons.', mb: 0.2 },
   wol: { label: 'Wake-on-LAN', description: 'Wakes a sleeping computer from its client panel.', mb: 0.1 },
   doh: { label: 'DNS over HTTPS', description: 'Encrypts the router’s DNS lookups. Installed switched off.', mb: 1 },
+  adguard: {
+    label: 'AdGuard Home',
+    description: 'Blocks ads and trackers in DNS for the whole network, with its own statistics.',
+    mb: 30,
+    note: 'Set up with its own wizard after installing.',
+  },
   capture: { label: 'Packet capture', description: 'Records traffic on the router for Wireshark (tcpdump).', mb: 0.8 },
   tailscale: { label: 'Tailscale', description: 'Remote access that works even behind carrier-grade NAT.', mb: 26, note: 'Needs a Tailscale account.' },
   tunnel: {
@@ -80,6 +87,8 @@ const CLEANUP: Partial<Record<AddonKey, (ctx: { network: UciConfig; firewall: Uc
   // An interface and a masquerading zone that accepts input, for a device
   // that no longer exists.
   tailscale: removeTailscaleOps,
+  // Forced DNS points at AdGuard Home, which is going.
+  adguard: ({ firewall }) => forceDnsOps(firewall, false, false),
 };
 
 export const hasCleanup = (addon: AddonKey) => !!CLEANUP[addon];

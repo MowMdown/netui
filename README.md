@@ -342,6 +342,7 @@ too.
 | Wake-on-LAN | `etherwake` | Client Devices → a device |
 | WiFi schedules | `wifischedule` | Settings → WiFi |
 | Ad blocking | `adblock-fast` | Settings → Firewall & Security |
+| AdGuard Home (DNS filtering with its own statistics) | `adguardhome` | Settings → Firewall & Security |
 | Packet capture | `tcpdump` | Settings → Packet Capture |
 | Guest portal | `opennds` | Settings → Networks |
 | Usage history | `nlbwmon` | Insights → Usage history, client details |
@@ -356,6 +357,10 @@ A few notes:
   each device can be sent to WAN1 or WAN2 from its client panel; Smart
   Queues gives WAN2 limits of its own. A custom mwan3 setup made in LuCI is
   left alone.
+- **AdGuard Home** is set up with its own wizard (the router's DNS moves to
+  port 3053 while it runs); netui can then force every device's DNS through
+  it, block encrypted DNS, and show its statistics. It sits next to Ad
+  blocking; use one or the other.
 - **Ad blocking** blocks ads and trackers for every device through the
   router's DNS, from block lists you pick. Networks that use Content
   Filtering keep Cloudflare's filter instead.

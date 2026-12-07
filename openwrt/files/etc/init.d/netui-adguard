@@ -1,0 +1,20 @@
+#!/bin/sh /etc/rc.common
+# The VPN's chosen sites (dhcp.netui_vpnsites) into AdGuard Home's settings,
+# at boot and whenever the dhcp config changes. Nothing to do without
+# AdGuard Home.
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	[ -x /etc/init.d/adguardhome ] || return 0
+	/usr/libexec/netui/adguard sites
+}
+
+reload_service() {
+	start_service
+}
+
+service_triggers() {
+	procd_add_reload_trigger dhcp
+}

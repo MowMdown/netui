@@ -1604,6 +1604,7 @@ const PACKAGE_NAMES: Record<AddonKey, string> = {
   wol: 'etherwake',
   doh: 'https-dns-proxy',
   tailscale: 'tailscale',
+  adguard: 'adguardhome',
   capture: 'tcpdump',
   tunnel: 'cloudflared',
   mesh: 'wpad-mbedtls',

@@ -871,6 +871,7 @@ export type AddonKey =
   | 'wol'
   | 'doh'
   | 'tailscale'
+  | 'adguard'
   | 'capture'
   | 'tunnel'
   | 'mesh'

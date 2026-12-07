@@ -66,7 +66,7 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/netui-passwd $(1)/usr/sbin/
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
-	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-capture ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
+	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-capture ./files/usr/share/rpcd/ucode/netui-adguard ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/netui
 	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh $(1)/usr/share/netui/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
@@ -77,8 +77,8 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
 	$(INSTALL_BIN) ./files/etc/hotplug.d/net/30-netui-usbwan $(1)/etc/hotplug.d/net/
 	$(INSTALL_DIR) $(1)/etc/init.d $(1)/usr/libexec/netui
-	$(INSTALL_BIN) ./files/etc/init.d/netui-standby $(1)/etc/init.d/
-	$(INSTALL_BIN) ./files/usr/libexec/netui/standby $(1)/usr/libexec/netui/
+	$(INSTALL_BIN) ./files/etc/init.d/netui-standby ./files/etc/init.d/netui-adguard $(1)/etc/init.d/
+	$(INSTALL_BIN) ./files/usr/libexec/netui/standby ./files/usr/libexec/netui/adguard $(1)/usr/libexec/netui/
 endef
 
 # rpcd reads ACLs at startup.
@@ -102,6 +102,9 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	# The WiFi repeater's standby (multi-WAN): idle unless netui_standby is set.
 	/etc/init.d/netui-standby enable
 	/etc/init.d/netui-standby start
+	# The VPN's chosen sites into AdGuard Home, when it is installed.
+	/etc/init.d/netui-adguard enable
+	/etc/init.d/netui-adguard start
 	uci -q get rpcd.netui >/dev/null || echo "netui: run 'netui-passwd' to create the login, then open http://<router>/netui/"
 fi
 exit 0
@@ -109,7 +112,7 @@ endef
 
 define Package/netui/prerm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || for s in netui-standby; do /etc/init.d/$$s stop; /etc/init.d/$$s disable; done 2>/dev/null
+[ -n "$${IPKG_INSTROOT}" ] || for s in netui-standby netui-adguard; do /etc/init.d/$$s stop; /etc/init.d/$$s disable; done 2>/dev/null
 exit 0
 endef
 

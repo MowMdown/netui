@@ -49,7 +49,7 @@ check(pid != null, 'rpcd is running');
 // A plugin that fails to compile is silently missing from ubus.
 
 for (let o in ['netui.devices', 'netui.traffic', 'netui.config', 'netui.history', 'netui.users', 'netui.packages',
-	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.capture', 'netui.tailscale', 'netui.agent'])
+	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.capture', 'netui.adguard', 'netui.tailscale', 'netui.agent'])
 	check(conn.list(o) != null, `${o} is registered`);
 
 // --- Connection table --------------------------------------------------------
@@ -277,6 +277,14 @@ check(cfg() == rpcd_before, 'and removes the login again');
 
 const clock = call('netui.services', 'clock').r;
 check(type(clock?.running) == 'array', 'clock lists the running time services', sprintf('%J', clock));
+
+// --- AdGuard Home ------------------------------------------------------------
+// Not installed in the image: status says so, and stats has no sign-in.
+
+const agh = call('netui.adguard', 'status').r;
+check(agh?.installed === false, 'AdGuard Home status without the package', sprintf('%J', agh));
+const aghStats = call('netui.adguard', 'stats').r;
+check(aghStats?.connected === false, 'AdGuard Home stats without a sign-in', sprintf('%J', aghStats));
 
 // --- rpcd survived all of it -------------------------------------------------
 
