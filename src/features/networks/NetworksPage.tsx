@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "preact/compat";
 import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import type { UciConfig } from "../../api/types";
@@ -18,6 +19,7 @@ import {
 } from "../../model/vlans";
 import { vlanColor } from "../../components/vlanStyle";
 import { GuestPortalCard } from "./GuestPortal";
+const NetbootCard = lazy(() => import("./Netboot").then((m) => ({ default: m.NetbootCard })));
 import {
   attachedSubnets,
   moveDraft,
@@ -1140,6 +1142,13 @@ export function NetworksPage() {
       {networks && networks.length > 0 && (
         <div class="mt-4">
           <GuestPortalCard networks={networks} />
+        </div>
+      )}
+      {dhcp.data && (
+        <div class="mt-4">
+          <Suspense fallback={null}>
+            <NetbootCard dhcp={dhcp.data} />
+          </Suspense>
         </div>
       )}
       {current && network.data && dhcp.data && (

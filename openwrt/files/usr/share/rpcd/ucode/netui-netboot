@@ -1,0 +1,83 @@
+// netui.netboot: netboot.xyz's iPXE loaders (BIOS, UEFI x86-64, UEFI arm64)
+// for network boot, which dnsmasq serves over TFTP when netui turns it on.
+//
+//   status    the loaders on the router, a download running, the last error
+//   download  fetch them from netboot.xyz's latest GitHub release, each checked
+//             against the release's sha256 sums, into DIR (about 2.5 MB)
+//   remove    delete them (TFTP should be off first)
+//
+// The loaders only load netboot.xyz's menu from the internet, so they rarely
+// need updating. The download runs as a detached job (rpcd runs ucode
+// in-process, one call at a time) in JOB.
+
+'use strict';
+
+import { readfile, writefile, mkdir, access, unlink } from 'fs';
+
+const DIR = '/usr/share/netui/netboot';
+const JOB = '/var/run/netui-netboot';
+const FILES = ['netboot.xyz.kpxe', 'netboot.xyz.efi', 'netboot.xyz-arm64.efi'];
+const BASE = 'https://github.com/netbootxyz/netboot.xyz/releases/latest/download';
+
+function running() {
+	const pid = trim(readfile(`${JOB}/pid`) ?? '');
+	return !access(`${JOB}/exit`) && length(pid) > 0 && !!access(`/proc/${pid}`);
+}
+
+const job = `#!/bin/sh
+cd ${JOB} || exit 1
+echo $$ > pid
+fail() { echo "$1" > error; echo 1 > exit; rm -f *.part; exit 1; }
+wget -q -T 30 -O sums.txt '${BASE}/netboot.xyz-sha256-checksums.txt' || fail "could not reach netboot.xyz's releases on GitHub"
+mkdir -p '${DIR}' || fail 'no room for the loaders'
+for f in ${join(' ', FILES)}; do
+	sum=$(awk -v f="$f" '$2 == f || $2 == "*" f {print $1}' sums.txt)
+	[ -n "$sum" ] || fail "no checksum for $f"
+	wget -q -T 60 -O "$f.part" '${BASE}/'"$f" || fail "could not download $f"
+	[ "$(sha256sum "$f.part" | cut -d' ' -f1)" = "$sum" ] || fail "$f did not match its checksum"
+done
+for f in ${join(' ', FILES)}; do
+	chmod 644 "$f.part" && mv "$f.part" '${DIR}'/"$f" || fail 'no room for the loaders'
+done
+echo 0 > exit
+`;
+
+const methods = {
+	status: {
+		call: function() {
+			const exit = trim(readfile(`${JOB}/exit`) ?? '');
+			return {
+				dir: DIR,
+				files: filter(FILES, (f) => !!access(`${DIR}/${f}`)),
+				downloading: running(),
+				error: exit != '' && exit != '0' ? (trim(readfile(`${JOB}/error`) ?? '') || 'the download failed') : null,
+			};
+		}
+	},
+
+	download: {
+		call: function() {
+			if (running())
+				return { result: true };
+			mkdir(JOB, 0700);
+			for (let n in ['pid', 'exit', 'error', 'sums.txt'])
+				unlink(`${JOB}/${n}`);
+			if (!writefile(`${JOB}/job.sh`, job))
+				return { error: 'could not start the download' };
+			system(`/bin/sh ${JOB}/job.sh </dev/null >/dev/null 2>&1 &`);
+			return { result: true };
+		}
+	},
+
+	remove: {
+		call: function() {
+			if (running())
+				return { error: 'a download is running' };
+			for (let f in FILES)
+				unlink(`${DIR}/${f}`);
+			return { result: true };
+		}
+	},
+};
+
+return { 'netui.netboot': methods };
