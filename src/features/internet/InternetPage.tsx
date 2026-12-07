@@ -1,5 +1,7 @@
+import { lazy, Suspense } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
 import { firstError, useDevices, useInterfaces, useUci } from '../../api/queries';
+import { str } from '../../api/uci';
 import { normalizeWan, wanExposure, wanL3Device } from '../../model/internet';
 import { lanUplink, uplinkOnline, wanNetworks } from '../../model/network';
 import { NatNotice } from '../../components/NatNotice';
@@ -9,7 +11,18 @@ import { DdnsCard, SqmCard, UpnpCard } from './Services';
 import { LanUplinkCard, WanDrawer, WanStatusCard } from './Wan';
 import { SpeedTestCard } from './SpeedTest';
 import { MultiWanCard } from './MultiWan';
+import { readMultiWan, STA, WAN2 } from '../../model/multiwan';
+import type { UciConfig } from '../../api/types';
+
+/** What WAN2 is, for Smart Queues' WAN2 limits; undefined without one. */
+function wan2Label(network: UciConfig | undefined): string | undefined {
+  if (!network?.[WAN2]) return undefined;
+  const m = readMultiWan(network, {});
+  return m.source === 'usb' ? 'USB tethering' : m.source === 'wifi' || !m.port ? 'WiFi repeater' : m.port;
+}
 import { AddonCard } from '../../components/InstallAddon';
+
+const Wan2StatusCard = lazy(() => import('./Wan2').then((m) => ({ default: m.Wan2StatusCard })));
 
 const LUCI = '/cgi-bin/luci/admin';
 
@@ -35,6 +48,9 @@ export function InternetPage() {
   const sqm = useUci('sqm');
   const upnpd = useUci('upnpd');
   const ddns = useUci('ddns');
+  // WAN2's status card.
+  const mwan3 = useUci('mwan3');
+  const wireless = useUci('wireless');
   const [editing, setEditing] = useState(false);
 
   const wan = useMemo(() => (network.data ? normalizeWan(network.data, firewall.data) : undefined), [network.data, firewall.data]);
@@ -42,6 +58,19 @@ export function InternetPage() {
   const live6 = ifaces.data?.interface.find((i) => i.interface === wan?.v6?.section || i.interface === `${wan?.section}_6`);
   const port = wan ? devices.data?.[wan.port] : undefined;
   const l3 = wan ? wanL3Device(wan, ifaces.data) : undefined;
+  const m2 = network.data && mwan3.data ? readMultiWan(network.data, mwan3.data, wireless.data) : undefined;
+  // WAN2's device for its own Smart Queues limits (multi-WAN on, device known).
+  const sqmWan2 = useMemo(() => {
+    const label = wan2Label(network.data);
+    const s = network.data?.[WAN2];
+    if (!label || !s || !m2?.enabled) return undefined;
+    // A repeater has no device in network; its wifi-iface names it (older setups: once connected).
+    const device = str(s.device) ?? str(wireless.data?.[STA]?.ifname) ?? '';
+    const l3 = wanL3Device({ section: WAN2, proto: str(s.proto) ?? 'dhcp', device }, ifaces.data);
+    return l3 ? { label, l3 } : undefined;
+  }, [network.data, wireless.data, ifaces.data, m2?.enabled]);
+  const live2 = ifaces.data?.interface.find((i) => i.interface === WAN2);
+  const live2v6 = ifaces.data?.interface.find((i) => i.interface === `${WAN2}_6`);
   const viaLan = ifaces.data ? lanUplink(ifaces.data, wanNetworks(firewall.data)) : undefined;
   // Optional features whose package is missing: offered for install below.
   const missing = (
@@ -70,9 +99,23 @@ export function InternetPage() {
               </p>
             </Card>
           )}
+          {m2?.supported && m2.enabled && firewall.data && mwan3.data && (
+            <Suspense fallback={null}>
+              <Wan2StatusCard
+                m={m2}
+                live={live2}
+                live6={live2v6}
+                devices={devices.data}
+                mwan3={mwan3.data}
+                network={network.data}
+                firewall={firewall.data}
+                wireless={wireless.data}
+              />
+            </Suspense>
+          )}
           <MultiWanCard network={network.data} firewall={firewall.data} />
           <SpeedTestCard />
-          {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} />}
+          {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} wan2={sqmWan2} />}
           {upnpd.data && <UpnpCard cfg={upnpd.data} />}
           {ddns.data && wan && <DdnsCard cfg={ddns.data} wan={wan.section} wan6={wan.v6?.section} />}
           {missing.map(([, addon, title, text]) => (

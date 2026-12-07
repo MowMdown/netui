@@ -1,0 +1,13 @@
+#!/bin/sh /etc/rc.common
+# Repeater on standby: /usr/libexec/netui/standby watches WAN1 and wakes
+# the WiFi repeater (WAN2) only while WAN1 is down.
+
+START=99
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/libexec/netui/standby run
+	procd_set_param respawn
+	procd_close_instance
+}

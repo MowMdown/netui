@@ -15,6 +15,8 @@ netui_upgrade_files() {
 		/usr/share/rpcd/ucode/netui-services /usr/share/rpcd/ucode/netui-users \
 		/usr/share/rpcd/ucode/netui-tailscale /usr/share/rpcd/ucode/netui-history \
 		/usr/share/rpcd/ucode/netui-config /usr/share/rpcd/ucode/netui-traffic \
+		/usr/libexec/netui/ /etc/init.d/netui-standby /etc/rc.d/S99netui-standby \
+		/etc/hotplug.d/net/30-netui-usbwan \
 		/usr/sbin/netui-passwd /lib/upgrade/keep.d/netui /lib/upgrade/netui.sh \
 		\( -type f -o -type l \) 2>/dev/null >>"$1"
 	return 0

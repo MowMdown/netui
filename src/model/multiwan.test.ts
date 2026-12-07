@@ -3,7 +3,8 @@ import { wrxFixtures } from '../../test/fixtures';
 import { FakeRouter, stageOn } from '../../test/fakeRouter';
 import type { UciConfig, UciGet } from '../api/types';
 import mwan3Recorded from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
-import { multiWanOps, readMultiWan, removeMultiWanOps, validateMultiWan, wan2Ports, type MultiWanDraft } from './multiwan';
+import { readMultiWan, removeMultiWanOps } from './multiwan';
+import { multiWanOps, staSecurityFor, validateMultiWan, wan2Ports, type MultiWanDraft } from './multiwanEdit';
 import { normalizeSwitch } from './ports';
 
 const mwan3 = () => structuredClone((mwan3Recorded as UciGet).values);
@@ -11,18 +12,39 @@ const mwan3 = () => structuredClone((mwan3Recorded as UciGet).values);
 /** A DL-WRX36 recording plus the stock mwan3 config, as one router. */
 function bench(name: 'plain' | 'vlan', cfg?: Record<string, UciConfig>) {
   const f = wrxFixtures(name);
-  const configs = cfg ?? { network: f.uci.network(), firewall: f.uci.firewall(), mwan3: mwan3() };
+  const configs = cfg ?? { network: f.uci.network(), firewall: f.uci.firewall(), mwan3: mwan3(), wireless: f.uci.wireless() };
   const sw = normalizeSwitch(configs.network!, configs.firewall, f.deviceStatus(), f.board());
-  return { configs, sw, ctx: { network: configs.network!, firewall: configs.firewall!, mwan3: configs.mwan3!, sw }, f };
+  const ctx = { network: configs.network!, firewall: configs.firewall!, mwan3: configs.mwan3!, wireless: configs.wireless, sw };
+  return { configs, sw, ctx, f };
 }
 
 function apply(configs: Record<string, UciConfig>, ops: Parameters<typeof stageOn>[1]) {
   const r = new FakeRouter(configs);
   stageOn(r, ops);
-  return { network: r.current('network')!, firewall: r.current('firewall')!, mwan3: r.current('mwan3')! };
+  return {
+    network: r.current('network')!,
+    firewall: r.current('firewall')!,
+    mwan3: r.current('mwan3')!,
+    wireless: r.current('wireless')!,
+  };
 }
 
-const draft: MultiWanDraft = { port: 'lan4', proto: 'dhcp', address: '', prefix: '24', gateway: '', dns: '', mode: 'failover' };
+const draft: MultiWanDraft = {
+  source: 'port',
+  port: 'lan4',
+  radio: '',
+  ssid: '',
+  security: 'none',
+  key: '',
+  proto: 'dhcp',
+  address: '',
+  prefix: '24',
+  gateway: '',
+  dns: '',
+  mode: 'failover',
+  standby: false,
+};
+const repeater: MultiWanDraft = { ...draft, source: 'wifi', radio: 'radio0', ssid: 'Cafe WiFi', security: 'sae-mixed', key: 'coffee1234' };
 
 describe('multi-WAN', () => {
   it('reads stock mwan3 as supported, without a WAN2', () => {
@@ -84,5 +106,78 @@ describe('multi-WAN', () => {
     expect(next.network.wanb).toMatchObject({ proto: 'static', ipaddr: '203.0.113.10/29', gateway: '203.0.113.9', dns: ['1.1.1.1', '9.9.9.9'] });
     expect(validateMultiWan({ ...s, gateway: '198.51.100.1' }).gateway).toMatch(/subnet/);
     expect(validateMultiWan({ ...s, port: '' }).port).toBeTruthy();
+  });
+
+  it('uses another WiFi network as WAN2 (repeater): a client interface on the radio, no port taken', () => {
+    const b = bench('plain');
+    expect(validateMultiWan(repeater)).toEqual({});
+    const next = apply(b.configs, multiWanOps(repeater, b.ctx));
+    expect(next.wireless.wanb_sta).toMatchObject({
+      '.type': 'wifi-iface',
+      device: 'radio0',
+      mode: 'sta',
+      network: 'wanb',
+      ifname: 'wanb-sta',
+      ssid: 'Cafe WiFi',
+      encryption: 'sae-mixed',
+      key: 'coffee1234',
+    });
+    expect(next.network.wanb).toMatchObject({ proto: 'dhcp' });
+    expect(next.network.wanb!.device).toBeUndefined();
+    expect(readMultiWan(next.network, next.mwan3, next.wireless)).toMatchObject({ enabled: true, source: 'wifi', radio: 'radio0', ssid: 'Cafe WiFi' });
+    const sw = normalizeSwitch(next.network, next.firewall, b.f.deviceStatus(), b.f.board());
+    expect(sw.ports.filter((p) => p.name.startsWith('lan')).every((p) => p.role === 'lan')).toBe(true);
+  });
+
+  it('puts the repeater on standby, leaving it to the router to switch on and off', () => {
+    const b = bench('plain');
+    const on = apply(b.configs, multiWanOps({ ...repeater, standby: true }, b.ctx));
+    expect(on.wireless.wanb_sta).toMatchObject({ netui_standby: '1' });
+    // The router idles it; applying again leaves that alone.
+    on.wireless.wanb_sta!.disabled = '1';
+    const ctx = { ...b.ctx, network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless };
+    expect(readMultiWan(on.network, on.mwan3, on.wireless)).toMatchObject({ standby: true, idle: true });
+    const again = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, standby: true, ssid: 'Cafe 2' }, ctx));
+    expect(again.wireless.wanb_sta).toMatchObject({ disabled: '1', netui_standby: '1', ssid: 'Cafe 2' });
+    // Off (or load balancing): connected all the time.
+    const off = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, mode: 'balance', standby: true }, ctx));
+    expect(off.wireless.wanb_sta!.disabled).toBeUndefined();
+    expect(off.wireless.wanb_sta!.netui_standby).toBeUndefined();
+  });
+
+  it('validates the repeater network name and password', () => {
+    expect(validateMultiWan({ ...repeater, ssid: '' }).ssid).toBeTruthy();
+    expect(validateMultiWan({ ...repeater, key: 'short' }).key).toBeTruthy();
+    expect(validateMultiWan({ ...repeater, security: 'none', key: '' })).toEqual({});
+    expect(validateMultiWan({ ...repeater, radio: '' }).radio).toBeTruthy();
+  });
+
+  it('switches WAN2 from a port to USB tethering: port back on the LAN, device usbwan', () => {
+    const b = bench('plain');
+    const once = apply(b.configs, multiWanOps(draft, b.ctx));
+    const usb = apply(once, multiWanOps({ ...draft, source: 'usb' }, bench('plain', once).ctx));
+    expect(usb.network.wanb).toMatchObject({ proto: 'dhcp', device: 'usbwan' });
+    expect(readMultiWan(usb.network, usb.mwan3, usb.wireless).source).toBe('usb');
+    const sw = normalizeSwitch(usb.network, usb.firewall, b.f.deviceStatus(), b.f.board());
+    expect(sw.ports.find((p) => p.name === 'lan4')!.role).toBe('lan');
+  });
+
+  it('drops the repeater interface when WAN2 moves off WiFi or is removed', () => {
+    const b = bench('plain');
+    const wifi = apply(b.configs, multiWanOps(repeater, b.ctx));
+    const usb = apply(wifi, multiWanOps({ ...repeater, source: 'usb' }, bench('plain', wifi).ctx));
+    expect(usb.wireless.wanb_sta).toBeUndefined();
+    const removed = apply(wifi, removeMultiWanOps(bench('plain', wifi).ctx));
+    expect(removed.wireless.wanb_sta).toBeUndefined();
+    expect(removed.network.wanb).toBeUndefined();
+  });
+
+  it('maps scanned security to a client setting', () => {
+    expect(staSecurityFor('Open')).toBe('none');
+    expect(staSecurityFor('WPA2')).toBe('psk2');
+    expect(staSecurityFor('WPA2/WPA3')).toBe('sae-mixed');
+    expect(staSecurityFor('WPA3')).toBe('sae');
+    expect(staSecurityFor('Enterprise')).toBeUndefined();
+    expect(staSecurityFor('WEP')).toBeUndefined();
   });
 });

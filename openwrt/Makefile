@@ -74,6 +74,11 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/netui $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DATA) ./files/lib/upgrade/netui.sh $(1)/lib/upgrade/
+	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
+	$(INSTALL_BIN) ./files/etc/hotplug.d/net/30-netui-usbwan $(1)/etc/hotplug.d/net/
+	$(INSTALL_DIR) $(1)/etc/init.d $(1)/usr/libexec/netui
+	$(INSTALL_BIN) ./files/etc/init.d/netui-standby $(1)/etc/init.d/
+	$(INSTALL_BIN) ./files/usr/libexec/netui/standby $(1)/usr/libexec/netui/
 endef
 
 # rpcd reads ACLs at startup.
@@ -94,15 +99,24 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	# Empty: nothing on this router reads it without radios.
 	[ -e /etc/config/wireless ] || touch /etc/config/wireless
 	/etc/init.d/rpcd restart
+	# The WiFi repeater's standby (multi-WAN): idle unless netui_standby is set.
+	/etc/init.d/netui-standby enable
+	/etc/init.d/netui-standby start
 	uci -q get rpcd.netui >/dev/null || echo "netui: run 'netui-passwd' to create the login, then open http://<router>/netui/"
 fi
+exit 0
+endef
+
+define Package/netui/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || for s in netui-standby; do /etc/init.d/$$s stop; /etc/init.d/$$s disable; done 2>/dev/null
 exit 0
 endef
 
 define Package/netui/postrm
 #!/bin/sh
 # opkg leaves the emptied directories behind; apk removes them itself.
-rmdir "$${IPKG_INSTROOT}/www/netui/assets" "$${IPKG_INSTROOT}/www/netui" "$${IPKG_INSTROOT}/usr/share/netui" 2>/dev/null
+rmdir "$${IPKG_INSTROOT}/www/netui/assets" "$${IPKG_INSTROOT}/www/netui" "$${IPKG_INSTROOT}/usr/share/netui" "$${IPKG_INSTROOT}/usr/libexec/netui" 2>/dev/null
 # Speed limits, pauses and bedtimes end with the script that sets them (the
 # firewall then skips its include).
 [ -n "$${IPKG_INSTROOT}" ] || nft delete table bridge netui 2>/dev/null

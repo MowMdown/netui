@@ -1,0 +1,61 @@
+#!/bin/sh
+# Repeater on standby (netui): the WiFi repeater that is WAN2
+# (wireless.wanb_sta) stays disconnected while WAN1 works, and joins its
+# network when mwan3 sees WAN1 offline. Back online for HOLD seconds: idle again.
+# Only with wireless.wanb_sta.netui_standby=1 (Multi-WAN card, failover).
+#
+#   standby run      the loop (netui-standby service)
+#   standby status   {"standby":bool,"idle":bool,"wan":"online|offline|…"}
+
+STA=wanb_sta
+HOLD=${NETUI_STANDBY_HOLD:-60}
+STEP=${NETUI_STANDBY_STEP:-10}
+
+wan_state() {
+	mwan3 interfaces 2>/dev/null | sed -n 's/^ *interface wan is \([a-z]*\).*/\1/p' | head -n1
+}
+
+set_idle() { # 1 idle, 0 connect
+	if [ "$1" = 1 ]; then
+		uci set wireless.$STA.disabled=1
+		logger -t netui "WAN1 is back: the repeater goes idle"
+	else
+		uci -q delete wireless.$STA.disabled
+		logger -t netui "WAN1 is down: the repeater connects to $(uci -q get wireless.$STA.ssid)"
+	fi
+	uci commit wireless
+	wifi reload
+}
+
+run() {
+	up=0
+	while :; do
+		sleep "$STEP"
+		uci -q get wireless.$STA >/dev/null || continue
+		[ "$(uci -q get wireless.$STA.netui_standby)" = 1 ] || { up=0; continue; }
+		[ "$(uci -q get mwan3.wanb.enabled)" = 1 ] || continue
+		idle=$([ "$(uci -q get wireless.$STA.disabled)" = 1 ] && echo 1 || echo 0)
+		case "$(wan_state)" in
+		online)
+			up=$((up + STEP))
+			[ "$idle" = 0 ] && [ "$up" -ge "$HOLD" ] && set_idle 1
+			;;
+		offline)
+			up=0
+			[ "$idle" = 1 ] && set_idle 0
+			;;
+		*) up=0 ;;
+		esac
+	done
+}
+
+case "$1" in
+run) run ;;
+status)
+	s=false i=false
+	[ "$(uci -q get wireless.$STA.netui_standby)" = 1 ] && s=true
+	[ "$(uci -q get wireless.$STA.disabled)" = 1 ] && i=true
+	printf '{"standby":%s,"idle":%s,"wan":"%s"}\n' "$s" "$i" "$(wan_state)"
+	;;
+*) echo "usage: $0 run|status" >&2; exit 2 ;;
+esac
