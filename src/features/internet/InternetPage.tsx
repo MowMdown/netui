@@ -23,6 +23,7 @@ function wan2Label(network: UciConfig | undefined): string | undefined {
 import { AddonCard } from '../../components/InstallAddon';
 
 const Wan2StatusCard = lazy(() => import('./Wan2').then((m) => ({ default: m.Wan2StatusCard })));
+const OffloadCard = lazy(() => import('./Offload').then((m) => ({ default: m.OffloadCard })));
 
 const LUCI = '/cgi-bin/luci/admin';
 
@@ -115,7 +116,10 @@ export function InternetPage() {
           )}
           <MultiWanCard network={network.data} firewall={firewall.data} />
           <SpeedTestCard />
-          {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} wan2={sqmWan2} />}
+          {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} fw={firewall.data} wan2={sqmWan2} />}
+          <Suspense fallback={null}>
+            {firewall.data && <OffloadCard fw={firewall.data} sqm={sqm.data} />}
+          </Suspense>
           {upnpd.data && <UpnpCard cfg={upnpd.data} />}
           {ddns.data && wan && <DdnsCard cfg={ddns.data} wan={wan.section} wan6={wan.v6?.section} />}
           {missing.map(([, addon, title, text]) => (
