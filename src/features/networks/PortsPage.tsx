@@ -53,7 +53,7 @@ function GatewayPortForm({
   const reconnectHint = (next: PortProfile) => {
     const to = movedTo(next);
     return to
-      ? `If this device is plugged into ${port.name}, unplug its cable and plug it back in now so it gets an address on ${to}. If ${to} cannot reach the router, the change is undone.`
+      ? `If this device is plugged into ${port.name}, unplug its cable and plug it back in so it gets an address on ${to}. If ${to} cannot reach the router, the change is undone.`
       : undefined;
   };
   const warnings = (next: PortProfile) => {

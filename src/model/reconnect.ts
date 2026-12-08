@@ -16,6 +16,8 @@
 //
 // netui cannot tell which network or WiFi the browser is on (rpcd is not told
 // the caller's address), so every hint is conditional: "if this device ...".
+// Hints read the same before and during the apply (no "now"): the review says
+// they are for after applying, the running dialog that they are for now.
 
 import type { UciChange, UciConfig, UciSection } from '../api/types';
 import { APPLY_TIMEOUT_S, bool, list, sectionsOfType, str, type UciOp } from '../api/uci';
@@ -106,7 +108,7 @@ function subnetHints(before: UciConfig, after: UciConfig, host: string): string[
     const moved = b.address !== a.address && here;
     out.push(
       `Devices on ${networkLabel(id)} need an address in ${networkAddress(b.address, b.prefix)}/${b.prefix}. ` +
-        `If this device is one of them, reconnect it now: unplug its cable and plug it back in, or turn its WiFi off and on.` +
+        `If this device is one of them, it gets one when it reconnects: unplug its cable and plug it back in, or turn its WiFi off and on.` +
         (moved ? ` netui then continues at ${b.address}.` : ''),
     );
   }
@@ -154,7 +156,7 @@ function wifiHints(before: UciConfig, after: UciConfig): Pick<Impact, 'reconnect
     const withKey = rekeyed && secured(rekeyed[1]) ? ' with the new password' : '';
     if (renamed || rekeyed) {
       reconnect.push(
-        `If this device is connected to ${quote(ssid)}, it drops off: join ${quote(name)}${renamed ? '' : ' again'}${withKey} now.`,
+        `If this device is connected to ${quote(ssid)}, it drops off: join ${quote(name)}${renamed ? '' : ' again'}${withKey}.`,
       );
     } else if (resecured) {
       reconnect.push(`If this device is connected to ${quote(ssid)} and does not reconnect by itself, join it again.`);

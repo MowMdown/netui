@@ -1,10 +1,11 @@
 import { createContext } from 'preact';
 import { useCallback, useContext, useMemo, useRef, useState } from 'preact/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import { browserDeps, planTimeout, RECONNECT_TIMEOUT_S, runApply, type ApplyDeps, type ApplyPhase, type ApplyPlan, type ApplyResult } from './apply';
+import { browserDeps, HTTPS_MOVE_TIMEOUT_S, planTimeout, RECONNECT_TIMEOUT_S, runApply, type ApplyDeps, type ApplyPhase, type ApplyPlan, type ApplyResult } from './apply';
 import { getChanges, getCommittedConfig, getConfig, revert, stage, type UciOp } from './uci';
 import type { Impact } from '../model/reconnect';
 import { getSession } from './ubus';
+import { isHostName } from '../lib/ip';
 import { runServiceHooks } from './services';
 import { historyBegin, historyRecord } from './history';
 import type { UciChange } from './types';
@@ -82,14 +83,26 @@ async function gatewayStagedImpact(changes: Record<string, UciChange[]>, timeout
 
 /**
  * The plan with what the change does to this device folded in: its hints
- * added to the caller's, and a window long enough to reconnect in.
+ * added to the caller's, and a window long enough to reconnect in. `loc` is
+ * this page's: an HTTPS page opened at an address that moves needs the user to
+ * open the new one and accept its certificate (api/apply.ts handOff).
  */
-export function withImpact(plan: ApplyPlan, impact: Impact | undefined): ApplyPlan {
+export function withImpact(
+  plan: ApplyPlan,
+  impact: Impact | undefined,
+  loc: Pick<Location, 'protocol' | 'hostname'> = window.location,
+): ApplyPlan {
   const reconnect = [...(plan.reconnect ?? []), ...(impact?.reconnect ?? [])];
   const cutoff = [...(plan.cutoff ?? []), ...(impact?.cutoff ?? [])];
-  const timeoutS = Math.max(plan.timeoutS ?? 0, impact?.timeoutS ?? 0, reconnect.length ? RECONNECT_TIMEOUT_S : 0);
   // The form says where the router moves when it knows; changes found staged only tell the analysis.
   const newAddress = plan.newAddress ?? impact?.newAddress;
+  const byHand = !!newAddress && newAddress !== loc.hostname && loc.protocol === 'https:' && !isHostName(loc.hostname);
+  const timeoutS = Math.max(
+    plan.timeoutS ?? 0,
+    impact?.timeoutS ?? 0,
+    reconnect.length ? RECONNECT_TIMEOUT_S : 0,
+    byHand ? HTTPS_MOVE_TIMEOUT_S : 0,
+  );
   return {
     ...plan,
     ...(newAddress ? { newAddress } : {}),

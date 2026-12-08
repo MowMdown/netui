@@ -158,6 +158,37 @@ describe('runApply', () => {
     expect(JSON.parse(atob(decodeURIComponent(url.split('netui-handoff=')[1]!))).tab).toBe('a'.repeat(32));
   });
 
+  it('on HTTPS, offers the handoff to open by hand: the browser may not trust the certificate at the new address', async () => {
+    // Bench report: https://192.168.1.1 -> 192.168.2.1, every probe failed with
+    // ERR_CERT_AUTHORITY_INVALID until the router rolled back.
+    const seen: ApplyPhase[] = [];
+    const markTab = vi.fn(() => 'b'.repeat(32));
+    const probe = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const h = harness({
+      probe,
+      markTab,
+      location: { protocol: 'https:', host: '192.168.1.1', hostname: '192.168.1.1', port: '', pathname: '/netui/' },
+    });
+    const result = await runApply({ packages: ['network'], newAddress: '192.168.2.1' }, h.deps, (p) => seen.push(p));
+    const probing = seen.find((p) => p.phase === 'probing');
+    expect(probing && 'manual' in probing && probing.manual).toMatch(/^https:\/\/192\.168\.2\.1\/netui\/#\/\?netui-handoff=/);
+    // The automatic handoff uses the same link (one tab mark).
+    expect(result).toEqual({ outcome: 'redirected', url: (probing as { manual: string }).manual });
+    expect(markTab).toHaveBeenCalledOnce();
+  });
+
+  it('over HTTP or opened by name, offers nothing to open by hand', async () => {
+    for (const location of [
+      { protocol: 'http:', host: '192.168.1.1', hostname: '192.168.1.1', port: '', pathname: '/netui/' },
+      { protocol: 'https:', host: 'router.lan', hostname: 'router.lan', port: '', pathname: '/netui/' },
+    ]) {
+      const seen: ApplyPhase[] = [];
+      const h = harness({ location, probe: vi.fn(async () => true) });
+      await runApply({ packages: ['network'], newAddress: '192.168.2.1' }, h.deps, (p) => seen.push(p));
+      expect(seen.some((p) => 'manual' in p)).toBe(false);
+    }
+  });
+
   it('when the new address never answers, reports the rollback and reverts at the old address', async () => {
     const h = harness();
 

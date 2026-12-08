@@ -82,7 +82,7 @@ describe('applyImpact: WiFi', () => {
     const ops = wlanOps({ ...draft, ssid: 'netui-new', key: 'another-password' }, w, cfg);
     const impact = applyImpact(ops, { wireless: cfg }, HOST);
     expect(impact.reconnect).toEqual([
-      'If this device is connected to “netui-test”, it drops off: join “netui-new” with the new password now.',
+      'If this device is connected to “netui-test”, it drops off: join “netui-new” with the new password.',
     ]);
     expect(impact.cutoff).toEqual([]);
     expect(impact.timeoutS).toBe(RECONNECT_TIMEOUT_S);
@@ -92,7 +92,7 @@ describe('applyImpact: WiFi', () => {
     const { cfg, w, draft } = wlan();
     const impact = applyImpact(wlanOps({ ...draft, key: 'another-password' }, w, cfg), { wireless: cfg }, HOST);
     expect(impact.reconnect).toEqual([
-      'If this device is connected to “netui-test”, it drops off: join “netui-test” again with the new password now.',
+      'If this device is connected to “netui-test”, it drops off: join “netui-test” again with the new password.',
     ]);
   });
 
@@ -100,7 +100,7 @@ describe('applyImpact: WiFi', () => {
     const { cfg, w, draft } = wlan();
     for (const id of ['default_radio0', 'default_radio1']) cfg[id]!.encryption = 'none';
     const impact = applyImpact(wlanOps({ ...draft, security: 'none', key: '', ssid: 'Cafe' }, normalizeWifi(cfg).wlans[0]!, cfg), { wireless: cfg }, HOST);
-    expect(impact.reconnect[0]).toBe('If this device is connected to “netui-test”, it drops off: join “Cafe” now.');
+    expect(impact.reconnect[0]).toBe('If this device is connected to “netui-test”, it drops off: join “Cafe”.');
     expect(w.ssid).toBe('netui-test');
   });
 
@@ -216,7 +216,7 @@ describe('applyImpact: networks', () => {
     const { cfg, ops: o } = ops('10.0.0.1', 24);
     const impact = applyImpact(o, { network: cfg }, HOST);
     expect(impact.reconnect).toEqual([
-      'Devices on LAN need an address in 10.0.0.0/24. If this device is one of them, reconnect it now: unplug its cable and plug it back in, or turn its WiFi off and on. netui then continues at 10.0.0.1.',
+      'Devices on LAN need an address in 10.0.0.0/24. If this device is one of them, it gets one when it reconnects: unplug its cable and plug it back in, or turn its WiFi off and on. netui then continues at 10.0.0.1.',
     ]);
     expect(impact.timeoutS).toBe(RECONNECT_TIMEOUT_S);
   });
@@ -313,7 +313,7 @@ describe('changes left staged (Review of an interrupted apply)', () => {
       HOST,
     );
     expect(rekeyed.reconnect).toEqual([
-      'If this device is connected to “netui-test”, it drops off: join “netui-test” again with the new password now.',
+      'If this device is connected to “netui-test”, it drops off: join “netui-test” again with the new password.',
     ]);
   });
 

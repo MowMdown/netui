@@ -9,6 +9,14 @@ import type { UciOp } from './uci';
 const OPS: UciOp[] = [{ op: 'set', config: 'wireless', section: 'default_radio0', values: { ssid: 'New' } }];
 
 describe('withImpact', () => {
+  it('gives an HTTPS page that moves to a new address time to open it by hand', () => {
+    const https = { protocol: 'https:', hostname: '192.168.1.1' };
+    expect(withImpact({ packages: ['network'], newAddress: '192.168.2.1' }, undefined, https).timeoutS).toBe(120);
+    expect(withImpact({ packages: ['network'], newAddress: '192.168.2.1' }, undefined, { ...https, protocol: 'http:' }).timeoutS).toBeUndefined();
+    expect(withImpact({ packages: ['network'], newAddress: '192.168.2.1' }, undefined, { ...https, hostname: 'router.lan' }).timeoutS).toBeUndefined();
+    expect(withImpact({ packages: ['network'] }, undefined, https).timeoutS).toBeUndefined();
+  });
+
   it('adds the hints and a window long enough to reconnect in', () => {
     const plan = withImpact({ packages: ['wireless'] }, { reconnect: ['join New'], cutoff: [], timeoutS: 90 });
     expect(plan).toEqual({ packages: ['wireless'], reconnect: ['join New'], timeoutS: 90 });

@@ -48,6 +48,12 @@ export interface ApplyPlan {
 export const RECONNECT_TIMEOUT_S = 90;
 /** Rollback window for a radar check: 60-70 s off the air, then devices rejoin. */
 export const RADAR_TIMEOUT_S = 120;
+/**
+ * Rollback window when an HTTPS page moves to a new address: the user opens it
+ * by hand and gets past the browser's certificate warning there (see the
+ * `probing` phase's `manual`). Within HANDOFF_MAX_MS.
+ */
+export const HTTPS_MOVE_TIMEOUT_S = 120;
 
 export function planTimeout(plan: Pick<ApplyPlan, 'timeoutS'>): number {
   return plan.timeoutS ?? uci.APPLY_TIMEOUT_S;
@@ -57,7 +63,13 @@ export type ApplyPhase =
   | { phase: 'applying' }
   | { phase: 'waiting'; deadline: number }
   | { phase: 'confirming'; deadline: number }
-  | { phase: 'probing'; address: string; deadline: number }
+  /**
+   * `manual`: the handoff URL for the user to open by hand. Set on an HTTPS
+   * page: the browser does not trust the router's self-signed certificate at
+   * the new address until the user accepts it there, and until then the probe
+   * fails like an address nobody answers at (JavaScript cannot tell them apart).
+   */
+  | { phase: 'probing'; address: string; deadline: number; manual?: string }
   | { phase: 'reverting' };
 
 export type ApplyResult =
@@ -161,11 +173,28 @@ async function handOff(
   deps: ApplyDeps,
   onPhase: (p: ApplyPhase) => void,
 ): Promise<ApplyResult> {
-  onPhase({ phase: 'probing', address, deadline });
   const s = deps.session();
   // Opened by name (router.lan): the name may already lead to the new address,
   // or to an address this change did not touch. Then confirm right here.
   const byName = isHostName(deps.location.hostname);
+  // Built once: markTab leaves a fresh mark each time, and the link offered by
+  // hand must carry the same one as the automatic handoff.
+  let url: string | undefined;
+  const handoffUrl = (session: Session) => {
+    if (url) return url;
+    const tab = deps.markTab?.();
+    url = buildHandoffUrl(deps.location, address, {
+      session,
+      from: deps.location.host,
+      deadline,
+      packages: [...plan.packages],
+      returnTo: plan.returnTo ?? '/',
+      ...(tab ? { tab } : {}),
+    });
+    return url;
+  };
+  const manual = s && !byName && deps.location.protocol === 'https:' ? handoffUrl(s) : undefined;
+  onPhase({ phase: 'probing', address, deadline, ...(manual ? { manual } : {}) });
   // Leave enough time for the new page to load and confirm.
   while (s && deps.now() < deadline - SAFETY_MS * 3) {
     if (byName) {
@@ -179,17 +208,9 @@ async function handOff(
       }
     }
     if (await deps.probe(address)) {
-      const tab = deps.markTab?.();
-      const url = buildHandoffUrl(deps.location, address, {
-        session: s,
-        from: deps.location.host,
-        deadline,
-        packages: [...plan.packages],
-        returnTo: plan.returnTo ?? '/',
-        ...(tab ? { tab } : {}),
-      });
-      deps.navigate(url);
-      return { outcome: 'redirected', url };
+      const to = handoffUrl(s);
+      deps.navigate(to);
+      return { outcome: 'redirected', url: to };
     }
     await deps.sleep(RETRY_MS);
   }
@@ -291,7 +312,7 @@ export function buildHandoffUrl(loc: ApplyDeps['location'], address: string, h: 
 // A handoff arrives in a URL, which any web page can link to, so nothing in
 // it is trusted beyond its shape: the session must also pass acceptHandoff().
 
-/** The longest window a handoff can have (a subnet move's or the mesh's 90 s) plus room for the new page to load. */
+/** The longest window a handoff can have (an HTTPS page's move, 120 s; the deadline is always some seconds away by the time the link is used). */
 export const HANDOFF_MAX_MS = 120_000;
 const SID = /^[0-9a-f]{32}$/;
 // host[:port]: an IPv4 address, a bracketed IPv6 address or a host name.

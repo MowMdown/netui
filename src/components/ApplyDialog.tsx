@@ -257,6 +257,28 @@ function ReconnectSteps({ plan }: { plan: ApplyPlan }) {
   );
 }
 
+/**
+ * An HTTPS page cannot check the new address by itself until the browser
+ * trusts the router's certificate there, which takes the user (api/apply.ts
+ * handOff). The new page confirms the change.
+ */
+function OpenByHand({ address, url }: { address: string; url: string }) {
+  return (
+    <div class="pb-3">
+      <Banner role="status">
+        Your browser may not let netui check {address} until you accept the router’s certificate there. Once this device
+        is connected again, continue at {address}. If the browser warns about the certificate, choose to proceed; netui
+        confirms the change there.
+        <div class="mt-2">
+          <Button variant="primary" onClick={() => window.location.assign(url)}>
+            Continue at {address}
+          </Button>
+        </div>
+      </Banner>
+    </div>
+  );
+}
+
 function resultView(r: ApplyResult, target: string, plan: ApplyPlan) {
   switch (r.outcome) {
     case 'confirmed':
@@ -347,7 +369,7 @@ export function ApplyDialog({
             {s.plan.reconnect?.length ? (
               <div class="mt-3">
                 <Banner role="status">
-                  This change may disconnect this device.
+                  This change may disconnect this device. Once you apply it:
                   <ReconnectSteps plan={s.plan} />
                 </Banner>
               </div>
@@ -361,7 +383,9 @@ export function ApplyDialog({
                   This moves the router to <strong class="text-fg">{s.plan.newAddress}</strong>;{' '}
                   {isHostName(location.hostname)
                     ? 'if the name stops leading to it, netui follows it there.'
-                    : 'netui will follow it there.'}
+                    : location.protocol === 'https:'
+                      ? 'netui then asks you to open it. Your browser checks the router’s certificate again at the new address and may warn about it once.'
+                      : 'netui will follow it there.'}
                 </>
               )}
             </p>
@@ -383,10 +407,13 @@ export function ApplyDialog({
             <Banner tone="warn" role="status">
               If this device lost its connection:
               <ReconnectSteps plan={s.plan} />
-              netui confirms the change as soon as it reaches {target} again.
+              {s.phase.phase === 'probing' && s.phase.manual
+                ? null
+                : `netui confirms the change as soon as it reaches ${target} again.`}
             </Banner>
           </div>
         ) : null}
+        {s.phase.phase === 'probing' && s.phase.manual ? <OpenByHand address={s.phase.address} url={s.phase.manual} /> : null}
       </Modal>
     );
   }
