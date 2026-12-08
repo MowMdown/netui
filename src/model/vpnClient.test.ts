@@ -236,20 +236,67 @@ describe('VPN client config', () => {
     expect(editClientOps(v, clientDraft(v, () => undefined), out)).toEqual([]);
   });
 
-  it('routes no IPv6 into a tunnel without it, and still lists IPv6 entries', () => {
+  it('refuses IPv6 around a tunnel without it, and still lists IPv6 entries', () => {
     const c = wrx();
     const v4 = parseWgConf(CONF.replace(', ::/0', '').replace(', fd00:66::2/128', '')) as WgConf;
     expect(v4.ipv6).toBe(false);
-    const out = staged(c, createClientOps(v4, { ...ALL, skip: ['2001:db8::/32', '203.0.113.1', 'example.com'] }, c));
+    let out = staged(c, createClientOps(v4, { ...ALL, skip: ['2001:db8::/32', '203.0.113.1', 'example.com'] }, c));
     expect(out.network.netui_vpnclient_skip0).toMatchObject({ '.type': 'rule6', dest: '2001:db8::/32' });
     expect(out.network.netui_vpnclient_skip1).toMatchObject({ '.type': 'rule', dest: '203.0.113.1/32' });
-    expect(out.network.netui_vpnclient_skipmark6).toBeUndefined();
     expect(out.network.netui_vpnclient_route6).toBeUndefined();
-    expect(out.firewall.netui_vpnclient_mark6).toBeUndefined();
+    // LAN and link-local IPv6 stays local; the rest is refused, not sent around the VPN.
+    expect(out.network.netui_vpnclient_main6).toMatchObject({ '.type': 'rule6', lookup: 'main', suppress_prefixlength: '0', priority: '5310' });
+    expect(out.network.netui_vpnclient_all6).toMatchObject({ '.type': 'rule6', in: 'lan', action: 'unreachable', priority: '5320' });
+    expect(out.network.netui_vpnclient_self6).toMatchObject({ '.type': 'rule6', in: 'loopback', action: 'unreachable' });
+    expect(out.network.netui_vpnclient_all6!.lookup).toBeUndefined();
+    // Skipped IPv6 still goes out directly, ahead of that.
+    expect(out.network.netui_vpnclient_skipmark6).toMatchObject({ '.type': 'rule6', mark: SKIP_MARK, priority: '5300' });
+    expect(out.firewall.netui_vpnclient_mark6).toMatchObject({ ipset: 'netui_vpnskip6', target: 'MARK' });
     // Both sets: dnsmasq is told about both.
     expect(out.firewall.netui_vpnclient_set6).toBeDefined();
     const v = normalizeVpnClient(out.network, out.firewall, undefined, undefined, 0, out.dhcp)!;
     expect(v.skip).toEqual(['2001:db8::/32', '203.0.113.1', 'example.com']);
+    expect(v.ipv6).toBe(false);
+
+    // Switched off: IPv6 works normally again.
+    out = staged(out, editClientOps(v, { ...clientDraft(v, () => undefined), enabled: false }, out));
+    expect(out.network.netui_vpnclient_all6).toBeUndefined();
+    expect(out.network.netui_vpnclient_self6).toBeUndefined();
+    const off = normalizeVpnClient(out.network, out.firewall, undefined, undefined, 0, out.dhcp)!;
+    out = staged(out, editClientOps(off, { ...clientDraft(off, () => undefined), enabled: true }, out));
+    expect(out.network.netui_vpnclient_all6).toMatchObject({ action: 'unreachable' });
+  });
+
+  it('refuses chosen devices\' IPv6 to the internet, which never goes into the tunnel', () => {
+    const c = wrx();
+    const d: ClientDraft = {
+      enabled: true,
+      mode: 'some',
+      devices: [{ ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' }],
+      killSwitch: false,
+      skip: ['2001:db8::1'],
+    };
+    let out = staged(c, createClientOps(conf(), d, c));
+    expect(out.firewall.netui_vpnclient_nov6).toMatchObject({
+      src: 'lan',
+      dest: 'wan',
+      family: 'ipv6',
+      target: 'REJECT',
+      src_mac: ['02:42:c0:a8:01:c9'],
+    });
+    // Skipped addresses are let through first.
+    expect(out.firewall.netui_vpnclient_pass).toMatchObject({ dest_ip: ['2001:db8::1'], target: 'ACCEPT' });
+    const fw = order(out.firewall);
+    expect(fw.indexOf('netui_vpnclient_nov6')).toBeGreaterThan(fw.indexOf('netui_vpnclient_pass'));
+    // No routing rule refuses anyone's IPv6 in this mode.
+    expect(out.network.netui_vpnclient_all6).toBeUndefined();
+    // Switched off with the service.
+    const v = normalizeVpnClient(out.network, out.firewall, undefined, undefined, 0, out.dhcp)!;
+    out = staged(out, editClientOps(v, { ...clientDraft(v, (ip) => (ip === '192.168.1.201' ? '02:42:c0:a8:01:c9' : undefined)), enabled: false }, out));
+    expect(out.firewall.netui_vpnclient_nov6!.enabled).toBe('0');
+    // A device whose MAC is unknown cannot be matched for IPv6.
+    const noMac = staged(c, createClientOps(conf(), { ...d, devices: [{ ip: '192.168.1.201' }] }, c));
+    expect(noMac.firewall.netui_vpnclient_nov6).toBeUndefined();
   });
 
   it('lets skipped traffic past the kill switch, which stays after those rules', () => {
@@ -397,5 +444,36 @@ describe('the demo router', () => {
     expect(v).toMatchObject({ mode: 'all', killSwitch: true, skip: ['203.0.113.0/24', 'bank.example.com'] });
     // Nothing to change: the demo's sections are the model's.
     expect(editClientOps(v, clientDraft(v, () => undefined), ctx)).toEqual([]);
+  });
+});
+
+describe('where IPv6 goes, from the rules on the router', () => {
+  const v4conf = () => parseWgConf(CONF.replace(', ::/0', '').replace(', fd00:66::2/128', '')) as WgConf;
+  const read = (s: Ctx) => normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, s.dhcp)!;
+
+  it('through a tunnel that carries it, refused around one that does not', () => {
+    const c = wrx();
+    expect(read(staged(c, createClientOps(conf(), ALL, c))).ipv6Route).toBe('tunnel');
+    expect(read(staged(c, createClientOps(v4conf(), ALL, c))).ipv6Route).toBe('blocked');
+    const some: ClientDraft = { ...ALL, mode: 'some', devices: [{ ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' }] };
+    expect(read(staged(c, createClientOps(conf(), some, c))).ipv6Route).toBe('blocked');
+    // A device without a known MAC cannot be matched for IPv6: said, not hidden.
+    expect(read(staged(c, createClientOps(conf(), { ...some, devices: [{ ip: '192.168.1.201' }] }, c))).ipv6Route).toBe('direct');
+  });
+
+  it('says a setup from before v0.5 lets it go around until applied again', () => {
+    const c = wrx();
+    let s = staged(c, createClientOps(v4conf(), ALL, c));
+    // What v0.4.11 wrote for all devices: the tunnel's IPv4 routes in main, nothing for IPv6.
+    s = staged(s, [
+      { op: 'set', config: 'network', section: 'netui_vpnclient_peer', values: { route_allowed_ips: '1' } },
+      ...['route', 'main', 'main6', 'all', 'all6', 'self', 'self6'].map(
+        (n): UciOp => ({ op: 'delete', config: 'network', section: `netui_vpnclient_${n}` }),
+      ),
+    ]);
+    const v = read(s);
+    expect(v.ipv6Route).toBe('direct');
+    s = staged(s, editClientOps(v, clientDraft(v, () => undefined), s));
+    expect(read(s).ipv6Route).toBe('blocked');
   });
 });

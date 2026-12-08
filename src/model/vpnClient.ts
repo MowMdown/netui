@@ -240,6 +240,12 @@ export interface VpnClient {
   skip: string[];
   /** The tunnel carries IPv6 (the provider's file routes ::/0). */
   ipv6: boolean;
+  /**
+   * Where the VPN devices' IPv6 goes, from the rules on the router: into the
+   * tunnel, refused, or around the VPN (a setup from before v0.5 until it is
+   * applied again).
+   */
+  ipv6Route: 'tunnel' | 'blocked' | 'direct';
   live?: PeerLive;
 }
 
@@ -282,11 +288,26 @@ export function normalizeVpnClient(
       ...list(dhcp?.[clientSection.sites]?.domain),
     ],
     ipv6: list(peer.allowed_ips).includes('::/0'),
+    ipv6Route: ipv6Route(network, firewall, bool(peer.route_allowed_ips, false), list(peer.allowed_ips).includes('::/0')),
     live: status && normalizePeerLive(status, nowS),
   };
 }
 
 const skipIndex = (name: string) => Number(/\d+$/.exec(name)?.[0] ?? 0);
+
+function ipv6Route(
+  network: UciConfig,
+  firewall: UciConfig | undefined,
+  legacy: boolean,
+  tunnelHasIPv6: boolean,
+): VpnClient['ipv6Route'] {
+  const all6 = network.netui_vpnclient_all6;
+  if (all6) return str(all6.action) === 'unreachable' ? 'blocked' : 'tunnel';
+  // Before v0.5 all devices meant the tunnel's routes in main, IPv6 too.
+  if (legacy && tunnelHasIPv6) return 'tunnel';
+  const nov6 = firewall?.netui_vpnclient_nov6;
+  return nov6 && str(nov6.enabled) !== '0' ? 'blocked' : 'direct';
+}
 
 // ---------------------------------------------------------------------------
 // Changes
@@ -349,8 +370,10 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
     out[name] = { config: 'firewall', type, values };
   };
   // IPv6 goes through the tunnel only for all devices: chosen devices are
-  // matched by their IPv4 address.
+  // matched by their IPv4 address. Otherwise it is refused while the service
+  // is on, so it never goes around the VPN (devices fall back to IPv4).
   const v6 = ipv6 && d.mode === 'all';
+  const all = d.mode === 'all';
   const entries = skipEntries(d.skip);
   // Every address gets its rule, IPv6 ones too when the tunnel has no IPv6
   // (harmless there, and the list reads back as typed).
@@ -370,20 +393,22 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
   });
   if (sites.length) {
     net('netui_vpnclient_skipmark', 'rule', { mark: SKIP_MARK, lookup: 'main', priority: PRIO_SKIP });
-    if (v6) net('netui_vpnclient_skipmark6', 'rule6', { mark: SKIP_MARK, lookup: 'main', priority: PRIO_SKIP });
+    if (all) net('netui_vpnclient_skipmark6', 'rule6', { mark: SKIP_MARK, lookup: 'main', priority: PRIO_SKIP });
   }
   net(clientSection.route, 'route', { interface: CLIENT_IFACE, target: '0.0.0.0/0', table: CLIENT_TABLE });
   net('netui_vpnclient_main', 'rule', { lookup: 'main', suppress_prefixlength: '0', priority: PRIO_MAIN });
-  if (v6) {
-    net('netui_vpnclient_route6', 'route6', { interface: CLIENT_IFACE, target: '::/0', table: CLIENT_TABLE });
-    net('netui_vpnclient_main6', 'rule6', { lookup: 'main', suppress_prefixlength: '0', priority: PRIO_MAIN });
-  }
-  if (d.mode === 'all') {
+  if (v6) net('netui_vpnclient_route6', 'route6', { interface: CLIENT_IFACE, target: '::/0', table: CLIENT_TABLE });
+  if (all) {
     net('netui_vpnclient_all', 'rule', { in: 'lan', lookup: CLIENT_TABLE, priority: PRIO_VPN });
     net('netui_vpnclient_self', 'rule', { in: 'loopback', lookup: CLIENT_TABLE, priority: PRIO_VPN });
-    if (v6) {
-      net('netui_vpnclient_all6', 'rule6', { in: 'lan', lookup: CLIENT_TABLE, priority: PRIO_VPN });
-      net('netui_vpnclient_self6', 'rule6', { in: 'loopback', lookup: CLIENT_TABLE, priority: PRIO_VPN });
+    // Local and link-local IPv6 stays reachable either way.
+    net('netui_vpnclient_main6', 'rule6', { lookup: 'main', suppress_prefixlength: '0', priority: PRIO_MAIN });
+    // Into the tunnel, or nowhere: a tunnel without IPv6 would leave it going
+    // out directly (seen on the 24.10 bench router, its own IPv6 included).
+    const into: Record<string, UciValue> = v6 ? { lookup: CLIENT_TABLE } : { action: 'unreachable' };
+    if (v6 || d.enabled) {
+      net('netui_vpnclient_all6', 'rule6', { in: 'lan', ...into, priority: PRIO_VPN });
+      net('netui_vpnclient_self6', 'rule6', { in: 'loopback', ...into, priority: PRIO_VPN });
     }
   } else {
     d.devices.forEach((x, i) => {
@@ -405,7 +430,7 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
       set_mark: SKIP_MARK,
     });
     fw('netui_vpnclient_mark4', 'rule', mark(SKIP_SET4));
-    if (v6) fw('netui_vpnclient_mark6', 'rule', mark(SKIP_SET6));
+    if (all) fw('netui_vpnclient_mark6', 'rule', mark(SKIP_SET6));
     out[clientSection.sites] = {
       config: 'dhcp',
       type: 'ipset',
@@ -413,20 +438,44 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
     };
   }
 
-  if (d.killSwitch) {
-    const pass: string[] = [];
+  // Chosen devices by MAC (also their IPv6); without a known MAC by address (IPv4 only).
+  const macs = d.devices.map((x) => x.mac).filter((m): m is string => !!m);
+  const chosen = (values: Record<string, UciValue>) => {
+    if (d.mode !== 'some') return values;
+    if (macs.length === d.devices.length) return { ...values, src_mac: macs };
+    return { ...values, src_ip: d.devices.map((x) => x.ip) };
+  };
+  // Chosen devices' IPv6 to the internet (never in the tunnel) while it is on.
+  const blockV6 = d.mode === 'some' && macs.length > 0;
+  const pass: string[] = [];
+  if (d.killSwitch || blockV6) {
     const accept = (name: string, values: Record<string, UciValue>) => {
       fw(name, 'rule', { name: 'netui: skip the VPN', src: lan, dest: wan, proto: 'all', target: 'ACCEPT', ...values });
       pass.push(name);
     };
-    // Every address listed, IPv6 too: with a tunnel without IPv6 the kill
-    // switch would otherwise refuse it.
-    const all = entries.filter((e) => e.kind !== 'site').map((e) => e.value);
-    if (all.length) accept('netui_vpnclient_pass', { dest_ip: all });
+    // Every address listed, IPv6 too: the refusing rules below would refuse it.
+    const listed = entries.filter((e) => e.kind !== 'site').map((e) => e.value);
+    if (listed.length) accept('netui_vpnclient_pass', { dest_ip: listed });
     if (sites.length) {
       accept('netui_vpnclient_pass4', { ipset: SKIP_SET4 });
       accept('netui_vpnclient_pass6', { ipset: SKIP_SET6 });
     }
+  }
+  if (blockV6) {
+    const values: Record<string, UciValue> = {
+      name: 'netui: VPN blocks IPv6',
+      src: lan,
+      dest: wan,
+      family: 'ipv6',
+      proto: 'all',
+      target: 'REJECT',
+      src_mac: macs,
+    };
+    if (!d.enabled) values.enabled = '0';
+    out['netui_vpnclient_nov6'] = { config: 'firewall', type: 'rule', values, after: pass };
+  }
+
+  if (d.killSwitch) {
     const values: Record<string, UciValue> = {
       name: 'netui: VPN kill switch',
       src: lan,
@@ -434,12 +483,7 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
       proto: 'all',
       target: 'REJECT',
     };
-    if (d.mode === 'some') {
-      const macs = d.devices.map((x) => x.mac).filter((m): m is string => !!m);
-      // A device without a known MAC is matched by address (IPv4 only).
-      if (macs.length === d.devices.length) values.src_mac = macs;
-      else values.src_ip = d.devices.map((x) => x.ip);
-    }
+    Object.assign(values, chosen({}));
     if (!d.enabled) values.enabled = '0';
     out[clientSection.kill] = { config: 'firewall', type: 'rule', values, after: pass };
   }

@@ -137,6 +137,7 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
                     : 'They go out directly',
               ],
               ['Skip the VPN', client.skip.length ? skipSummary(client.skip) : 'Nothing'],
+              ['IPv6', ipv6Summary(client)],
               ['Address in the VPN', client.address && <span class="font-mono text-xs">{client.address}</span>],
             ]}
           />
@@ -183,6 +184,17 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
       )}
     </>
   );
+}
+
+/** What happens to IPv6 now, from the rules on the router. */
+function ipv6Summary(c: VpnClient): string {
+  if (!c.enabled) return 'Works as usual while the VPN is off';
+  if (c.ipv6Route === 'tunnel') return 'Through the VPN';
+  if (c.ipv6Route === 'blocked')
+    return c.mode === 'all'
+      ? 'Blocked: the VPN carries IPv4 only, so devices use IPv4'
+      : 'Blocked for these devices: only their IPv4 goes through the VPN';
+  return 'Goes around the VPN: open Edit and apply the changes to block it';
 }
 
 /** The first few entries, and how many more. */
@@ -242,6 +254,8 @@ function ClientDrawer({
   const ctx = { network, firewall, dhcp };
   const ops = conf ? createClientOps(conf, draft, ctx) : client ? editClientOps(client, draft, ctx) : [];
   const ready = !draftError && !confError && !needsDns && (client ? ops.length > 0 : !!conf);
+  // A new file decides; otherwise the one on the router. Unknown (no file yet): say nothing.
+  const tunnelHasIPv6 = conf ? conf.ipv6 : client ? client.ipv6 : true;
 
   const toggle = (c: Choice, on: boolean) =>
     setDraft((d) => ({
@@ -341,12 +355,13 @@ function ClientDrawer({
             <p class="text-xs text-muted">
               Everything on the LAN goes through the VPN, the router’s own traffic too. Other networks, such as a guest
               network, go out directly.
+              {!tunnelHasIPv6 && ' The VPN carries IPv4 only, so IPv6 is blocked while it is on: devices use IPv4.'}
             </p>
           ) : (
             <>
               <p class="text-xs text-muted">
                 Only these devices go through the VPN. Give them fixed IP addresses (Client Devices → Settings) so they
-                stay on it.
+                stay on it. Their IPv6 is blocked while it is on, so it never goes around the VPN.
               </p>
               <ul class="max-h-60 divide-y divide-line overflow-auto rounded-md border border-line">
                 {choices.map((c) => {

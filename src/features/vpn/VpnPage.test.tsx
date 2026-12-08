@@ -204,6 +204,9 @@ describe('VPN service (the router as a client)', () => {
     expect(router.configs.network!.vpnclient).toMatchObject({ proto: 'wireguard', addresses: ['10.66.0.2/32'], dns: ['10.66.0.1'] });
     expect(router.configs.firewall!.netui_vpnclient_lan).toMatchObject({ src: 'lan', dest: 'vpnclient' });
     expect(await screen.findByText('All devices')).toBeTruthy();
+    // The file has no IPv6: it is refused, never sent around the VPN.
+    expect(screen.getByText(/Blocked: the VPN carries IPv4 only/)).toBeTruthy();
+    expect(router.configs.network!.netui_vpnclient_all6).toMatchObject({ in: 'lan', action: 'unreachable' });
     // The private key only went to the router: never into the page after setup.
     expect(document.body.textContent).not.toContain(fakeKey('CLIENT'));
   });

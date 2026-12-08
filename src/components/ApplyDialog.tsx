@@ -114,7 +114,12 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 /** Types that mean something else in the network package. */
-const NETWORK_TYPE_LABEL: Record<string, string> = { rule: 'Routing rule', route: 'Static route' };
+const NETWORK_TYPE_LABEL: Record<string, string> = {
+  rule: 'Routing rule',
+  rule6: 'IPv6 routing rule',
+  route: 'Static route',
+  route6: 'IPv6 static route',
+};
 
 /** Friendly name for a UCI section type, e.g. host → "Fixed IP". */
 export function sectionTypeLabel(type: string, pkg?: string): string {

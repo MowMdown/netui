@@ -182,10 +182,15 @@ function network(): UciConfig {
     ],
     ['netui_vpnclient_skip0', 'rule', { dest: '203.0.113.0/24', lookup: 'main', priority: '5300' }],
     ['netui_vpnclient_skipmark', 'rule', { mark: '0x1000000/0x1000000', lookup: 'main', priority: '5300' }],
+    ['netui_vpnclient_skipmark6', 'rule6', { mark: '0x1000000/0x1000000', lookup: 'main', priority: '5300' }],
     ['netui_vpnclient_route', 'route', { interface: 'vpnclient', target: '0.0.0.0/0', table: '51' }],
     ['netui_vpnclient_main', 'rule', { lookup: 'main', suppress_prefixlength: '0', priority: '5310' }],
     ['netui_vpnclient_all', 'rule', { in: 'lan', lookup: '51', priority: '5320' }],
     ['netui_vpnclient_self', 'rule', { in: 'loopback', lookup: '51', priority: '5320' }],
+    // The provider's file has no IPv6: refused, never around the VPN.
+    ['netui_vpnclient_main6', 'rule6', { lookup: 'main', suppress_prefixlength: '0', priority: '5310' }],
+    ['netui_vpnclient_all6', 'rule6', { in: 'lan', action: 'unreachable', priority: '5320' }],
+    ['netui_vpnclient_self6', 'rule6', { in: 'loopback', action: 'unreachable', priority: '5320' }],
   ]);
 }
 
@@ -236,6 +241,7 @@ function firewall(): UciConfig {
     ['netui_vpnclient_set4', 'ipset', { name: 'netui_vpnskip4', family: 'ipv4', match: ['dest_ip'] }],
     ['netui_vpnclient_set6', 'ipset', { name: 'netui_vpnskip6', family: 'ipv6', match: ['dest_ip'] }],
     ['netui_vpnclient_mark4', 'rule', { name: 'netui: skip the VPN (sites)', src: 'lan', dest: '*', ipset: 'netui_vpnskip4', proto: 'all', target: 'MARK', set_mark: '0x1000000/0x1000000' }],
+    ['netui_vpnclient_mark6', 'rule', { name: 'netui: skip the VPN (sites)', src: 'lan', dest: '*', ipset: 'netui_vpnskip6', proto: 'all', target: 'MARK', set_mark: '0x1000000/0x1000000' }],
     ['netui_vpnclient_pass', 'rule', { name: 'netui: skip the VPN', src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', dest_ip: ['203.0.113.0/24'] }],
     ['netui_vpnclient_pass4', 'rule', { name: 'netui: skip the VPN', src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', ipset: 'netui_vpnskip4' }],
     ['netui_vpnclient_pass6', 'rule', { name: 'netui: skip the VPN', src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', ipset: 'netui_vpnskip6' }],
