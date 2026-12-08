@@ -321,7 +321,8 @@ export function VpnPage() {
       }
     >
       <LoadError error={error} />
-      {wg.error && (
+      {/* Missing WireGuard is not a failure: the cards offer Install. */}
+      {wg.error && !noWireguard && (
         <div class="mb-4">
           <Banner tone="warn" role="status">
             Live status unavailable: {wg.error.message}

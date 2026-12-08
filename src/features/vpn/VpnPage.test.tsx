@@ -433,6 +433,8 @@ describe('without WireGuard', () => {
     const service = (await screen.findByRole('heading', { name: /^VPN service\s*Not installed/ })).nextElementSibling as HTMLElement;
     expect(within(service).getByRole('button', { name: 'Install' })).toBeTruthy();
     expect(within(service).queryByRole('button', { name: 'Set Up' })).toBeNull();
+    // Not installed is no error (a 24.10 router showed "Live status unavailable: JSON-RPC -32000").
+    expect(screen.queryByText(/Live status unavailable/)).toBeNull();
   });
 });
 
