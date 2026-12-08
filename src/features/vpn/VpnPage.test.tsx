@@ -7,6 +7,7 @@ import { type } from '../../../test/dom';
 import { applyReviewed, review } from '../../../test/applyFlow';
 import { fakeKey } from '../../../test/fakeReads/vpn';
 import { createServerOps, fwSection } from '../../model/vpn';
+import { createClientOps, parseWgConf, type WgConf } from '../../model/vpnClient';
 import tsRec from '../../../test/fixtures/ubus/dl-wrx36/plain/tailscale.status.json';
 import tunnelRec from '../../../test/fixtures/ubus/dl-wrx36/plain/netui.services.tunnel.json';
 import cloudflaredRec from '../../../test/fixtures/ubus/dl-wrx36/plain/uci.get.cloudflared.json';
@@ -239,6 +240,25 @@ describe('VPN service (the router as a client)', () => {
     expect(router.configs.firewall!.netui_vpnclient_pass).toMatchObject({ dest_ip: ['203.0.113.0/24'], target: 'ACCEPT' });
     expect(await screen.findByText('203.0.113.0/24')).toBeTruthy();
     expect(screen.getByText('Their internet is blocked')).toBeTruthy();
+  });
+
+  it('warns on the card when listed sites are ignored for want of the full DNS package', async () => {
+    const conf = parseWgConf(CONF) as WgConf;
+    const r = router;
+    stageOn(r, createClientOps(conf, { enabled: true, mode: 'all', devices: [], killSwitch: false, skip: ['bank.example.com', '203.0.113.0/24'] }, {
+      network: r.configs.network!,
+      firewall: r.configs.firewall!,
+      dhcp: r.configs.dhcp!,
+    }));
+    r.handle('uci', 'apply', {});
+    seedPackages(r, '', { dnsfull: false });
+    const view = renderApp('#/settings/vpn');
+    expect((await screen.findByText(/sites in the list go through the VPN/)).closest('[role=status]')).toBeTruthy();
+    view.unmount();
+    seedPackages(r, '', { dnsfull: true });
+    renderApp('#/settings/vpn');
+    await screen.findByText(/bank\.example\.com/);
+    expect(screen.queryByText(/sites in the list go through the VPN/)).toBeNull();
   });
 
   it('writes sites for dnsmasq once the full DNS package is there', async () => {

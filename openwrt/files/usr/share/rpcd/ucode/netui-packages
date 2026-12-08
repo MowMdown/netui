@@ -126,6 +126,27 @@ function quote_all(list) {
 	return join(' ', map(list, (p) => `'${p}'`));
 }
 
+// Replace `old` (dnsmasq) with `pkg` on opkg, which cannot swap them in one
+// step. Once `old` is removed the router cannot resolve the package server
+// (it looks names up through dnsmasq), so everything is fetched first: the new
+// package's dependencies installed, both packages downloaded; the swap then
+// installs from those files. opkg exits 0 even when an install fails, so
+// success is read from its database, and a failure puts `old` back.
+function opkg_swap(pkg, old) {
+	const p = `${DIR}/pkgs`;
+	let s = `p=${p}; rm -rf $p; mkdir -p $p\n`;
+	s += `deps=$(opkg info '${pkg}' | sed -n 's/^Depends: //p' | tr ',' '\\n' | sed 's/ *(.*//; s/ //g' | grep -v '^libc$')\n`;
+	s += `[ -z "$deps" ] || opkg install $deps || return 1\n`;
+	s += `(cd $p && opkg download '${pkg}' && opkg download '${old}') >/dev/null || return 1\n`;
+	s += `set -- $p/${pkg}_*.ipk; n=$1; set -- $p/${old}_*.ipk; o=$1\n`;
+	s += `if [ ! -f "$n" ] || [ ! -f "$o" ]; then echo "Could not download ${pkg}."; rm -rf $p; return 1; fi\n`;
+	s += `opkg remove '${old}' || return 1\n`;
+	s += `opkg install "$n"\n`;
+	s += `if [ ! -f /usr/lib/opkg/info/${pkg}.control ]; then echo "Installing ${pkg} failed: putting ${old} back."; opkg install "$o"; [ -x /etc/init.d/${old} ] && /etc/init.d/${old} restart; rm -rf $p; return 1; fi\n`;
+	s += `rm -rf $p\n`;
+	return s;
+}
+
 // The job script. Each step prints a line for the UI; `set -e` is avoided so
 // the exit code of the failing step reaches the exit file.
 function script(mgr, action, addon, a, pkgs) {
@@ -152,11 +173,13 @@ function script(mgr, action, addon, a, pkgs) {
 		else {
 			const old = filter(a.replaces ?? [], installed);
 			const swap = filter(a.swap ?? [], installed);
-			if (length(old) || length(swap))
-				s += `opkg remove ${quote_all([...old, ...swap])} || return 1\n`;
-			s += length(swap)
-				? `opkg install ${quote_all(pkgs)} || { opkg install ${quote_all(swap)}; return 1; }\n`
-				: `opkg install ${quote_all(pkgs)} || return 1\n`;
+			if (length(swap))
+				s += opkg_swap(pkgs[0], swap[0]);
+			else {
+				if (length(old))
+					s += `opkg remove ${quote_all(old)} || return 1\n`;
+				s += `opkg install ${quote_all(pkgs)} || return 1\n`;
+			}
 		}
 		if (a.after)
 			s += `echo "Finishing"\n${a.after}\n`;
