@@ -4,6 +4,7 @@ import { defineConfig, loadEnv } from 'vite';
 import preact from '@preact/preset-vite';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
+import { configDefaults } from 'vitest/config';
 
 // Content Security Policy for built pages (the dev server injects inline
 // scripts, so not there). Scripts and styles only from the router itself;
@@ -72,6 +73,8 @@ export default defineConfig(({ mode }) => {
       environment: 'jsdom',
       globals: true,
       setupFiles: ['./test/setup.ts'],
+      // Against an OpenWrt VM only (scripts/test-vm.sh, test/vm/vitest.config.ts).
+      exclude: [...configDefaults.exclude, 'test/vm/**'],
       // Room for findBy* waits (5 s, test/setup.ts) on a busy machine or CI runner.
       testTimeout: 15_000,
       // Externalized deps would load the real `react` peer instead of preact/compat.

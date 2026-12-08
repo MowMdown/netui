@@ -101,10 +101,11 @@ let t = call('netui.traffic', 'connections');
 check(type(t.r?.text) == 'string' && type(t.r?.partial) == 'bool', 'netui.traffic connections answers', `${t.ms} ms`);
 
 // --- Many LAN hosts ----------------------------------------------------------
-// Fake hosts as lease lines in this container's subnet; none of them exists,
+// Fake hosts as lease lines in this container's (or router's LAN) subnet; none of them exists,
 // so each probe waits for ARP to give up (~3 s), as for a device that left.
 
-const me = split(sh("ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1"), '\n')[0];
+// The container's eth0; on a router (test/vm) its LAN bridge.
+const me = split(sh("for d in eth0 br-lan; do a=$(ip -4 -o addr show dev $d 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1); [ -n \"$a\" ] && { echo $a; break; }; done"), '\n')[0];
 const base = join('.', slice(split(me, '.'), 0, 3));
 const leases = [];
 const HOSTS = 120;
@@ -144,7 +145,8 @@ const renewed = replace(leases[0], /^[0-9]+/, `${time() + 7200}`);
 writefile('/tmp/dhcp.leases', join('', [renewed, ...slice(leases, 1)]));
 check(call('netui.devices', 'discover').r?.unchecked == 1, 'discover checks a host again once its lease is renewed');
 const rescan = call('netui.devices', 'discover', { rescan: true }).r;
-check(rescan?.unchecked == length(leases), 'and every host on rescan', `${rescan?.unchecked} of ${length(leases)} unchecked`);
+// At least every made-up host: on a router (test/vm) real ones on the LAN count too.
+check(rescan?.unchecked >= length(leases), 'and every host on rescan', `${rescan?.unchecked} unchecked, ${length(leases)} made up`);
 // Let the sweep this started finish before the next part.
 for (let i = 0; i < 60 && call('netui.devices', 'discover').r?.scanning; i++)
 	sh('sleep 1');
