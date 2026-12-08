@@ -137,6 +137,9 @@ export function sectionLabelFor(s: UciSection | undefined, section: string, pkg:
   return section;
 }
 
+/** A label after "New": lowercase first letter, unless it starts an abbreviation (IPv6, DHCP). */
+const midSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label);
+
 const SECRET = /(^|_)(key|password|psk|token)$/;
 const shown = (option: string | undefined, value: string | undefined) => (SECRET.test(option ?? '') ? '••••••••' : value);
 
@@ -170,7 +173,7 @@ function ChangeList({
                   <div class="flex gap-2">
                     <Marker kind="add" />
                     <span class="min-w-0 flex-1 font-sans font-medium break-all">
-                      New {sectionTypeLabel(l.value ?? '', pkg).toLowerCase()}
+                      New {midSentence(sectionTypeLabel(l.value ?? '', pkg))}
                       {(() => {
                         const name = l.fields?.find((f) => f.option === 'name' || f.option === 'ssid')?.value;
                         return name ? <span class="text-muted"> "{name}"</span> : null;
