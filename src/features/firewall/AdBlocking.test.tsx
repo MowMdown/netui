@@ -67,11 +67,11 @@ describe('without adblock-fast', () => {
 
   it('says up front when the router has no room for it', async () => {
     resetRouter();
-    seedFreeSpace(router, '', 1536);
+    seedFreeSpace(router, '', 1200);
     const c = await card();
     fireEvent.click(within(c).getByRole('button', { name: 'Install' }));
     const dialog = await screen.findByRole('dialog', { name: 'Install Ad blocking?' });
-    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Not enough storage: Ad blocking needs about 1 MB plus 1 MB to spare, and this router has 1.5 MB free/);
+    expect((await within(dialog).findByRole('alert')).textContent).toMatch(/Not enough storage: Ad blocking needs about 1 MB and a little room to spare, and this router has 1.2 MB free/);
     expect((within(dialog).getByRole('button', { name: 'Install' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

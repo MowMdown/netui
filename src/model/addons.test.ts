@@ -36,11 +36,22 @@ describe('jobError', () => {
   });
 });
 
+describe('jobError on 24.10', () => {
+  it("turns opkg's own refusal into the same sentence", () => {
+    const log = 'Installing libnettle8 (3.9.1-r1) to root...\nCollected errors:\n * verify_pkg_installable: Only have 464kb available on filesystem /overlay, pkg libnettle8 needs 650\n * opkg_install_cmd: Cannot install package libnettle8.\n';
+    const j = { action: 'install', addon: 'dnsfull', packages: ['dnsmasq-full'], started: 0, running: false, exit: 1, log } as const;
+    expect(jobError({ ...j, packages: [...j.packages] })).toBe('Not enough space: needs about 0.6 MB, 0.5 MB free.');
+  });
+});
+
 describe('fits', () => {
-  it('needs the add-on plus 1 MB to spare, as the router does', () => {
-    expect(fits(ADDONS.tunnel, 26 * 1024)).toBe(true);
-    expect(fits(ADDONS.tunnel, 25.9 * 1024)).toBe(false);
-    expect(fits(ADDONS.wol, 1.2 * 1024)).toBe(true);
+  it('needs the add-on plus 256 KB to spare, as the router does', () => {
+    expect(fits(ADDONS.tunnel, 25 * 1024 + 256)).toBe(true);
+    expect(fits(ADDONS.tunnel, 25 * 1024 + 255)).toBe(false);
+    // An 8 MB router with netui on it has about 0.75 MB free: WireGuard fits
+    // (it took 304 KB on the 24.10 bench router), 1 MB extra had refused it.
+    expect(fits(ADDONS.wireguard, 776)).toBe(true);
+    expect(fits(ADDONS.wol, 0.4 * 1024)).toBe(true);
   });
 
   it('counts the smaller version of an add-on that has one', () => {

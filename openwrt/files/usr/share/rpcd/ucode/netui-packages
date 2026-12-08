@@ -126,6 +126,30 @@ function quote_all(list) {
 	return join(' ', map(list, (p) => `'${p}'`));
 }
 
+// Room checks. Spare space on top of what a package needs: JFFS2 and UBIFS
+// already keep their own reserve out of what df reports, so this only has to
+// leave room for settings (1 MB refused every add-on on an 8 MB router).
+const SPARE_KIB = 256;
+
+// Shell helpers for the job script. `room <pkg>...`: KiB opkg would add for
+// these packages and every dependency not installed yet, from the package
+// lists (Installed-Size, uncompressed: on a compressing flash filesystem the
+// real use is lower, WireGuard 304 KiB of a reported 430). One awk pass: each
+// `opkg info` takes seconds on a slow router. `mb <kib>`: one decimal.
+const SH_ROOM = `room() { zcat -f /var/opkg-lists/* 2>/dev/null | awk -v want="$*" '
+BEGIN { while ((getline l < "/usr/lib/opkg/status") > 0) { if (l ~ /^Package: /) { split(l, a, " "); q = a[2] } else if (l ~ /^Status: .* installed/) have[q] = 1 } }
+/^Package: / { p = $2 }
+/^Depends: / { d = $0; sub(/^Depends: /, "", d); deps[p] = d }
+/^Installed-Size: / { size[p] = $2 }
+END { n = split(want, todo, " "); t = 0
+	while (n > 0) { x = todo[n]; n--; if (x in seen) continue; seen[x] = 1; if ((x in have) || !(x in size)) continue; t += size[x]
+		m = split(deps[x], ds, ","); for (i = 1; i <= m; i++) { y = ds[i]; sub(/^ +/, "", y); sub(/[ (|].*/, "", y); if (y != "") { n++; todo[n] = y } } }
+	printf "%d\\n", t / 1024 }'; }
+mb() { awk -v k="$1" 'BEGIN { printf "%.1f", k / 1024 }'; }
+free_kib() { f=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}'); [ -n "$f" ] || f=$(df -k / | awk 'NR==2{print $4}'); echo "$f"; }
+no_room() { echo "Not enough space: needs about $(mb $1) MB, $(mb $2) MB free."; }
+`;
+
 // Replace `old` (dnsmasq) with `pkg` on opkg, which cannot swap them in one
 // step. Once `old` is removed the router cannot resolve the package server
 // (it looks names up through dnsmasq), so everything is fetched first: the new
@@ -150,18 +174,24 @@ function opkg_swap(pkg, old) {
 // The job script. Each step prints a line for the UI; `set -e` is avoided so
 // the exit code of the failing step reaches the exit file.
 function script(mgr, action, addon, a, pkgs) {
-	let s = `#!/bin/sh\ncd ${DIR} || exit 1\necho $$ > pid\nrun() {\n`;
+	let s = `#!/bin/sh\ncd ${DIR} || exit 1\necho $$ > pid\n${SH_ROOM}run() {\n`;
 	if (action == 'install') {
 		s += `echo "Refreshing the package lists"\n`;
 		s += mgr == 'apk' ? `apk update >/dev/null || return 1\n` : `opkg update >/dev/null || return 1\n`;
 		if (mgr == 'apk') {
-			// Room check from apk's own projection; opkg checks space itself.
+			// Room check from apk's own projection.
 			const want = join(' ', [...map(pkgs, (p) => `'${p}'`), ...map(filter(a.replaces ?? [], installed), (p) => `'!${p}'`)]);
 			s += `mib() { sed -n 's/^OK: \\([0-9.]*\\) MiB.*/\\1/p'; }\n`;
 			s += `b=$(apk add --simulate 2>/dev/null | mib); n=$(apk add --simulate ${want} 2>/dev/null | mib)\n`;
-			s += `need=$(awk "BEGIN{d=($n-$b)*1024+1024; printf \\"%d\\", d<0?0:d}")\n`;
-			s += `have=$(df -k /overlay 2>/dev/null | awk 'NR==2{print $4}'); [ -n "$have" ] || have=$(df -k / | awk 'NR==2{print $4}')\n`;
-			s += `if [ "$need" -gt "$have" ]; then echo "Not enough space: needs about $((need / 1024)) MB, $((have / 1024)) MB free."; return 3; fi\n`;
+			s += `need=$(awk "BEGIN{d=($n-$b)*1024+${SPARE_KIB}; printf \\"%d\\", d<0?0:d}")\n`;
+			s += `have=$(free_kib)\n`;
+			s += `if [ "$need" -gt "$have" ]; then no_room $need $have; return 3; fi\n`;
+		}
+		else {
+			// opkg checks each package as it goes, after earlier dependencies
+			// are in: check the whole set first, so nothing is left half done.
+			s += `need=$(( $(room ${quote_all(pkgs)}) + ${SPARE_KIB} )); have=$(free_kib)\n`;
+			s += `if [ "$need" -gt "$have" ]; then no_room $need $have; return 3; fi\n`;
 		}
 		if (a.before == 'portal-off')
 			s += `[ -s /etc/config/opennds ] || printf "config opennds 'setup'\\n\\toption enabled '0'\\n" > /etc/config/opennds\n`;

@@ -72,11 +72,6 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
 };
 
 /**
- * Whether an add-on fits in `freeKib`, by the same rule the router applies
- * before installing (what it needs plus 1 MB to spare). Unknown free space
- * fits: the router still checks.
- */
-/**
  * Config netui itself added for an add-on's feature (not the package's own
  * settings), deleted through apply/rollback before the gateway removes the
  * add-on. Removing it outside netui leaves it; the feature's card offers it.
@@ -93,9 +88,21 @@ export function addonCleanupOps(addon: AddonKey, ctx: { network: UciConfig; fire
   return CLEANUP[addon]?.(ctx) ?? [];
 }
 
+/**
+ * Room left on top of what an add-on needs, KiB: the router's own check uses
+ * the same (netui-packages SPARE_KIB). Flash filesystems keep their reserve out
+ * of the free space they report, so this only leaves room for settings; 1 MB
+ * refused every add-on on an 8 MB router (about 0.75 MB free with netui).
+ */
+export const SPARE_KIB = 256;
+
+/**
+ * Whether an add-on fits in `freeKib`, by the same rule the router applies
+ * before installing. Unknown free space fits: the router still checks.
+ */
 export function fits(info: AddonInfo, freeKib: number | null | undefined): boolean {
   if (freeKib == null) return true;
-  return freeKib >= (info.minMb ?? info.mb) * 1024 + 1024;
+  return freeKib >= (info.minMb ?? info.mb) * 1024 + SPARE_KIB;
 }
 
 /** The step a job is on: its last log line, without apk's progress noise. */
@@ -111,6 +118,12 @@ export function jobStep(job: PackagesJob): string {
 export function jobError(job: PackagesJob): string {
   const space = /Not enough space[^\n]*/.exec(job.log)?.[0];
   if (space) return space;
+  // opkg's own refusal, when its per-package check stops an install.
+  const opkg = /Only have (\d+)kb available on filesystem \S+, pkg \S+ needs (\d+)/.exec(job.log);
+  if (opkg) {
+    const mb = (kb: string) => (Number(kb) / 1024).toFixed(1);
+    return `Not enough space: needs about ${mb(opkg[2]!)} MB, ${mb(opkg[1]!)} MB free.`;
+  }
   const lines = job.log.split('\n').map((l) => l.trim()).filter(Boolean);
   const err = lines.filter((l) => /^ERROR|error|fail|unable|not found/i.test(l)).at(-1);
   if (/Refreshing the package lists$/.test(lines.at(-1) ?? '') || /fetch|network|resolve|DNS|timed out/i.test(err ?? '')) {

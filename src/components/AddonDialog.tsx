@@ -121,8 +121,8 @@ export function AddonDialog({
             )}
             {noRoom ? (
               <Banner tone="bad" role="alert">
-                Not enough storage: {info.label} needs about {info.minMb ?? info.mb} MB plus 1 MB to spare, and{' '}
-                {where ?? 'this router'} has {mb(free!)} free. Removing an add-on you do not use makes room.
+                Not enough storage: {info.label} needs about {info.minMb ?? info.mb} MB and a little room to spare,
+                and {where ?? 'this router'} has {mb(free!)} free. Removing an add-on you do not use makes room.
               </Banner>
             ) : (
               action === 'install' &&
