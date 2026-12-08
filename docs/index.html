@@ -260,7 +260,7 @@
       <figure><img src="screenshots/insights.png" width="1440" height="620" loading="lazy" alt="Insights"><figcaption><b>Insights.</b> Channel utilization, nearby networks per channel and a channel suggestion.</figcaption></figure>
       <figure><img src="screenshots/usage.png" width="1440" height="900" loading="lazy" alt="Usage history"><figcaption><b>Usage history.</b> Download and upload per device and per application, month by month.</figcaption></figure>
       <figure><img src="screenshots/internet.png" width="1440" height="900" loading="lazy" alt="Internet settings, warning about carrier-grade NAT"><figcaption><b>Internet.</b> Your connection, with a warning when the provider shares its address (carrier-grade NAT), a second line for failover, and speed tests.</figcaption></figure>
-      <figure><img src="screenshots/vpn.png" width="1440" height="900" loading="lazy" alt="VPN settings"><figcaption><b>VPN.</b> A WireGuard server and its clients, Tailscale, and a VPN service for chosen devices that blocks their internet if the tunnel drops.</figcaption></figure>
+      <figure><img src="screenshots/vpn.png" width="1440" height="900" loading="lazy" alt="VPN settings"><figcaption><b>VPN.</b> A WireGuard server and its clients, Tailscale, and a VPN service with a kill switch and sites that skip it.</figcaption></figure>
       <figure><img src="screenshots/ad-blocking.png" width="1440" height="900" loading="lazy" alt="Ad blocking"><figcaption><b>Ad blocking and content filtering</b> for every device on the network.</figcaption></figure>
       <figure><img src="screenshots/diagnostics.png" width="1440" height="900" loading="lazy" alt="Diagnostics"><figcaption><b>Diagnostics.</b> A one-click connection check that says what to fix, plus ping, traceroute and DNS lookup from the router.</figcaption></figure>
       <figure><img src="screenshots/system.png" width="1440" height="900" loading="lazy" alt="System settings"><figcaption><b>System.</b> Firmware updates built with your add-ons, and backup and restore.</figcaption></figure>
@@ -282,6 +282,7 @@
         <tr><td>Ad blocking</td><td><code>adblock-fast</code></td></tr>
         <tr><td>Guest sign-in page</td><td><code>opennds</code></td></tr>
         <tr><td>VPN server, VPN service</td><td><code>luci-proto-wireguard</code></td></tr>
+        <tr><td>Sites that skip the VPN service</td><td><code>dnsmasq-full</code></td></tr>
         <tr><td>Tailscale</td><td><code>tailscale</code></td></tr>
         <tr><td>Cloudflare Tunnel</td><td><code>cloudflared</code></td></tr>
         <tr><td>DNS over HTTPS</td><td><code>https-dns-proxy</code></td></tr>

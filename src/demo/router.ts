@@ -937,6 +937,7 @@ export class DemoRouter {
     if (!(addon in ADDONS)) return { error: 'unknown add-on' };
     if (n.packagesJob && jobLog(n.packagesJob).running) return { error: 'Another install is still running.' };
     if (action === 'remove' && addon === 'mesh') return { error: 'The full WiFi package cannot be removed.' };
+    if (action === 'remove' && addon === 'dnsfull') return { error: 'this add-on cannot be removed from netui' };
     const pkg = PACKAGE_NAMES[addon];
     const steps: [number, string][] =
       action === 'install'
@@ -1543,6 +1544,7 @@ const PACKAGE_NAMES: Record<AddonKey, string> = {
   tunnel: 'cloudflared',
   mesh: 'wpad-mbedtls',
   https: 'luci-ssl',
+  dnsfull: 'dnsmasq-full',
 };
 
 /** Neighboring networks: a handful, at the strengths and channels of a block of flats. */

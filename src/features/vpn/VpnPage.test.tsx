@@ -11,6 +11,7 @@ import tsRec from '../../../test/fixtures/ubus/dl-wrx36/plain/tailscale.status.j
 import tunnelRec from '../../../test/fixtures/ubus/dl-wrx36/plain/netui.services.tunnel.json';
 import cloudflaredRec from '../../../test/fixtures/ubus/dl-wrx36/plain/uci.get.cloudflared.json';
 import type { UciConfig } from '../../api/types';
+import { seedPackages } from '../../../test/fakeReads/packages';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
 
@@ -204,6 +205,55 @@ describe('VPN service (the router as a client)', () => {
     expect(await screen.findByText('All devices')).toBeTruthy();
     // The private key only went to the router: never into the page after setup.
     expect(document.body.textContent).not.toContain(fakeKey('CLIENT'));
+  });
+
+  it('says what it can do before it is set up', async () => {
+    renderApp('#/settings/vpn');
+    await screen.findByRole('button', { name: 'Set Up' });
+    expect(document.body.textContent).toMatch(/block their internet if the VPN goes down/);
+    expect(document.body.textContent).toMatch(/skip the VPN/);
+  });
+
+  it('lets sites and addresses skip the VPN, asking for the full DNS package for sites', async () => {
+    seedPackages(router, '', { dnsfull: false });
+    renderApp('#/settings/vpn');
+    fireEvent.click(await screen.findByRole('button', { name: 'Set Up' }));
+    const drawer = await screen.findByRole('complementary');
+    fireEvent.input(within(drawer).getByLabelText('Configuration'), { target: { value: CONF } });
+    const list = within(drawer).getByLabelText('Skip the VPN for');
+    fireEvent.input(list, { target: { value: 'nope' } });
+    expect((await within(drawer).findByRole('alert')).textContent).toMatch(/"nope" is not/);
+    expect((within(drawer).getByRole('button', { name: 'Set Up' }) as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.input(list, { target: { value: 'bank.example.com\n203.0.113.0/24' } });
+    expect((await within(drawer).findByRole('status')).textContent).toMatch(/full DNS package/);
+    expect(within(drawer).getByRole('button', { name: 'Install' })).toBeTruthy();
+    expect((within(drawer).getByRole('button', { name: 'Set Up' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Addresses alone need nothing more.
+    fireEvent.input(list, { target: { value: '203.0.113.0/24' } });
+    fireEvent.click(within(drawer).getByRole('switch', { name: /Block the internet/ }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Set Up' }));
+    await applyReviewed();
+    expect(router.configs.network!.netui_vpnclient_skip0).toMatchObject({ dest: '203.0.113.0/24', lookup: 'main' });
+    expect(router.configs.firewall!.netui_vpnclient_pass).toMatchObject({ dest_ip: ['203.0.113.0/24'], target: 'ACCEPT' });
+    expect(await screen.findByText('203.0.113.0/24')).toBeTruthy();
+    expect(screen.getByText('Their internet is blocked')).toBeTruthy();
+  });
+
+  it('writes sites for dnsmasq once the full DNS package is there', async () => {
+    seedPackages(router, '', { dnsfull: true });
+    renderApp('#/settings/vpn');
+    fireEvent.click(await screen.findByRole('button', { name: 'Set Up' }));
+    const drawer = await screen.findByRole('complementary');
+    fireEvent.input(within(drawer).getByLabelText('Configuration'), { target: { value: CONF } });
+    fireEvent.input(within(drawer).getByLabelText('Skip the VPN for'), { target: { value: 'https://bank.example.com/login' } });
+    expect(within(drawer).queryByText(/full DNS package/)).toBeNull();
+    expect(within(drawer).getByText(/use the router for DNS/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Set Up' }));
+    await applyReviewed();
+    expect(router.configs.dhcp!.netui_vpnclient_skip).toMatchObject({ domain: ['bank.example.com'] });
+    expect(await screen.findByText('bank.example.com')).toBeTruthy();
   });
 });
 

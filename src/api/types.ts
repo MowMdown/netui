@@ -837,7 +837,8 @@ export type AddonKey =
   | 'tailscale'
   | 'tunnel'
   | 'mesh'
-  | 'https';
+  | 'https'
+  | 'dnsfull';
 
 export interface PackagesJob {
   action: 'install' | 'remove';

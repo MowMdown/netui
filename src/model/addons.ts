@@ -63,6 +63,12 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
     mb: 0.7,
     note: 'WiFi restarts once: devices drop off for about a minute and reconnect.',
   },
+  dnsfull: {
+    label: 'Full DNS package (sites that skip the VPN)',
+    description: 'Replaces the basic DNS and DHCP software with the full one, which can send chosen sites around the VPN.',
+    mb: 1.5,
+    note: 'DNS and DHCP restart once: devices may not find sites for a few seconds.',
+  },
 };
 
 /**

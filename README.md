@@ -98,7 +98,7 @@ OpenWrt 24.10, a router without internet access or adding access points, see
 | ![An access point's panel](docs/screenshots/access-point.png) **An access point's panel**: its firmware, add-ons, radios (channel and power per access point) and WiFi clients | ![WiFi settings](docs/screenshots/wifi.png) **WiFi**: SSIDs, radios with live utilization and noise, wireless mesh, client steering |
 | ![Client details](docs/screenshots/client-connections.png) **Client devices**: live activity, usage and open connections per client | ![Insights](docs/screenshots/insights.png) **Insights**: channel utilization, nearby networks per channel and a channel suggestion |
 | ![Usage history](docs/screenshots/usage.png) **Usage history**: download and upload per device and per application, by month | ![Internet](docs/screenshots/internet.png) **Internet**: the WAN with a warning when the provider shares its address (carrier-grade NAT), a second connection for failover, speed tests |
-| ![VPN](docs/screenshots/vpn.png) **VPN**: a WireGuard server and its clients, Tailscale, and a VPN service for chosen devices that blocks their internet if the tunnel drops | ![Ad blocking](docs/screenshots/ad-blocking.png) **Ad blocking and content filtering** for every device on the network |
+| ![VPN](docs/screenshots/vpn.png) **VPN**: a WireGuard server and its clients, Tailscale, and a VPN service with a kill switch and sites that skip it | ![Ad blocking](docs/screenshots/ad-blocking.png) **Ad blocking and content filtering** for every device on the network |
 | ![Diagnostics](docs/screenshots/diagnostics.png) **Diagnostics**: a one-click connection check that says what to fix, plus ping, traceroute and DNS lookup from the router | ![System](docs/screenshots/system.png) **System**: firmware updates built with your add-ons, backup and restore |
 | ![Add-ons](docs/screenshots/addons.png) **Add-ons**: optional features installed from netui after a check that there is room; admins and read-only users | <img src="docs/screenshots/mobile.png" alt="On a phone" height="300"> <img src="docs/screenshots/setup.png" alt="First-run setup on a phone" height="300"> **On a phone**: the same UI with a bottom tab bar. On a new router, **Set Up** turns the WiFi on and ends with a QR code to join it |
 
@@ -336,6 +336,7 @@ too.
 | Multi-WAN (failover, load balancing) | `mwan3` | Settings → Internet |
 | Speed test | `librespeed-cli` (8 MB) or the much smaller `speedtestcpp` | Settings → Internet, Dashboard |
 | WireGuard VPN server, VPN service (the router as a client) | `luci-proto-wireguard` | Settings → VPN |
+| Sites that skip the VPN service | `dnsmasq-full` (replaces `dnsmasq`) | Settings → VPN |
 | Tailscale (remote access without a public address) | `tailscale` (26 MB) | Settings → VPN |
 | Cloudflare Tunnel (publish a website or app without a public address) | `cloudflared` (25 MB) | Settings → VPN |
 | DNS over HTTPS | `https-dns-proxy` | Settings → Routing & DNS |
@@ -368,7 +369,10 @@ A few notes:
   (or the network) once; until then new WireGuard interfaces stay down.
 - **VPN service** sends all devices, or chosen ones, through a VPN provider
   from its WireGuard configuration file, with an optional kill switch that
-  blocks their internet while the tunnel is down.
+  blocks their internet while the tunnel is down. Addresses and networks can
+  skip the VPN; sites (by name) need `dnsmasq-full`, which the Full DNS
+  package add-on swaps in for the stock dnsmasq (DNS and DHCP restart once;
+  not removable from netui, since that would leave no DHCP).
 - **Tailscale** reaches home even behind carrier-grade NAT, with no port
   open: sign in with a Tailscale account, then optionally share the home
   networks and offer the router as an exit node (approve both in the

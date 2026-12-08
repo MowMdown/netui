@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import type { InterfaceDump, UciConfig, WgInstances } from '../../api/types';
+import { useUci } from '../../api/queries';
+import { usePackages } from '../../api/packages';
 import { useApply } from '../../api/useApply';
 import { displayName } from '../../model/clients';
 import { useClients } from '../../model/hooks';
@@ -10,6 +12,8 @@ import {
   editClientOps,
   normalizeVpnClient,
   parseWgConf,
+  skipError,
+  skipsSites,
   validateClient,
   type ClientDraft,
   type ClientMode,
@@ -38,9 +42,11 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
   const apply = useApply();
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const dhcpQuery = useUci('dhcp');
+  const dhcp = dhcpQuery.data;
   const client = useMemo(
-    () => normalizeVpnClient(network, firewall, dump, wg, nowS),
-    [network, firewall, dump, wg, nowS],
+    () => normalizeVpnClient(network, firewall, dump, wg, nowS, dhcp),
+    [network, firewall, dump, wg, nowS, dhcp],
   );
   const { clients } = useClients();
   const macOf = (ip: string) => clients.find((c) => c.ip === ip)?.mac;
@@ -62,14 +68,15 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           <div class="flex flex-wrap items-center gap-4">
             <p class="min-w-0 flex-1 text-muted">
               Send your network’s internet traffic through a VPN provider, for privacy or to appear in another country.
-              Your provider gives you a WireGuard configuration file.
+              Choose all devices or just some, block their internet if the VPN goes down, and let chosen sites and
+              addresses skip the VPN. Your provider gives you a WireGuard configuration file.
               {noWireguard && ' WireGuard is not installed yet: install it, then restart the router.'}
             </p>
             {/* Until WireGuard is there, installing it is the only thing to do. */}
             {noWireguard ? (
               <InstallAddon addon="wireguard" />
             ) : (
-              <Button variant="primary" onClick={() => setOpen(true)} disabled={apply.busy}>
+              <Button variant="primary" onClick={() => setOpen(true)} disabled={apply.busy || !dhcp}>
                 Set Up
               </Button>
             )}
@@ -90,15 +97,16 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
               <Toggle
                 label="VPN service on"
                 checked={client.enabled}
-                disabled={apply.busy}
+                disabled={apply.busy || !dhcp}
                 onChange={(enabled) =>
+                  dhcp &&
                   void apply.start(
-                    editClientOps(client, { ...clientDraft(client, macOf), enabled }, { network, firewall }),
+                    editClientOps(client, { ...clientDraft(client, macOf), enabled }, { network, firewall, dhcp }),
                     PLAN,
                   )
                 }
               />
-              <Button onClick={() => setOpen(true)} disabled={apply.busy}>
+              <Button onClick={() => setOpen(true)} disabled={apply.busy || !dhcp}>
                 Edit
               </Button>
             </>
@@ -124,16 +132,18 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
                     ? 'Their internet is blocked'
                     : 'They go out directly',
               ],
+              ['Skip the VPN', client.skip.length ? skipSummary(client.skip) : 'Nothing'],
               ['Address in the VPN', client.address && <span class="font-mono text-xs">{client.address}</span>],
             ]}
           />
         </Card>
       )}
-      {open && (
+      {open && dhcp && (
         <ClientDrawer
           client={client}
           network={network}
           firewall={firewall}
+          dhcp={dhcp}
           clients={clients
             .filter((c) => c.ip)
             .map((c) => ({ ip: c.ip!, mac: c.mac, name: displayName(c), fixed: !!c.reservation?.ip }))}
@@ -151,7 +161,7 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           onClose={() => setRemoving(false)}
           onConfirm={() => {
             setRemoving(false);
-            void apply.start(deleteClientOps({ network, firewall }), PLAN);
+            if (dhcp) void apply.start(deleteClientOps({ network, firewall, dhcp }), PLAN);
           }}
         >
           <p class="text-muted">
@@ -162,6 +172,19 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
     </>
   );
 }
+
+/** The first few entries, and how many more. */
+function skipSummary(skip: string[]): string {
+  const shown = skip.slice(0, 3).join(', ');
+  return skip.length > 3 ? `${shown} and ${skip.length - 3} more` : shown;
+}
+
+/** One entry per line (commas and spaces work too). */
+const splitSkip = (text: string) =>
+  text
+    .split(/[\s,]+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
 
 interface Choice {
   ip: string;
@@ -174,6 +197,7 @@ function ClientDrawer({
   client,
   network,
   firewall,
+  dhcp,
   clients,
   onRemove,
   onClose,
@@ -181,6 +205,7 @@ function ClientDrawer({
   client?: VpnClient;
   network: UciConfig;
   firewall: UciConfig;
+  dhcp: UciConfig;
   clients: Choice[];
   onRemove: () => void;
   onClose: () => void;
@@ -191,15 +216,20 @@ function ClientDrawer({
   const [draft, setDraft] = useState<ClientDraft>(() =>
     client
       ? clientDraft(client, (ip) => clients.find((c) => c.ip === ip)?.mac)
-      : { enabled: true, mode: 'all', devices: [], killSwitch: false },
+      : { enabled: true, mode: 'all', devices: [], killSwitch: false, skip: [] },
   );
+  const [skipText, setSkipText] = useState(() => draft.skip.join('\n'));
+  // Unknown (an older router, or still loading): the router decides.
+  const fullDns = usePackages().data?.addons.dnsfull?.installed;
+  const needsDns = skipsSites(draft) && fullDns === false;
   const parsed = text.trim() ? parseWgConf(text) : undefined;
   const conf = parsed && !('error' in parsed) ? (parsed as WgConf) : undefined;
   const confError = parsed && 'error' in parsed ? parsed.error : undefined;
-  const deviceError = validateClient(draft);
-  const ctx = { network, firewall };
+  const draftError = validateClient(draft);
+  const listError = skipError(draft.skip);
+  const ctx = { network, firewall, dhcp };
   const ops = conf ? createClientOps(conf, draft, ctx) : client ? editClientOps(client, draft, ctx) : [];
-  const ready = !deviceError && !confError && (client ? ops.length > 0 : !!conf);
+  const ready = !draftError && !confError && !needsDns && (client ? ops.length > 0 : !!conf);
 
   const toggle = (c: Choice, on: boolean) =>
     setDraft((d) => ({
@@ -296,7 +326,10 @@ function ClientDrawer({
             ]}
           />
           {draft.mode === 'all' ? (
-            <p class="text-xs text-muted">Everything goes through the VPN, the router’s own traffic too.</p>
+            <p class="text-xs text-muted">
+              Everything on the LAN goes through the VPN, the router’s own traffic too. Other networks, such as a guest
+              network, go out directly.
+            </p>
           ) : (
             <>
               <p class="text-xs text-muted">
@@ -323,8 +356,44 @@ function ClientDrawer({
                   );
                 })}
               </ul>
-              {deviceError && <p class="text-xs text-bad">{deviceError}</p>}
+              {draft.devices.length === 0 && <p class="text-xs text-bad">{draftError}</p>}
             </>
+          )}
+        </section>
+        <section class="space-y-2">
+          <h3 class="font-medium">Skip the VPN for</h3>
+          <p class="text-xs text-muted">
+            Sites and addresses that go out directly, for example a bank or a streaming service that blocks VPNs, or a
+            work network. One per line: a site like example.com (its subdomains too), an address, or a network like
+            203.0.113.0/24.
+          </p>
+          <textarea
+            class="input h-28 font-mono text-xs"
+            aria-label="Skip the VPN for"
+            placeholder={'example.com\n203.0.113.0/24'}
+            value={skipText}
+            onInput={(e) => {
+              const text = e.currentTarget.value;
+              setSkipText(text);
+              setDraft((d) => ({ ...d, skip: splitSkip(text) }));
+            }}
+          />
+          {listError && (
+            <p class="text-xs text-bad" role="alert">
+              {listError}
+            </p>
+          )}
+          {needsDns ? (
+            <Banner tone="warn" role="status" actions={<InstallAddon addon="dnsfull" />}>
+              Sites need the full DNS package: install it, or list addresses only.
+            </Banner>
+          ) : (
+            skipsSites(draft) && (
+              <p class="text-xs text-muted">
+                Sites work for devices that use the router for DNS (most do). A device that looked a site up before
+                keeps using the VPN for it until it looks it up again, usually within minutes.
+              </p>
+            )
           )}
         </section>
         <ToggleRow

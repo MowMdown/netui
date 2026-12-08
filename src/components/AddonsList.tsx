@@ -6,8 +6,8 @@ import { ADDONS } from '../model/addons';
 import { AddonDialog } from './AddonDialog';
 import { Button, Pill, Spinner } from './ui';
 
-/** Never offered for removal: netui would break (mesh) or lose its updates. */
-const KEEP: AddonKey[] = ['mesh', 'https'];
+/** Never offered for removal: WiFi (mesh), DNS and DHCP (dnsfull) or netui's own access (https) would break. */
+const KEEP: AddonKey[] = ['mesh', 'https', 'dnsfull'];
 
 /**
  * Every optional feature and whether its package is installed, with Install

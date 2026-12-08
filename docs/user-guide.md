@@ -532,10 +532,20 @@ your account).
 → Set Up** sends your home's internet traffic through a VPN provider, for
 privacy or to appear in another country. Download a **WireGuard**
 configuration file from your provider (choose a server location there) and
-load it. Choose **All devices** or only **Chosen devices** (give them fixed
-addresses first), and turn on **Block the internet if the VPN is down** if
-nothing should ever go out without it. After installing WireGuard for the
-first time, restart the router once.
+load it. Choose **All devices** (everything on the LAN, and the router
+itself; other networks such as a guest network go out directly) or only
+**Chosen devices** (give them fixed addresses first), and turn on **Block the
+internet if the VPN is down** if nothing should ever go out without it. After
+installing WireGuard for the first time, restart the router once.
+
+**Skip the VPN for** lists sites and addresses that go out directly, for
+example a bank or a streaming service that blocks VPNs, or a work network:
+one per line, a site like `example.com` (its subdomains too), an address, or
+a network like `203.0.113.0/24`. They still work while the VPN is down, even
+with the block on. Sites need the **Full DNS package** add-on (about 1.5 MB;
+DNS and DHCP restart once while it installs), and work for devices that ask
+the router for DNS, which most do. A device that looked a site up before
+uses the VPN for it until it looks it up again, usually within minutes.
 
 ## 12. Keeping an eye on things
 

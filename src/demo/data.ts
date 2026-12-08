@@ -154,6 +154,38 @@ function network(): UciConfig {
         },
       ],
     ),
+    // The router as a client of a VPN service (model/vpnClient.ts layout):
+    // all devices, a kill switch, and a site and a network that skip it.
+    [
+      'vpnclient',
+      'interface',
+      {
+        proto: 'wireguard',
+        private_key: 'oN4tE5xA7mP1qR3sT6uV8wY0zB2cD4fG6hJ8kL0mN2o=',
+        addresses: ['10.64.12.7/32'],
+        netui_dns: ['10.64.0.1'],
+        dns: ['10.64.0.1'],
+      },
+    ],
+    [
+      'netui_vpnclient_peer',
+      'wireguard_vpnclient',
+      {
+        description: 'VPN service',
+        public_key: 'Pv7Lm2Qx9Rt4Wz6Yb1Nc3Kd5Hf8Jg0Ss2Ue4Ia6Oo8=',
+        endpoint_host: 'nl.vpn.example.net',
+        endpoint_port: '51820',
+        allowed_ips: ['0.0.0.0/0'],
+        route_allowed_ips: '0',
+        persistent_keepalive: '25',
+      },
+    ],
+    ['netui_vpnclient_skip0', 'rule', { dest: '203.0.113.0/24', lookup: 'main', priority: '5300' }],
+    ['netui_vpnclient_skipmark', 'rule', { mark: '0x1000000/0x1000000', lookup: 'main', priority: '5300' }],
+    ['netui_vpnclient_route', 'route', { interface: 'vpnclient', target: '0.0.0.0/0', table: '51' }],
+    ['netui_vpnclient_main', 'rule', { lookup: 'main', suppress_prefixlength: '0', priority: '5310' }],
+    ['netui_vpnclient_all', 'rule', { in: 'lan', lookup: '51', priority: '5320' }],
+    ['netui_vpnclient_self', 'rule', { in: 'loopback', lookup: '51', priority: '5320' }],
   ]);
 }
 
@@ -199,6 +231,15 @@ function firewall(): UciConfig {
     ['netui_wg0_wan', 'forwarding', { src: 'wg0', dest: 'wan' }],
     ['netui_wg0_lan', 'forwarding', { src: 'wg0', dest: 'lan' }],
     ['netui_wg0_port', 'rule', { name: 'netui: VPN wg0', src: 'wan', proto: 'udp', dest_port: '51820', target: 'ACCEPT' }],
+    ['netui_vpnclient_zone', 'zone', { name: 'vpnclient', network: ['vpnclient'], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: '1', mtu_fix: '1' }],
+    ['netui_vpnclient_lan', 'forwarding', { src: 'lan', dest: 'vpnclient' }],
+    ['netui_vpnclient_set4', 'ipset', { name: 'netui_vpnskip4', family: 'ipv4', match: ['dest_ip'] }],
+    ['netui_vpnclient_set6', 'ipset', { name: 'netui_vpnskip6', family: 'ipv6', match: ['dest_ip'] }],
+    ['netui_vpnclient_mark4', 'rule', { name: 'netui: skip the VPN (sites)', src: 'lan', dest: '*', ipset: 'netui_vpnskip4', proto: 'all', target: 'MARK', set_mark: '0x1000000/0x1000000' }],
+    ['netui_vpnclient_pass', 'rule', { name: 'netui: skip the VPN', src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', dest_ip: ['203.0.113.0/24'] }],
+    ['netui_vpnclient_pass4', 'rule', { name: 'netui: skip the VPN', src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', ipset: 'netui_vpnskip4' }],
+    ['netui_vpnclient_pass6', 'rule', { name: 'netui: skip the VPN', src: 'lan', dest: 'wan', proto: 'all', target: 'ACCEPT', ipset: 'netui_vpnskip6' }],
+    ['netui_vpnclient_kill', 'rule', { name: 'netui: VPN kill switch', src: 'lan', dest: 'wan', proto: 'all', target: 'REJECT' }],
     ['@redirect', 'redirect', { name: 'Game server', target: 'DNAT', src: 'wan', dest: 'lan', proto: ['tcp', 'udp'], src_dport: '25565', dest_ip: '192.168.1.103' }],
     ['@redirect', 'redirect', { name: 'Photo library', target: 'DNAT', src: 'wan', dest: 'lan', proto: ['tcp'], src_dport: '8443', dest_ip: '192.168.1.102', dest_port: '443', enabled: '0' }],
   ]);
@@ -231,6 +272,7 @@ function dhcp(): UciConfig {
     ['lan', 'dhcp', { interface: 'lan', start: '100', limit: '150', leasetime: '12h', dhcpv4: 'server', dhcpv6: 'server', ra: 'server', ra_slaac: '1', ra_flags: ['managed-config', 'other-config'] }],
     ['iot', 'dhcp', { interface: 'iot', start: '100', limit: '150', leasetime: '12h' }],
     ['wan', 'dhcp', { interface: 'wan', ignore: '1' }],
+    ['netui_vpnclient_skip', 'ipset', { name: ['netui_vpnskip4', 'netui_vpnskip6'], domain: ['bank.example.com'] }],
     ['odhcpd', 'odhcpd', { maindhcp: '0', leasefile: '/tmp/hosts/odhcpd', leasetrigger: '/usr/sbin/odhcpd-update', loglevel: '4' }],
     ['@host', 'host', { name: 'nas', mac: ['90:09:D0:00:53:12'], ip: '192.168.1.102' }],
     ['@host', 'host', { name: 'game-console', mac: ['5C:0C:E6:00:53:13'], ip: '192.168.1.103' }],
@@ -359,6 +401,7 @@ export const INSTALLED: Record<AddonKey, boolean> = {
   tunnel: false,
   mesh: false,
   https: true,
+  dnsfull: true,
 };
 
 /** The UCI config each add-on brings. */
