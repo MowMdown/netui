@@ -15,7 +15,7 @@
 // index.json plus one file per distinct config state under blobs/, named by
 // a hash, so a package that did not change between entries is stored once.
 // The oldest entries go once there are more than MAX_ENTRIES or the blobs
-// take more than MAX_BYTES; flash is small on many routers.
+// take more than budget(): MAX_BYTES, or less on a router short of flash.
 //
 // Configs are read with the uci module from /etc/config without anyone's
 // staged changes (an empty save directory). rpcd runs this plugin in its own
@@ -24,7 +24,7 @@
 'use strict';
 
 import { cursor } from 'uci';
-import { readfile, writefile, rename, unlink, mkdir, stat, lsdir, access, chmod } from 'fs';
+import { readfile, writefile, rename, unlink, mkdir, stat, lsdir, access, chmod, popen } from 'fs';
 
 const DIR = '/etc/netui/history';
 const BLOBS = `${DIR}/blobs`;
@@ -100,6 +100,17 @@ function latest(idx) {
 	return out;
 }
 
+// Flash the history may use: at most MAX_BYTES, and at most a quarter of what
+// it and the free space add up to. An 8 MB router has about 0.5 MB free with
+// netui installed, and a full flash would stop any setting from being saved.
+function budget(used) {
+	const p = popen('df -k /etc/netui 2>/dev/null');
+	const out = p ? p.read('all') : null;
+	p?.close();
+	const m = match(out ?? '', /\n\S+\s+\d+\s+\d+\s+(\d+)/);
+	return m ? min(MAX_BYTES, int((+m[1] * 1024 + used) / 4)) : MAX_BYTES;
+}
+
 function prune(idx) {
 	const size = () => {
 		let n = 0;
@@ -121,7 +132,8 @@ function prune(idx) {
 	while (length(idx.entries) > MAX_ENTRIES)
 		shift(idx.entries);
 	gc();
-	while (length(idx.entries) > 1 && size() > MAX_BYTES) {
+	const limit = budget(size());
+	while (length(idx.entries) > 1 && size() > limit) {
 		shift(idx.entries);
 		gc();
 	}
