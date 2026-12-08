@@ -48,8 +48,8 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
     () => normalizeVpnClient(network, firewall, dump, wg, nowS, dhcp),
     [network, firewall, dump, wg, nowS, dhcp],
   );
-  // Sites listed but the full DNS package gone (a firmware image flashed by
-  // hand brings back the stock dnsmasq, which ignores them).
+  // Sites listed but the full DNS package gone (removed by hand, or a firmware
+  // image flashed by hand brought back the stock dnsmasq, which ignores them).
   const packages = usePackages();
   const sitesIgnored = !!client && skipsSites(client) && packages.data?.addons.dnsfull?.installed === false;
   const { clients } = useClients();
@@ -143,8 +143,8 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           {sitesIgnored && (
             <div class="pt-4">
               <Banner tone="warn" role="status" actions={<InstallAddon addon="dnsfull" />}>
-                The sites in the list go through the VPN: the full DNS package is not installed (a firmware update can
-                remove it). Addresses and networks are still skipped.
+                The sites in the list go through the VPN: the full DNS package is no longer installed. Addresses and
+                networks are still skipped.
               </Banner>
             </div>
           )}

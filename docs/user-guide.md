@@ -547,6 +547,17 @@ DNS and DHCP restart once while it installs), and work for devices that ask
 the router for DNS, which most do. A device that looked a site up before
 uses the VPN for it until it looks it up again, usually within minutes.
 
+netui never removes the Full DNS package: without it the router has no DHCP
+or DNS. If it is removed by hand, or a firmware image flashed by hand leaves
+it out, netui says so on the VPN service card (sites then go through the VPN;
+addresses and networks still skip it) and offers to install it again. To go
+back to the standard version yourself over ssh, replace it in one step; the
+router looks names up through it, so it cannot download anything once it is
+gone:
+
+- OpenWrt 25.12: `apk add dnsmasq '!dnsmasq-full'`
+- OpenWrt 24.10: `cd /tmp && opkg update && opkg download dnsmasq && opkg remove dnsmasq-full && opkg install /tmp/dnsmasq_*.ipk`
+
 ## 12. Keeping an eye on things
 
 - **Dashboard:** internet status and speed, the router's health, the last
