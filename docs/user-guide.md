@@ -536,7 +536,19 @@ load it. Choose **All devices** (everything on the LAN, and the router
 itself; other networks such as a guest network go out directly) or only
 **Chosen devices** (give them fixed addresses first), and turn on **Block the
 internet if the VPN is down** if nothing should ever go out without it. After
-installing WireGuard for the first time, restart the router once.
+installing WireGuard for the first time, restart the router once. Some
+providers' files leave the private key for you to fill in (a placeholder such
+as `<insert your private key here>`): create a key pair on the provider's
+website, which shows the private key once, and paste it into the
+`PrivateKey` line.
+
+IPv6 never goes around the VPN. If your provider's file carries IPv6, IPv6
+goes through the VPN like everything else (for all devices). If it carries
+only IPv4, IPv6 is blocked while the VPN is on and devices use IPv4 instead;
+chosen devices' IPv6 is always blocked while it is on, since only their IPv4
+goes through it. The VPN service card says which applies. A VPN service set
+up with netui 0.4 or earlier still lets IPv6 go around it until you open it
+with **Edit** and apply the changes once; the card says so until then.
 
 **Skip the VPN for** lists sites and addresses that go out directly, for
 example a bank or a streaming service that blocks VPNs, or a work network:

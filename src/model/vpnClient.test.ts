@@ -87,6 +87,8 @@ describe('parseWgConf', () => {
       /more than one/,
     );
     expect(err(CONF.replace(PRIV, 'short'))).toMatch(/PrivateKey/);
+    // As some providers hand files out: a placeholder where the key goes.
+    expect(err(CONF.replace(PRIV, '<insert_your_private_key_here>'))).toMatch(/no private key yet, only a placeholder/);
     expect(err(CONF.replace('vpn.example.net:51820', 'vpn.example.net'))).toMatch(/Endpoint/);
   });
 });
@@ -475,5 +477,21 @@ describe('where IPv6 goes, from the rules on the router', () => {
     expect(v.ipv6Route).toBe('direct');
     s = staged(s, editClientOps(v, clientDraft(v, () => undefined), s));
     expect(read(s).ipv6Route).toBe('blocked');
+  });
+});
+
+describe('IPv6 masquerading into the tunnel', () => {
+  it('masquerades IPv6 only for a tunnel that carries it, and adds it to an older setup', () => {
+    const c = wrx();
+    const v6 = staged(c, createClientOps(conf(), ALL, c));
+    expect(v6.firewall.netui_vpnclient_zone).toMatchObject({ masq: '1', masq6: '1' });
+    const v4conf = parseWgConf(CONF.replace(', ::/0', '').replace(', fd00:66::2/128', '')) as WgConf;
+    expect(staged(c, createClientOps(v4conf, ALL, c)).firewall.netui_vpnclient_zone!.masq6).toBeUndefined();
+    // An IPv6 tunnel set up before masq6: the next edit adds it (LAN devices' IPv6 was dropped by the provider).
+    const old = staged(v6, [{ op: 'unset', config: 'firewall', section: 'netui_vpnclient_zone', options: ['masq6'] }]);
+    const v = normalizeVpnClient(old.network, old.firewall, undefined, undefined, 0, old.dhcp)!;
+    expect(editClientOps(v, clientDraft(v, () => undefined), old)).toEqual([
+      { op: 'set', config: 'firewall', section: 'netui_vpnclient_zone', values: { masq6: '1' } },
+    ]);
   });
 });

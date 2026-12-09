@@ -21,6 +21,8 @@ mkdir -p $W
 say() { echo "--- $*"; }
 
 say "network"
+# Docker turns IPv6 off in containers; the IPv6 tunnel test needs it.
+sysctl -qw net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0 net.ipv6.conf.lo.disable_ipv6=0
 ip link add br0 type bridge
 ip addr add 192.168.1.2/24 dev br0
 ip link set br0 up
@@ -42,6 +44,7 @@ say "internet stand-ins"
 ip addr add 198.51.100.10/32 dev lo
 ip addr add 198.51.100.20/32 dev lo
 ip addr add 198.51.100.30/32 dev lo
+ip -6 addr add 2001:db8:66::10/128 dev lo
 python3 /src/test/vm/echo.py &
 # An upstream DNS server for site.example.net, which the router's dnsmasq asks at
 # 10.0.2.2 (QEMU's address for this container): dnsmasq fills its nft sets
@@ -62,8 +65,9 @@ wg genkey > $K/router.key
 wg pubkey < $K/router.key > $K/router.pub
 umask 022
 ip link add wg0 type wireguard
-wg set wg0 listen-port 51820 private-key $K/server.key peer "$(cat $K/router.pub)" allowed-ips 10.66.0.2/32
+wg set wg0 listen-port 51820 private-key $K/server.key peer "$(cat $K/router.pub)" allowed-ips 10.66.0.2/32,fd66::2/128
 ip addr add 10.66.0.1/24 dev wg0
+ip -6 addr add fd66::1/64 dev wg0
 ip link set wg0 up
 
 say "booting OpenWrt $RELEASE"

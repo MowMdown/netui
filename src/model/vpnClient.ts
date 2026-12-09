@@ -9,7 +9,9 @@
 //                                  preshared_key, endpoint_host/port,
 //                                  allowed_ips 0.0.0.0/0 (+ ::/0),
 //                                  route_allowed_ips 0, persistent_keepalive
-//   firewall.netui_vpnclient_zone  masq + mtu_fix, input REJECT
+//   firewall.netui_vpnclient_zone  masq + mtu_fix, input REJECT; masq6 with a
+//                                  tunnel that carries IPv6 (the provider gives
+//                                  one address: LAN devices' IPv6 leaves with it)
 //   firewall.netui_vpnclient_lan   forwarding lan -> vpnclient
 //
 // Routing is by policy in both modes, as wg-quick does it. The tunnel's
@@ -141,6 +143,12 @@ export function parseWgConf(text: string): WgConf | { error: string } {
   const addresses = split(iface.address);
   const allowed = split(peer.allowedips);
   const ep = /^(?:\[([^\]]+)\]|([^:\s]+)):(\d{1,5})$/.exec(peer.endpoint?.trim() ?? '');
+  // Some providers' files leave the key for you to fill in ("<insert your private key here>").
+  if (!isKey(iface.privatekey) && /[<>]|insert|your/i.test(iface.privatekey ?? ''))
+    return {
+      error:
+        'This file has no private key yet, only a placeholder. Your provider shows the private key when you create a key pair on its website: paste it into the PrivateKey line.',
+    };
   if (!isKey(iface.privatekey)) return { error: 'The [Interface] PrivateKey is missing or not a WireGuard key.' };
   if (!isKey(peer.publickey)) return { error: 'The [Peer] PublicKey is missing or not a WireGuard key.' };
   if (peer.presharedkey && !isKey(peer.presharedkey)) return { error: 'The PresharedKey is not a WireGuard key.' };
@@ -564,6 +572,8 @@ export function createClientOps(conf: WgConf, d: ClientDraft, ctx: Ctx): UciOp[]
       output: 'ACCEPT',
       forward: 'REJECT',
       masq: '1',
+      // The provider gives the router one IPv6 address: LAN devices' IPv6 must leave with it.
+      ...(conf.ipv6 ? { masq6: '1' } : {}),
       mtu_fix: '1',
     }),
     add('firewall', clientSection.lan, 'forwarding', { src: lanZone(ctx.firewall), dest: CLIENT_IFACE }),
@@ -578,6 +588,10 @@ export function editClientOps(c: VpnClient, d: ClientDraft, ctx: Ctx): UciOp[] {
   const ops = sync(modeSections(d, c.ipv6, ctx.firewall), currentModeSections(ctx), ctx);
   const s = ctx.network[CLIENT_IFACE];
   const peer = ctx.network[clientSection.peer];
+  // Set up by an earlier version without IPv6 masquerading: LAN devices' IPv6 would be dropped.
+  const zone = ctx.firewall[clientSection.zone];
+  if (c.ipv6 && zone && str(zone.masq6) !== '1')
+    ops.push({ op: 'set', config: 'firewall', section: clientSection.zone, values: { masq6: '1' } });
   if (d.enabled !== c.enabled) {
     ops.push(
       d.enabled
