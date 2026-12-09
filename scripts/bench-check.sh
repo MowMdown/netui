@@ -145,9 +145,16 @@ check_router() {
 		pw=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
 		printf '%s\n%s\n' "$pw" "$pw" | ${SSH[$name]} "root@$host" "netui-passwd $user >/dev/null" 2>/dev/null
 		SID=00000000000000000000000000000000
-		SID=$(ubus "$host" session login "{\"username\":\"$user\",\"password\":\"$pw\"}" | json 'd["result"][1]["ubus_rpc_session"]')
+		# netui-passwd reloads rpcd, which drops its objects for a moment ("Object not found").
+		local login i
+		for i in 1 2 3 4 5; do
+			login=$(ubus "$host" session login "{\"username\":\"$user\",\"password\":\"$pw\"}")
+			grep -q '"Object not found"' <<<"$login" || break
+			sleep 1
+		done
+		SID=$(json 'd["result"][1]["ubus_rpc_session"]' <<<"$login" 2>/dev/null)
 		if [ -z "$SID" ]; then
-			result FAIL "sign in as netui's ACL" "no session"
+			result FAIL "sign in as netui's ACL" "no session: ${login:0:160}"
 		else
 			result PASS "sign in as netui's ACL"
 			read_check "$host" "system board / info" system board
