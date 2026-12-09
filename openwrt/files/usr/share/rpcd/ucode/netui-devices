@@ -104,6 +104,14 @@ const IPV4 = /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/;
 const CERTS = '/etc/netui/certs';
 const pin_of = (dev) => `${CERTS}/${replace(dev.mac, /:/g, '')}.der`;
 
+// A shell function: `bounded <seconds> <command...>` runs the command and
+// kills it after that long. uclient-fetch's -T misses a stall over HTTPS: on
+// the bench a fetch whose access point closed the connection (CLOSE_WAIT)
+// waited for minutes, and rpcd, which runs this plugin in its only thread,
+// with it: every call to the gateway stalled. BusyBox here has no timeout.
+// The watchdog writes nowhere, so popen does not wait for its sleep.
+const BOUNDED = 'bounded() { s=$1; shift; "$@" & p=$!; (sleep "$s"; kill $p) >/dev/null 2>&1 & w=$!; wait $p; r=$?; kill $w 2>/dev/null; return $r; }; ';
+
 // { status, data } from one JSON-RPC response, or { error, code? }.
 function answer_of(x) {
 	if (type(x?.result) != 'array')
@@ -121,7 +129,8 @@ function post_at(ip, payload, timeout, tls) {
 	writefile(body, sprintf('%J', payload));
 	const url = tls ? `https://${ip}/ubus` : `http://${ip}/ubus`;
 	const check = type(tls) == 'string' ? `--ca-certificate=${shellquote(tls)} ` : tls ? '--no-check-certificate ' : '';
-	const out = sh(`uclient-fetch -T ${timeout ?? 3} -O - ${check}--header='Content-Type: application/json' --post-file=${body} ${shellquote(url)} 2>${body}.err`);
+	const t = timeout ?? 3;
+	const out = sh(`${BOUNDED}bounded ${t * 2 + 3} uclient-fetch -T ${t} -O - ${check}--header='Content-Type: application/json' --post-file=${body} ${shellquote(url)} 2>${body}.err`);
 	const err = readfile(`${body}.err`) ?? '';
 	unlink(body);
 	unlink(`${body}.err`);
@@ -313,9 +322,11 @@ const PROBE_WAVE = 16;
 // check would lose the request body. Such a host is asked over HTTPS, without
 // checking the certificate: info is public and carries nothing secret. Only on
 // status 5, so a dead or refusing address costs no second try.
-const PROBE_SH = 'n=0; while read ip; do ' +
+// The HTTPS try is bounded (see BOUNDED); the plain one costs no extra
+// processes, as many run at once.
+const PROBE_SH = BOUNDED + 'n=0; while read ip; do ' +
 	'(uclient-fetch -q -T 2 -O "$1/$ip.part" --header="Content-Type: application/json" --post-file="$1/body" "http://$ip/ubus" >/dev/null 2>&1; ' +
-	'[ $? -eq 5 ] && uclient-fetch -q -T 2 -O "$1/$ip.part" --no-check-certificate --header="Content-Type: application/json" --post-file="$1/body" "https://$ip/ubus" >/dev/null 2>&1; ' +
+	'[ $? -eq 5 ] && bounded 7 uclient-fetch -q -T 2 -O "$1/$ip.part" --no-check-certificate --header="Content-Type: application/json" --post-file="$1/body" "https://$ip/ubus" >/dev/null 2>&1; ' +
 	'mv "$1/$ip.part" "$1/$ip.out" 2>/dev/null || : >"$1/$ip.out") & ' +
 	`n=$((n + 1)); [ $((n % ${PROBE_WAVE})) -eq 0 ] && wait; done <"$1/ips"; wait`;
 
