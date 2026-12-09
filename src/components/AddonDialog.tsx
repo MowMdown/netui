@@ -35,13 +35,15 @@ export function AddonDialog({
   const qc = useQueryClient();
   const status = usePackages(mac);
   const info = ADDONS[addon];
-  const [started, setStarted] = useState(false);
+  // The router's previous job until this one shows up: an earlier run of the
+  // same add-on and action (a retry after a failure) would read as this one.
+  const [started, setStarted] = useState<{ after: number | undefined } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const job = status.data?.job;
-  const mine = started && job?.addon === addon && job.action === action ? job : undefined;
+  const mine = started && job?.addon === addon && job.action === action && job.started !== started.after ? job : undefined;
   const done = !!mine && !mine.running && mine.exit === 0;
   const failed = !!mine && !mine.running && mine.exit !== null && mine.exit !== 0;
-  const busy = started && !done && !failed && !error;
+  const busy = !!started && !done && !failed && !error;
   const apply = useApply();
   const cleans = action === 'remove' && !mac && hasCleanup(addon);
   const network = useUci('network', cleans);
@@ -61,8 +63,9 @@ export function AddonDialog({
   const runJob = async () => {
     setError(null);
     try {
+      const after = status.data?.job?.started;
       await addonJob(action, addon, mac);
-      setStarted(true);
+      setStarted({ after });
       await qc.invalidateQueries({ queryKey: packagesKey(mac) });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

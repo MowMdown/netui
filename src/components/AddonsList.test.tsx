@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../test/fakeRouter';
 import { recorded, seedDevices } from '../../test/fakeReads/devices';
-import { seedPackages } from '../../test/fakeReads/packages';
+import { seedJob, seedPackages } from '../../test/fakeReads/packages';
 import { renderApp } from '../../test/renderApp';
 import { applyReviewed } from '../../test/applyFlow';
 import { UbusError, UbusStatus } from '../api/ubus';
@@ -59,6 +59,21 @@ describe('Add-ons on the System page', () => {
     expect(router.configs.firewall!.netui_tailscale_zone).toBeUndefined();
     expect(await within(dialog).findByText('Tailscale is removed.', {}, { timeout: 8000 })).toBeTruthy();
   }, 15_000);
+
+  it('trying again after a failed install follows the new job, not the failed one', async () => {
+    seedJob(router, '', { addon: 'wol', action: 'install', exit: 1, started: 1794750000, log: 'Not enough space: needs about 9 MB' });
+    const list = await systemList();
+    fireEvent.click(within(list).getByRole('button', { name: 'Install Wake-on-LAN' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Install Wake-on-LAN?' });
+    // The old failure must never show, not even until the next status read.
+    let stale = false;
+    const seen = new MutationObserver(() => (stale ||= /Not enough space/.test(dialog.textContent ?? '')));
+    seen.observe(dialog, { subtree: true, childList: true, characterData: true });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Install' }));
+    expect(await within(dialog).findByText('Wake-on-LAN is installed.', {}, { timeout: 8000 })).toBeTruthy();
+    seen.disconnect();
+    expect(stale).toBe(false);
+  });
 
   it('never offers to remove the full WiFi package', async () => {
     seedPackages(router, '', { mesh: true });

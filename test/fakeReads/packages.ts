@@ -31,6 +31,12 @@ export function seedPackages(r: FakeRouter, mac: string, addons: Partial<Record<
   for (const [k, v] of Object.entries(addons)) s.status.addons[k as AddonKey] = { installed: v };
 }
 
+/** The router's last job, as a finished one left behind. */
+export function seedJob(r: FakeRouter, mac: string, job: Partial<NonNullable<PackagesStatus['job']>>): void {
+  const done = structuredClone((installed as PackagesStatus).job!);
+  stateOf(r, mac).status.job = { ...done, ...job };
+}
+
 /** Free storage the router reports, KiB. */
 export function seedFreeSpace(r: FakeRouter, mac: string, kib: number): void {
   stateOf(r, mac).status.free = kib;
@@ -44,7 +50,8 @@ export function packagesCall(router: FakeRouter, mac: string, method: string, ar
     if (method === 'remove' && addon === 'mesh') return { error: 'this add-on cannot be removed from netui' };
     s.pending = { addon, action: method };
     const job = structuredClone((installing as PackagesStatus).job!);
-    s.status.job = { ...job, addon, action: method };
+    // Each job gets its own start time, as on the router.
+    s.status.job = { ...job, addon, action: method, started: Math.max(job.started, (s.status.job?.started ?? 0) + 1) };
     return { result: true };
   }
   if (method !== 'status') return undefined;
@@ -53,7 +60,7 @@ export function packagesCall(router: FakeRouter, mac: string, method: string, ar
     const { addon, action } = s.pending;
     s.pending = undefined;
     const done = structuredClone((installed as PackagesStatus).job!);
-    s.status.job = { ...done, addon, action };
+    s.status.job = { ...done, addon, action, started: s.status.job!.started };
     s.status.addons[addon] = { installed: action === 'install' };
     if (addon === 'adblock' && action === 'install' && !mac) router.configs['adblock-fast'] = structuredClone((adblockConfig as UciGet).values);
   }
