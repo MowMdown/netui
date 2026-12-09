@@ -451,6 +451,11 @@ like the one `netui-passwd` creates.
 Download the new package and run the same install command as in step 3. Your
 settings and the `netui` login are kept.
 
+On a router with little flash (8 MB), opkg can refuse with "Only have … kb
+available": it counts netui unpacked (about 1 MB), while the router stores it
+compressed, in about 200 KB. If `df /overlay` shows at least 300 KB free, run
+`opkg install --force-space /tmp/netui.ipk`.
+
 netui tells you when there is one: the header shows the new version, and
 **Settings → System → About netui** links to its release notes and lists the
 commands for your router. To find out, the browser (not the router) asks

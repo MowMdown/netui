@@ -15,9 +15,12 @@ function Link({ href, children }: { href: string; children: string }) {
   );
 }
 
-/** What to run on the router: 24.10 installs .ipk with opkg, 25.x and snapshots .apk with apk. */
+/** 24.10 and older install .ipk with opkg, 25.x and snapshots .apk with apk. */
+const usesOpkg = (openwrtVersion: string | undefined) => !!openwrtVersion && /^(2[0-4]|1\d)\./.test(openwrtVersion);
+
+/** What to run on the router. */
 export function updateCommands(openwrtVersion: string | undefined): string {
-  if (openwrtVersion && /^(2[0-4]|1\d)\./.test(openwrtVersion))
+  if (usesOpkg(openwrtVersion))
     return `cd /tmp\nwget -O netui.ipk ${DOWNLOAD}/netui.ipk\nopkg install netui.ipk`;
   return `cd /tmp\nwget -O netui.apk ${DOWNLOAD}/netui.apk\napk add --allow-untrusted netui.apk`;
 }
@@ -41,6 +44,14 @@ function UpdateStatus() {
             <pre class="mt-2 overflow-x-auto rounded-md bg-subtle px-3 py-2 font-mono text-xs whitespace-pre select-all">
               {updateCommands(board.data?.release.version)}
             </pre>
+            {usesOpkg(board.data?.release.version) && (
+              // Measured on an 8 MB router: opkg wants 1010 KB free, the install took 165 KB.
+              <p class="mt-2 text-xs text-muted">
+                If opkg answers “Only have … kb available”: it counts netui unpacked (about 1 MB), but the router
+                stores it compressed, in about 200 KB. With at least 300 KB free (<code>df /overlay</code>), run{' '}
+                <code>opkg install --force-space netui.ipk</code>.
+              </p>
+            )}
           </Banner>
         </div>
       )}

@@ -612,7 +612,11 @@ could sign in to it: set one.
 newer version is out (**Settings → System → About netui** shows the version
 you have). The card links to what's new and gives the three commands to run on
 the router over ssh; it is the same download and install as in
-[step 2](#2-install-netui). Your settings stay. To look for a new version, your
+[step 2](#2-install-netui). Your settings stay. On a router with 8 MB of storage, opkg
+can say "Only have … kb available" although netui fits: it counts netui
+unpacked (about 1 MB), but the router stores it compressed, in about 200 KB.
+If `df /overlay` shows at least 300 KB free, type
+`opkg install --force-space netui.ipk` instead. To look for a new version, your
 browser (not the router) asks GitHub once a day; switch that off under **Check
 for updates automatically**, and use **Check Now** instead.
 

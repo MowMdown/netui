@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
 import { resetRouter } from '../../../test/fakeRouter';
+import { fixtures } from '../../../test/fixtures';
 import { renderApp } from '../../../test/renderApp';
 import release from '../../../test/fixtures/github/releases.latest.json';
 import { updateCommands } from './About';
@@ -57,8 +58,22 @@ describe('About netui', () => {
     );
     // The dev container runs 25.x: the .apk.
     expect(within(card).getByText(/apk add --allow-untrusted netui\.apk/)).toBeTruthy();
+    expect(within(card).queryByText(/--force-space/)).toBeNull();
     // One request for the header and the card together.
     expect(github).toHaveBeenCalledTimes(1);
+  });
+
+  it('on 24.10, says what to do when opkg finds too little room', async () => {
+    latestIs('v99.0.0');
+    resetRouter().overrides.push((c) => {
+      if (c.object !== 'system' || c.method !== 'board') return undefined;
+      const b = fixtures.systemBoard();
+      return { ...b, release: { ...b.release, version: '24.10.8' } };
+    });
+    renderApp('#/settings/system');
+    const card = await about();
+    await within(card).findByText(/opkg install netui\.ipk/);
+    expect(within(card).getByText('opkg install --force-space netui.ipk')).toBeTruthy();
   });
 
   it('checks only when asked once automatic checks are off', async () => {
