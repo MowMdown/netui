@@ -22,7 +22,8 @@
 #
 #   role      gateway or ap
 #   options   space-separated: iface=<dev> (the route to host must use it),
-#             room=<addon>, stress, from=<local ip> (for stress.sh),
+#             room=<addon>, stress, from=<local ip> (for stress.sh; default:
+#             the route's source address, which follows a new lease),
 #             probe=<name>,<url through the VPN>,<url that skips it>
 #             (a router behind this gateway to send requests from)
 #
@@ -242,9 +243,12 @@ check_router() {
 	if [ $STRESS = 1 ] && [ $stress = 1 ]; then
 		echo "--- stress.sh on $name"
 		local out
+		[ -n "$from" ] || from=$(ip route get "$host" 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}' | head -1)
 		out=$(scripts/stress.sh --installed --ssh "${SSH[$name]}" --scp "${SSH[$name]} --scp -O" ${from:+--from $from} "$host" </dev/null 2>&1)
 		local st=$?
 		sed -n '/^=== /,$p' <<<"$out" | grep -E '^(PASS|FAIL|INFO|SKIP) ' | sed 's/^/  /'
+		# Stopped before any result: show why.
+		[ $st = 0 ] || grep -qE '^(PASS|FAIL) ' <<<"$out" || tail -5 <<<"$out" | sed 's/^/  | /'
 		[ $st = 0 ] && result PASS "stress.sh" || result FAIL "stress.sh" "exit $st"
 	fi
 }
