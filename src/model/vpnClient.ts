@@ -55,7 +55,7 @@
 
 import type { InterfaceDump, UciConfig, UciValue, WgInstances } from '../api/types';
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
-import { isIPv4, parseCidr } from '../lib/ip';
+import { inSubnet, isIPv4, parseCidr } from '../lib/ip';
 import { isHostname, isIPv6 } from './dns';
 import { wanZoneName } from './network';
 import { normalizePeerLive, restartOps, type PeerLive } from './vpn';
@@ -186,6 +186,8 @@ export function parseSkip(raw: string): SkipEntry | null {
   let v = raw.trim().toLowerCase();
   const link = /^[a-z][a-z0-9+.-]*:\/\//.exec(v);
   if (link) v = v.slice(link[0].length).replace(/[/?#].*$/, '');
+  // An address with a port ("203.0.113.7:443", "[2001:db8::1]:443"): the port is no part of it.
+  v = v.replace(/^\[([0-9a-f:]+)\](?::\d+)?$/, '$1').replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, '$1');
   if (!v) return null;
   const [addr, prefix, extra] = v.split('/');
   if (isIPv4(addr!) || isIPv6(addr!)) {
@@ -200,7 +202,8 @@ export function parseSkip(raw: string): SkipEntry | null {
   v = v.replace(/^\*?\./, '').replace(/\.$/, '');
   // A port typed with the host ("example.com:443") is not part of a domain.
   v = v.replace(/:\d+$/, '');
-  return v.includes('.') && isHostname(v) ? { kind: 'site', value: v } : null;
+  // All digits and dots is a mistyped address, never a site.
+  return v.includes('.') && isHostname(v) && !/^[\d.]+$/.test(v) ? { kind: 'site', value: v } : null;
 }
 
 /** What is wrong with the list, if anything. */
@@ -242,6 +245,8 @@ export interface VpnClient {
   mode: ClientMode;
   /** Chosen devices' IPv4 addresses (mode 'some'). */
   devices: string[];
+  /** Their MACs as stored with them (the client list may not know a device that is away). */
+  deviceMacs: Record<string, string>;
   /** Configured; its rule is switched off with the service. */
   killSwitch: boolean;
   /** Addresses, networks and sites that go out directly. */
@@ -251,9 +256,10 @@ export interface VpnClient {
   /**
    * Where the VPN devices' IPv6 goes, from the rules on the router: into the
    * tunnel, refused, or around the VPN (a setup from before v0.5 until it is
-   * applied again).
+   * applied again). 'partly': an IPv6 tunnel without IPv6 masquerading (also
+   * from before v0.5): only the router's own IPv6 gets through.
    */
-  ipv6Route: 'tunnel' | 'blocked' | 'direct';
+  ipv6Route: 'tunnel' | 'blocked' | 'direct' | 'partly';
   live?: PeerLive;
 }
 
@@ -285,6 +291,11 @@ export function normalizeVpnClient(
       .filter((r) => r['.name'].startsWith('netui_vpnclient_dev'))
       .map((r) => (str(r.src) ?? '').replace(/\/32$/, ''))
       .filter(Boolean),
+    deviceMacs: Object.fromEntries(
+      sectionsOfType(network, 'rule')
+        .filter((r) => r['.name'].startsWith('netui_vpnclient_dev') && str(r.netui_mac))
+        .map((r) => [(str(r.src) ?? '').replace(/\/32$/, ''), str(r.netui_mac)!]),
+    ),
     killSwitch: !!kill,
     skip: [
       ...rules
@@ -310,9 +321,10 @@ function ipv6Route(
   tunnelHasIPv6: boolean,
 ): VpnClient['ipv6Route'] {
   const all6 = network.netui_vpnclient_all6;
-  if (all6) return str(all6.action) === 'unreachable' ? 'blocked' : 'tunnel';
+  const masq6 = str(firewall?.[clientSection.zone]?.masq6) === '1';
+  if (all6 && str(all6.action) === 'unreachable') return 'blocked';
   // Before v0.5 all devices meant the tunnel's routes in main, IPv6 too.
-  if (legacy && tunnelHasIPv6) return 'tunnel';
+  if (all6 || (legacy && tunnelHasIPv6)) return masq6 ? 'tunnel' : 'partly';
   const nov6 = firewall?.netui_vpnclient_nov6;
   return nov6 && str(nov6.enabled) !== '0' ? 'blocked' : 'direct';
 }
@@ -334,7 +346,8 @@ export function clientDraft(c: VpnClient, macOf: (ip: string) => string | undefi
   return {
     enabled: c.enabled,
     mode: c.mode,
-    devices: c.devices.map((ip) => ({ ip, mac: macOf(ip) })),
+    // A device the client list does not know now (away, lease expired) keeps the MAC stored with it.
+    devices: c.devices.map((ip) => ({ ip, mac: macOf(ip) ?? c.deviceMacs[ip] })),
     killSwitch: c.killSwitch,
     skip: c.skip,
   };
@@ -343,6 +356,32 @@ export function clientDraft(c: VpnClient, macOf: (ip: string) => string | undefi
 export function validateClient(d: ClientDraft): string | undefined {
   if (d.mode === 'some' && d.devices.length === 0) return 'Choose at least one device.';
   return skipError(d.skip);
+}
+
+/**
+ * Whether an address is on the LAN network: only it forwards to the VPN, so a
+ * device on another network (guest, IoT) chosen for the VPN would lose its
+ * internet.
+ */
+export function onLan(network: UciConfig, ip: string): boolean {
+  const lan = network.lan;
+  const net = parseCidr(list(lan?.ipaddr)[0] ?? str(lan?.ipaddr) ?? '', str(lan?.netmask));
+  return !!net && inSubnet(ip, net.address, net.prefix);
+}
+
+/**
+ * What answers connections from the internet: port forwards and this router's
+ * own VPN servers. With all devices on the VPN their replies leave through it
+ * (the provider drops them), as with every version so far.
+ */
+export function reachedFromOutside(network: UciConfig, firewall: UciConfig): { forwards: number; servers: string[] } {
+  const forwards = sectionsOfType(firewall, 'redirect').filter(
+    (x) => (str(x.target) ?? 'DNAT') === 'DNAT' && str(x.enabled) !== '0',
+  ).length;
+  const servers = sectionsOfType(network, 'interface')
+    .filter((x) => str(x.proto) === 'wireguard' && x['.name'] !== CLIENT_IFACE && str(x.listen_port) && str(x.disabled) !== '1')
+    .map((x) => x['.name']);
+  return { forwards, servers };
 }
 
 /** The draft skips sites, which needs the full dnsmasq build. */
@@ -420,7 +459,13 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
     }
   } else {
     d.devices.forEach((x, i) => {
-      net(clientSection.device(i), 'rule', { src: `${x.ip}/32`, lookup: CLIENT_TABLE, priority: PRIO_VPN });
+      // netui_mac: kept with the rule (netifd ignores it) for the kill switch and the IPv6 block, by MAC.
+      net(clientSection.device(i), 'rule', {
+        src: `${x.ip}/32`,
+        lookup: CLIENT_TABLE,
+        priority: PRIO_VPN,
+        ...(x.mac ? { netui_mac: x.mac } : {}),
+      });
     });
   }
 

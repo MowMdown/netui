@@ -230,7 +230,7 @@ describe('VPN service (the router as a client)', () => {
     expect((within(drawer).getByRole('button', { name: 'Set Up' }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.input(list, { target: { value: 'bank.example.com\n203.0.113.0/24' } });
-    expect((await within(drawer).findByRole('status')).textContent).toMatch(/full DNS package/);
+    expect(await within(drawer).findByText(/Sites need the full DNS package/)).toBeTruthy();
     expect(within(drawer).getByRole('button', { name: 'Install' })).toBeTruthy();
     expect((within(drawer).getByRole('button', { name: 'Set Up' }) as HTMLButtonElement).disabled).toBe(true);
 

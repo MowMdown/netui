@@ -69,7 +69,8 @@ ubus() { # host object method [args-json]
 	curl -s -m 20 "http://$1/ubus" -H 'Content-Type: application/json' \
 		-d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"call\",\"params\":[\"$SID\",\"$2\",\"$3\",${4:-{\}}]}"
 }
-# One read as the check login: PASS/FAIL with its time; missing objects (an add-on not installed) SKIP.
+# One read as the check login: PASS/FAIL with its time. A missing object is a
+# FAIL, except where the label says it is optional (an add-on not installed: SKIP).
 read_check() { # host label object method [args]
 	local t0 out st
 	t0=$(date +%s%N)
@@ -78,7 +79,8 @@ read_check() { # host label object method [args]
 	st=$(printf '%s' "$out" | json 'd["result"][0] if "result" in d else d["error"]["code"]')
 	case "$st" in
 	0) result PASS "  $2" "$ms ms" ;;
-	-32000 | 4) result SKIP "  $2" "not installed" ;;
+	-32000 | 4)
+		if [[ "$2" == *"(add-on)"* ]]; then result SKIP "  $2" "not installed"; else result FAIL "  $2" "missing on the router"; fi ;;
 	*) result FAIL "  $2" "answer: ${out:0:120}" ;;
 	esac
 }
@@ -160,7 +162,7 @@ check_router() {
 			read_check "$host" "add-ons" netui.packages status
 			read_check "$host" "access points" netui.devices list
 			read_check "$host" "clock services" netui.services clock
-			read_check "$host" "WireGuard" luci.wireguard getWgInstances
+			read_check "$host" "WireGuard (add-on)" luci.wireguard getWgInstances
 			read_check "$host" "system log" log read '{"lines":50}'
 
 			# --- Access points through the gateway's relay.

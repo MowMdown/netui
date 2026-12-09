@@ -85,7 +85,7 @@ describe('VPN service', () => {
     const rules = ssh('ip -6 rule');
     expect(rules).toMatch(/^5320:\s+from all iif br-lan unreachable$/m);
     expect(rules).toMatch(/^5320:\s+from all iif lo unreachable$/m);
-    expect(ssh('ip -6 route get 2001:db8::1 2>&1', true)).toMatch(/unreachable/i);
+    // (No route lookup to show it: this VM's WAN has no IPv6, so any lookup is unreachable anyway.)
     expect(ssh('ip -6 route get fe80::1 oif br-lan 2>&1', true)).not.toMatch(/unreachable/i);
     const { v } = await current();
     expect(v.ipv6Route).toBe('blocked');

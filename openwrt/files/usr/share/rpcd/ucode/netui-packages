@@ -67,7 +67,7 @@ const ADDONS = {
 	// opkg needs dnsmasq removed first (`swap`), and gets it back if the
 	// install fails. Both keep /etc/config/dhcp (modified conffile) and leave
 	// the package's copy beside it. Not removable: no DHCP or DNS without it.
-	dnsfull: { packages: ['dnsmasq-full'], swap: ['dnsmasq'], after: 'rm -f /etc/config/dhcp.apk-new /etc/config/dhcp-opkg; /etc/init.d/dnsmasq restart', keep: true },
+	dnsfull: { packages: ['dnsmasq-full'], swap: ['dnsmasq', 'dnsmasq-dhcpv6'], after: 'rm -f /etc/config/dhcp.apk-new /etc/config/dhcp-opkg; /etc/init.d/dnsmasq restart', keep: true },
 };
 
 // librespeed-cli is 8 MB; below this much free space take speedtestcpp.
@@ -209,6 +209,9 @@ function script(mgr, action, addon, a, pkgs) {
 				if (length(old))
 					s += `opkg remove ${quote_all(old)} || return 1\n`;
 				s += `opkg install ${quote_all(pkgs)} || return 1\n`;
+				// opkg exits 0 when an install fails: ask its database.
+				for (let p in pkgs)
+					s += `[ -f /usr/lib/opkg/info/${p}.control ] || { echo "Installing ${p} failed."; return 1; }\n`;
 			}
 		}
 		if (a.after)

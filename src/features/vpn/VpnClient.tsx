@@ -11,7 +11,9 @@ import {
   deleteClientOps,
   editClientOps,
   normalizeVpnClient,
+  onLan,
   parseWgConf,
+  reachedFromOutside,
   skipError,
   skipsSites,
   validateClient,
@@ -67,6 +69,12 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
       <h2 class="inline-flex items-center gap-2 pt-2 text-[15px] font-semibold">
         VPN service {noWireguard && !client && <NotInstalled />}
       </h2>
+      {dhcpQuery.error && (
+        <Banner tone="bad" role="alert">
+          The DHCP settings could not be read ({dhcpQuery.error.message}), so the VPN service cannot be set up or changed
+          here.
+        </Banner>
+      )}
       {!client ? (
         <Card>
           <div class="flex flex-wrap items-center gap-4">
@@ -141,6 +149,11 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
               ['Address in the VPN', client.address && <span class="font-mono text-xs">{client.address}</span>],
             ]}
           />
+          {client.enabled && client.mode === 'all' && (
+            <div class="pt-4 empty:hidden">
+              <OutsideWarning network={network} firewall={firewall} />
+            </div>
+          )}
           {sitesIgnored && (
             <div class="pt-4">
               <Banner tone="warn" role="status" actions={<InstallAddon addon="dnsfull" />}>
@@ -157,8 +170,9 @@ export function VpnClientSection({ network, firewall, dump, wg, noWireguard, now
           network={network}
           firewall={firewall}
           dhcp={dhcp}
+          // Only the LAN forwards to the VPN: a guest or IoT device chosen for it would lose its internet.
           clients={clients
-            .filter((c) => c.ip)
+            .filter((c) => c.ip && onLan(network, c.ip))
             .map((c) => ({ ip: c.ip!, mac: c.mac, name: displayName(c), fixed: !!c.reservation?.ip }))}
           onRemove={() => {
             setOpen(false);
@@ -194,7 +208,26 @@ function ipv6Summary(c: VpnClient): string {
     return c.mode === 'all'
       ? 'Blocked: the VPN carries IPv4 only, so devices use IPv4'
       : 'Blocked for these devices: only their IPv4 goes through the VPN';
+  if (c.ipv6Route === 'partly') return 'Only the router’s own IPv6 goes through: open Edit and apply the changes for devices';
   return 'Goes around the VPN: open Edit and apply the changes to block it';
+}
+
+/** Port forwards and VPN servers stop answering from the internet while all devices use the VPN. */
+function OutsideWarning({ network, firewall }: { network: UciConfig; firewall: UciConfig }) {
+  const { forwards, servers } = reachedFromOutside(network, firewall);
+  if (!forwards && !servers.length) return null;
+  const what = [
+    forwards ? `${forwards === 1 ? 'the port forward' : `${forwards} port forwards`}` : '',
+    servers.length ? `this router’s VPN server${servers.length > 1 ? 's' : ''}` : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  return (
+    <Banner tone="warn" role="status">
+      While all devices use the VPN, {what} cannot be reached from the internet: their answers leave through the VPN,
+      which drops them. Choose devices instead to keep {forwards + servers.length > 1 ? 'them' : 'it'} working.
+    </Banner>
+  );
 }
 
 /** The first few entries, and how many more. */
@@ -429,6 +462,7 @@ function ClientDrawer({
           checked={draft.killSwitch}
           onChange={(killSwitch) => setDraft((d) => ({ ...d, killSwitch }))}
         />
+        {draft.mode === 'all' && <OutsideWarning network={network} firewall={firewall} />}
         {client && !client.enabled && (
           <Banner tone="warn" role="status">
             The VPN service is switched off.

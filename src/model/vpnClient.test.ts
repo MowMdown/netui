@@ -12,8 +12,10 @@ import {
   deleteClientOps,
   editClientOps,
   normalizeVpnClient,
+  onLan,
   parseSkip,
   parseWgConf,
+  reachedFromOutside,
   skipsSites,
   validateClient,
   type ClientDraft,
@@ -493,5 +495,48 @@ describe('IPv6 masquerading into the tunnel', () => {
     expect(editClientOps(v, clientDraft(v, () => undefined), old)).toEqual([
       { op: 'set', config: 'firewall', section: 'netui_vpnclient_zone', values: { masq6: '1' } },
     ]);
+  });
+});
+
+describe('review findings (v0.5)', () => {
+  it('reads an address with a port as the address, and digits as no site', () => {
+    expect(parseSkip('203.0.113.7:443')).toEqual({ kind: 'ip4', value: '203.0.113.7' });
+    expect(parseSkip('https://203.0.113.7:8443/x')).toEqual({ kind: 'ip4', value: '203.0.113.7' });
+    expect(parseSkip('[2001:db8::1]:443')).toEqual({ kind: 'ip6', value: '2001:db8::1' });
+    expect(parseSkip('1.2.3')).toBeNull();
+  });
+
+  it("keeps a chosen device's MAC when the client list no longer knows the device", () => {
+    const c = wrx();
+    const d: ClientDraft = { ...ALL, mode: 'some', devices: [{ ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' }] };
+    const s = staged(c, createClientOps(conf(), d, c));
+    expect(s.network.netui_vpnclient_dev0).toMatchObject({ src: '192.168.1.201/32', netui_mac: '02:42:c0:a8:01:c9' });
+    const v = normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, s.dhcp)!;
+    expect(v.deviceMacs).toEqual({ '192.168.1.201': '02:42:c0:a8:01:c9' });
+    // The device is away: nothing changes, its IPv6 stays refused by MAC.
+    const draft = clientDraft(v, () => undefined);
+    expect(draft.devices).toEqual([{ ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' }]);
+    expect(editClientOps(v, draft, s)).toEqual([]);
+    expect(v.ipv6Route).toBe('blocked');
+  });
+
+  it("says an IPv6 tunnel without IPv6 masquerading carries only the router's IPv6", () => {
+    const c = wrx();
+    let s = staged(c, createClientOps(conf(), ALL, c));
+    s = staged(s, [{ op: 'unset', config: 'firewall', section: 'netui_vpnclient_zone', options: ['masq6'] }]);
+    expect(normalizeVpnClient(s.network, s.firewall, undefined, undefined, 0, s.dhcp)!.ipv6Route).toBe('partly');
+  });
+
+  it('knows which devices are on the LAN and what answers from the internet', () => {
+    const c = wrx();
+    expect(onLan(c.network, '192.168.1.50')).toBe(true);
+    expect(onLan(c.network, '192.168.10.50')).toBe(false);
+    const outside = reachedFromOutside(c.network, c.firewall);
+    expect(outside.servers).not.toContain('vpnclient');
+    const fw = staged(c, [
+      { op: 'add', config: 'firewall', type: 'redirect', name: 'fwd1', values: { target: 'DNAT', src: 'wan', dest_port: '80' } },
+      { op: 'add', config: 'firewall', type: 'redirect', name: 'fwd2', values: { target: 'DNAT', src: 'wan', enabled: '0' } },
+    ]);
+    expect(reachedFromOutside(fw.network, fw.firewall).forwards).toBe(outside.forwards + 1);
   });
 });
