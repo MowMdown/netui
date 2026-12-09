@@ -3,7 +3,7 @@
 // router runs each install as a background job; poll the status.
 
 import { useQuery } from '@tanstack/react-query';
-import { call, read } from './ubus';
+import { call, getSession, read, RPC_OBJECT_NOT_FOUND, RpcError, UbusError, UbusStatus } from './ubus';
 import { DeviceError, relay } from './devices';
 import type { AddonKey, PackagesStatus } from './types';
 
@@ -32,7 +32,20 @@ export async function addonJob(action: 'install' | 'remove', addon: AddonKey, ma
   if (r?.error) throw new DeviceError(r.error);
 }
 
-/** Polls quickly while a job runs. No data (and an error) on routers without the plugin. */
+/** The router (or access point) has no netui.packages: its netui (agent) predates add-ons. */
+export function packagesUnsupported(e: unknown): boolean {
+  return (
+    (e instanceof UbusError && (e.status === UbusStatus.NOT_FOUND || e.status === UbusStatus.METHOD_NOT_FOUND)) ||
+    (e instanceof RpcError && e.code === RPC_OBJECT_NOT_FOUND) ||
+    (e instanceof DeviceError && /not found/i.test(e.message))
+  );
+}
+
+/**
+ * Polls quickly while a job runs. No data (and an error) on routers without
+ * the plugin; any other error (an access point busy installing, a relay that
+ * timed out) is asked again, or the list would stay broken until reopened.
+ */
 export const usePackages = (mac?: string, enabled = true) =>
   useQuery({
     queryKey: packagesKey(mac),
@@ -40,6 +53,7 @@ export const usePackages = (mac?: string, enabled = true) =>
     retry: false,
     // Until a job has an exit code: it may not have recorded its pid yet.
     refetchInterval: (q) => {
+      if (q.state.error) return packagesUnsupported(q.state.error) || getSession()?.readOnly ? false : 5_000;
       const j = q.state.data?.job;
       return j && (j.running || j.exit === null) ? 2_000 : false;
     },

@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { usePackages } from '../api/packages';
+import { packagesUnsupported, usePackages } from '../api/packages';
 import type { AddonKey } from '../api/types';
 import { getSession } from '../api/ubus';
 import { ADDONS } from '../model/addons';
@@ -22,7 +22,9 @@ export function AddonsList({ mac, where, only }: { mac?: string; where?: string;
       <p class="text-muted">
         {readOnly && mac
           ? 'Your account is read-only, so it cannot ask the access point which add-ons it has.'
-          : "Add-ons cannot be managed here: this router's netui is older than this page."}
+          : packagesUnsupported(status.error)
+            ? "Add-ons cannot be managed here: this router's netui is older than this page."
+            : `Could not ask ${where ?? 'the router'} which add-ons it has (${status.error.message}). Trying again…`}
       </p>
     );
   if (!status.data) return <Spinner />;

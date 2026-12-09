@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../test/fakeRouter';
 import { recorded, seedDevices } from '../../test/fakeReads/devices';
 import { seedPackages } from '../../test/fakeReads/packages';
 import { renderApp } from '../../test/renderApp';
 import { applyReviewed } from '../../test/applyFlow';
+import { UbusError, UbusStatus } from '../api/ubus';
 
 vi.mock('../api/ubus', async (orig) => (await import('../../test/fakeRouter')).fakeUbusModule(await orig()));
 
@@ -93,4 +94,38 @@ describe('Add-ons on an access point', () => {
     // The gateway's own packages are untouched.
     expect(router.calls.some((c) => c.object === 'netui.packages' && c.method === 'install')).toBe(false);
   }, 12_000);
+});
+
+describe('Add-ons when the status call fails', () => {
+  afterEach(() => vi.useRealTimers());
+  const card = async () => within((await screen.findByRole('heading', { name: 'Add-ons' })).closest('section')!);
+
+  it('asks again after a failed call instead of staying broken', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let failing = true;
+    router.overrides.push((c) =>
+      c.object === 'netui.packages' && c.method === 'status' && failing ? new UbusError(UbusStatus.TIMEOUT, 'netui.packages', 'status') : undefined,
+    );
+    renderApp('#/settings/system');
+    const section = await card();
+    await section.findByText(/Could not ask the router which add-ons it has .*Trying again/);
+    expect(section.queryByText(/older than this page/)).toBeNull();
+    failing = false;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await section.findByRole('list', { name: 'Add-ons' })).toBeTruthy();
+    expect(section.queryByText(/Could not ask/)).toBeNull();
+  });
+
+  it('says the netui is older when the router has no add-on support, and stops asking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let calls = 0;
+    router.overrides.push((c) =>
+      c.object === 'netui.packages' && c.method === 'status' && ++calls ? new UbusError(UbusStatus.NOT_FOUND, 'netui.packages', 'status') : undefined,
+    );
+    renderApp('#/settings/system');
+    await (await card()).findByText(/older than this page/);
+    const seen = calls;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(calls).toBe(seen);
+  });
 });
