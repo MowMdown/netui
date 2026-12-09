@@ -93,6 +93,9 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	# points (wifi-iface sections on netui_aps_* radios) needs one to go in.
 	# Empty: nothing on this router reads it without radios.
 	[ -e /etc/config/wireless ] || touch /etc/config/wireless
+	# Before 0.5.0 an opkg upgrade ran the old postrm, which deleted the limits'
+	# tables; build them again (fw4 would only on its next reload).
+	[ "$$(uci -q get firewall.netui_limits)" = include ] && sh /usr/share/netui/limits.sh
 	/etc/init.d/rpcd restart
 	uci -q get rpcd.netui >/dev/null || echo "netui: run 'netui-passwd' to create the login, then open http://<router>/netui/"
 fi
@@ -101,6 +104,9 @@ endef
 
 define Package/netui/postrm
 #!/bin/sh
+# opkg runs the old package's postrm when it upgrades ("upgrade <version>"; apk
+# does not): the limits stay, and the new postinst restarts rpcd.
+[ "$$1" = upgrade ] && exit 0
 # opkg leaves the emptied directories behind; apk removes them itself.
 rmdir "$${IPKG_INSTROOT}/www/netui/assets" "$${IPKG_INSTROOT}/www/netui" "$${IPKG_INSTROOT}/usr/share/netui" 2>/dev/null
 # Speed limits, pauses and bedtimes end with the script that sets them (the
@@ -163,6 +169,8 @@ endef
 define Package/netui-agent/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+# opkg runs the old package's postrm when it upgrades: nothing is removed.
+[ "$$1" = upgrade ] && exit 0
 /etc/init.d/rpcd restart
 if [ -f /etc/netui-agent/monitor/undo.sh ]; then
 	echo "netui-agent: a netui gateway monitored this router (monitoring changed none of its settings)."
