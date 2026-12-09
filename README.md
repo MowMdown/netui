@@ -139,9 +139,12 @@ published:
 | Dynalink DL-WRX36 | 25.12 | Gateway | aarch64, DSA ports, full WiFi package |
 | Xiaomi AX3600 | 25.12 | Access point over wireless mesh | aarch64, DSA ports |
 | TP-Link TL-WDR4300 v1 | 24.10 | Access point over a cable | MIPS, switch chip (swconfig), 8 MB flash, basic WiFi package |
+| TP-Link TL-WR1043ND v2 | 24.10 | Gateway | MIPS, switch chip (swconfig), 8 MB flash, 64 MB RAM: the small-router case (add-on room, change history) |
 
-Port, VLAN and firewall changes are also tested on OpenWrt x86 virtual
-machines. netui contains no compiled code, so other routers on 24.10 or 25.x
+Every release also runs scenario tests on the official OpenWrt 24.10 and 25.12
+x86 images in a virtual machine (the VPN service with real traffic through a
+WireGuard tunnel, add-ons, the router-side plugins), and port, VLAN and
+firewall changes are tested on x86 virtual machines too. netui contains no compiled code, so other routers on 24.10 or 25.x
 should work too; please [open an issue](https://github.com/msjonker/netui/issues)
 with your router's model and OpenWrt version, whether it works or not.
 
@@ -612,6 +615,35 @@ scripts/stress.sh --luci --from 192.168.1.228 192.168.1.1
 
 Run it on the slowest router you support before a release: on a 560 MHz MIPS
 router the limits are what keeps the connection table read under a second.
+
+### OpenWrt in a virtual machine
+
+`scripts/test-vm.sh [24.10.8|25.12.6]` (needs Docker with `--privileged`, and
+`/dev/kvm` for speed) boots the official x86-64 image of each release in QEMU
+inside a container, installs this checkout's netui as the package would, and
+runs the scenarios in `test/vm` against real netifd, firewall, dnsmasq and
+package manager: the VPN service (traffic from a LAN device and from the router
+through a WireGuard tunnel, skipped addresses and sites, the kill switch, IPv6
+refused around an IPv4-only tunnel and carried through one with IPv6), the Full
+DNS package swap with the router's DNS going away mid-swap, add-ons refused on a
+nearly full flash, and the router plugin checks. The container stands in for the
+internet (a WireGuard server, a web server that answers with the caller's
+address, a DNS server) and a network namespace for a LAN device. About seven
+minutes per release; `NETUI_VM_ONLY=<test name>` runs some, `NETUI_VM_HOLD=1`
+keeps the VM up afterwards for a look (`docker exec netui-vm-<release> ...`).
+
+### Bench check
+
+`scripts/bench-check.sh [--stress]` checks real routers before a release,
+listed in a config file (default `~/.cache/netui-bench/bench.conf`; the format
+is in the script). Each router is identified first, by its ssh host key and the
+network interface the route to it uses, so nothing goes to another device that
+took the address. Then: release, package version, free flash and memory; on a
+gateway, every netui plugin loaded, the reads the pages make (as a temporary
+login with netui's own permissions, removed afterwards), each adopted access
+point online, verified and answering through the gateway, and a VPN service's
+handshake, IPv6 handling and where a device's traffic leaves; optionally an
+add-on that cannot fit, and `stress.sh` on the routers marked for it.
 
 ## Install as a package
 
