@@ -31,12 +31,28 @@ export interface WirelessLink {
 
 /** Heard from on a bridge port other than one of our access point interfaces (netui.traffic bridge). */
 export interface WiredLink {
-  /** Bridge port, e.g. "lan2"; the mesh interface when it is behind a mesh node. */
+  /**
+   * Bridge port, e.g. "lan2": this router's, or the access point's (`ap`)
+   * when it reported the device on one of its ports. The mesh interface when
+   * it is behind a mesh node nothing more is known about.
+   */
   port: string;
   /** Learned on a mesh interface: behind another router of the mesh. */
   mesh: boolean;
   /** Seconds since a frame from it last arrived. */
   age: number;
+  /** On a port of this adopted access point. */
+  ap?: { mac: string; name: string };
+}
+
+/**
+ * An adopted access point for the bridge merge: its own table where its
+ * agent reports one (netui.agent bridge), else undefined.
+ */
+export interface ApBridge {
+  mac: string;
+  name: string;
+  bridge?: BridgeHost[];
 }
 
 export interface Reservation {
@@ -114,6 +130,8 @@ export interface ClientSources {
    * carries the clients of other mesh nodes.
    */
   wifiPorts?: { ap: Set<string>; mesh: Set<string> };
+  /** Adopted access points; a device on a port one of them is on may be its WiFi station (see placeBehindAps). */
+  aps?: ApBridge[];
 }
 
 /** The bridge forgets a silent device after 300 s; never trust an entry older than that. */
@@ -219,13 +237,28 @@ export function mergeClients(src: ClientSources): Client[] {
   if (src.bridge) {
     const ap = src.wifiPorts?.ap ?? new Set<string>();
     const mesh = src.wifiPorts?.mesh ?? new Set<string>();
+    // Ports an adopted access point was learned on: what is behind them may
+    // be its WiFi stations.
+    const apsOn = new Map<string, ApBridge[]>();
+    const apByMac = new Map((src.aps ?? []).map((a) => [a.mac.toLowerCase(), a]));
+    for (const h of src.bridge) {
+      const a = apByMac.get(h.mac.toLowerCase());
+      if (a && h.age <= BRIDGE_FRESH_S) apsOn.set(h.port, [...(apsOn.get(h.port) ?? []), a]);
+    }
+    const seen = new Map<Client, BridgeHost>();
     for (const h of src.bridge) {
       if (h.age > BRIDGE_FRESH_S || ap.has(h.port)) continue;
       const c = byMac.get(normalizeMac(h.mac) ?? '');
       // The table also lists routers and switches that hold no lease; only
       // devices already known from another source become clients.
-      if (!c || c.wireless || (c.wired && c.wired.age <= h.age)) continue;
-      c.wired = { port: h.port, mesh: mesh.has(h.port), age: h.age };
+      if (!c || c.wireless) continue;
+      const before = seen.get(c);
+      if (!before || h.age < before.age) seen.set(c, h);
+    }
+    for (const [c, h] of seen) {
+      const behind = apsOn.get(h.port);
+      const link = behind ? placeBehindAps(c, h, mesh.has(h.port), behind, skip) : { port: h.port, mesh: mesh.has(h.port), age: h.age };
+      if (link) c.wired = link;
     }
     for (const c of byMac.values()) c.bridgeKnown = true;
   }
@@ -234,6 +267,32 @@ export function mergeClients(src: ClientSources): Client[] {
   for (const [c, ips] of extra) c.otherAddresses = ips.map((ip) => ({ ip, network: subnetOf(ip)?.network }));
 
   return [...byMac.values()].sort(compareClients);
+}
+
+/**
+ * A device this router heard on the port of an adopted access point (`h`),
+ * not associated anywhere: on one of the access point's ports (wired there),
+ * one of its WiFi stations that left (the bridges remember it for minutes
+ * after; undefined = away), or neither. The access point's own table decides;
+ * entries on its uplink (where it hears this router) say nothing. Without a
+ * table (an older agent, a read-only login), a randomized MAC, which phones
+ * use on WiFi, counts as a station that left.
+ */
+function placeBehindAps(c: Client, h: BridgeHost, isMesh: boolean, aps: ApBridge[], routerMacs: Set<string>): WiredLink | undefined {
+  let best: { a: ApBridge; e: BridgeHost } | undefined;
+  for (const a of aps) {
+    const table = a.bridge ?? [];
+    const uplinks = new Set(table.filter((e) => routerMacs.has(e.mac.toLowerCase())).map((e) => e.port));
+    for (const e of table) {
+      if (e.mac.toLowerCase() !== c.mac || e.age > BRIDGE_FRESH_S || uplinks.has(e.port)) continue;
+      if (!best || e.age < best.e.age) best = { a, e };
+    }
+  }
+  if (best) return best.e.wifi ? undefined : { port: best.e.port, mesh: false, age: best.e.age, ap: { mac: best.a.mac, name: best.a.name } };
+  // On that port but behind none of the access points (another switch).
+  const here = { port: h.port, mesh: isMesh, age: h.age };
+  if (aps.every((a) => a.bridge)) return here;
+  return c.randomMac ? undefined : here;
 }
 
 function compareClients(a: Client, b: Client): number {

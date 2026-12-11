@@ -10,12 +10,13 @@ import {
   useInterfaces,
   useLeases,
   useManagedDevices,
+  deviceBridges,
   fetchDeviceRadios,
   deviceKeys,
   useUci,
   useWifiState,
 } from '../api/queries';
-import { mergeClients } from './clients';
+import { mergeClients, type ApBridge } from './clients';
 import { normalizeWan, wanExposure } from './internet';
 import { normalizeBlockRules } from './firewall';
 import { normalizeLimits } from './speedLimit';
@@ -84,6 +85,7 @@ export function useClients() {
   // infrastructure, not clients.
   const managed = useManagedDevices();
   const apAssoc = useApAssoc(managed.data);
+  const apBridges = useApBridges(managed.data);
   const infra = useMemo(() => new Set((managed.data ?? []).map((d) => d.mac)), [managed.data]);
   // Which bridge ports are radios: needed before the bridge table can be
   // read (an access point interface's entries outlive the station's visit).
@@ -112,8 +114,9 @@ export function useClients() {
         subnets,
         bridge: wifiPorts && bridge.data,
         wifiPorts,
+        aps: apBridges,
       }),
-    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, devices.data, subnets, apAssoc, bridge.data, wifiPorts],
+    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, devices.data, subnets, apAssoc, bridge.data, wifiPorts, apBridges],
   );
   const clients = useMemo(() => (infra.size ? merged.filter((c) => !infra.has(c.mac)) : merged), [merged, infra]);
   return {
@@ -252,6 +255,35 @@ export function useApAssoc(devices: ManagedDevice[] | undefined) {
     // radios is rebuilt each render; the update stamps identify the data.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [stamp, online.map((d) => `${d.mac}:${d.name}`).join()],
+  );
+}
+
+/**
+ * Every adopted access point with its own bridge table where it reported one
+ * (read with its radios, see deviceBridges): what tells a device on an access
+ * point's WiFi from one on its ports, and one that left from one still there.
+ */
+export function useApBridges(devices: ManagedDevice[] | undefined): ApBridge[] {
+  const all = devices ?? [];
+  const radios = useQueries({
+    queries: all.map((d) => ({
+      queryKey: deviceKeys.radios(d.mac),
+      queryFn: () => fetchDeviceRadios(d.mac),
+      enabled: d.online,
+      refetchInterval: 10_000,
+    })),
+  });
+  const stamp = radios.map((q) => `${q.dataUpdatedAt}:${q.isError}`).join();
+  return useMemo(
+    () =>
+      all.map((d, i) => ({
+        mac: d.mac,
+        name: d.name,
+        bridge: d.online && radios[i]?.data && !radios[i]?.isError ? deviceBridges.get(d.mac) : undefined,
+      })),
+    // radios is rebuilt each render; the stamps identify the data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stamp, all.map((d) => `${d.mac}:${d.name}:${d.online}`).join()],
   );
 }
 

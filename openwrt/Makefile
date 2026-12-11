@@ -72,7 +72,7 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/usr/share/netui
 	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh $(1)/usr/share/netui/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
-	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc $(1)/usr/share/ucode/netui/
+	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc ./files/usr/share/ucode/netui/bridge.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/netui $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DATA) ./files/lib/upgrade/netui.sh $(1)/lib/upgrade/
@@ -127,7 +127,7 @@ define Package/netui-agent
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Access point agent for a netui gateway
-  DEPENDS:=+rpcd +rpcd-mod-ucode +ucode-mod-digest +uhttpd +uhttpd-mod-ubus
+  DEPENDS:=+rpcd +rpcd-mod-ucode +ucode-mod-digest +ucode-mod-rtnl +uhttpd +uhttpd-mod-ubus
   PKGARCH:=all
 endef
 
@@ -147,9 +147,9 @@ define Package/netui-agent/install
 	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point ./agent/files/usr/libexec/netui-agent/restore ./agent/files/usr/libexec/netui-agent/monitor $(1)/usr/libexec/netui-agent/
 	# Same firmware plugin as the gateway's; the gateway relays to it.
 	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-packages $(1)/usr/share/rpcd/ucode/
-	# Password hashes made in ucode (shared with the gateway package).
+	# Password hashes made in ucode and the bridge table (shared with the gateway package).
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
-	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc $(1)/usr/share/ucode/netui/
+	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/bridge.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./agent/files/lib/upgrade/keep.d/netui-agent $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DATA) ./agent/files/lib/upgrade/netui-agent.sh $(1)/lib/upgrade/

@@ -1,7 +1,7 @@
 // netui.traffic: the router's connection table, bounded.
 //
 //   connections   { total, partial, text }
-//   bridge        { hosts: [{ mac, port, bridge, age }] }   (age: whole seconds)
+//   bridge        { hosts: [{ mac, port, bridge, age, wifi }] }   (see netui/bridge.uc)
 //
 // text: /proc/net/nf_conntrack as is, whole lines, at most MAX_BYTES and
 // what TIME_MS allows; the browser parses it (src/model/conntrack.ts).
@@ -23,6 +23,7 @@ const TIME_MS = 1000;
 const MAX_BYTES = 524288;
 
 const conntrack = require('netui.conntrack');
+const bridge = require('netui.bridge');
 
 function readInt(path) {
 	const fd = open(path);
@@ -32,11 +33,6 @@ function readInt(path) {
 	fd.close();
 	return v;
 }
-
-// Neighbor flags and states (linux/neighbour.h).
-const NTF_SELF = 0x02;
-const NUD_NOARP = 0x40;
-const NUD_PERMANENT = 0x80;
 
 const methods = {
 	connections: {
@@ -54,39 +50,11 @@ const methods = {
 		}
 	},
 
-	// The bridges' forwarding tables: which port each device was last heard
-	// from, and how long ago (age, seconds). The kernel learns a device's MAC
-	// on the port its frames arrive on and forgets it after the bridge's
-	// ageing time (300 s) of silence, so this says who is on the network now
-	// and whether through a cable or a radio; a DHCP lease only says who was
-	// there in the last 12 hours. Learned entries only: the bridge's own
-	// addresses, static entries and a switch port's hardware table (NTF_SELF)
-	// are left out, as are group addresses. One entry per device and port
-	// (VLAN-aware bridges list a device once per VLAN), the freshest.
+	// The bridges' forwarding tables (netui.bridge): who is connected now,
+	// and on which port.
 	bridge: {
 		call: function() {
-			let rtnl;
-			try {
-				rtnl = require('rtnl');
-			}
-			catch (e) {
-				return { error: 'The bridge table is not available' };
-			}
-			const r = rtnl.request(rtnl.const.RTM_GETNEIGH, rtnl.const.NLM_F_DUMP, { family: rtnl.const.AF_BRIDGE });
-			if (r == null)
-				return { error: 'The bridge table is not available' };
-			const seen = {};
-			for (let e in r) {
-				const mac = lc(e.lladdr ?? '');
-				if (!e.master || !e.dev || length(mac) != 17 || (e.flags & NTF_SELF) || (e.state & (NUD_NOARP | NUD_PERMANENT)) ||
-				    (hex(substr(mac, 0, 2)) & 1))
-					continue;
-				const age = (e.cacheinfo?.updated ?? 0) / 100;
-				const key = `${mac} ${e.dev}`;
-				if (!seen[key] || age < seen[key].age)
-					seen[key] = { mac, port: e.dev, bridge: e.master, age };
-			}
-			return { hosts: values(seen) };
+			return bridge.hosts();
 		}
 	},
 };

@@ -472,6 +472,8 @@ export interface BridgeHost {
   bridge: string;
   /** Whole seconds since a frame from it last arrived. */
   age: number;
+  /** The port is a wireless interface (access point or mesh). Absent from the first gateway plugin. */
+  wifi?: boolean;
 }
 
 /** One connection, as model/traffic.ts reads it. */

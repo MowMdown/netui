@@ -4,6 +4,7 @@ import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed, review } from '../../../test/applyFlow';
 import { wireless } from '../../../test/wireless';
+import { recorded, seedDevices } from '../../../test/fakeReads/devices';
 import type { AssocStation } from '../../api/types';
 import { UbusError, UbusStatus } from '../../api/ubus';
 
@@ -250,5 +251,60 @@ describe('speed limits', () => {
     fireEvent.input(await within(drawer).findByLabelText('Download (Mbit/s)'), { target: { value: 'fast' } });
     expect(within(drawer).getByRole('alert').textContent).toMatch(/Mbit\/s/);
     expect((within(drawer).getByRole('button', { name: 'Apply Limit' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('devices behind an adopted access point', () => {
+  const AP = recorded.device;
+  const DEVICE = UNNAMED.toLowerCase();
+  // The gateway hears the access point and the device on lan3 only.
+  const gatewayHears = () =>
+    router.overrides.push((c) =>
+      c.object === 'netui.traffic' && c.method === 'bridge'
+        ? {
+            hosts: [
+              { mac: AP.mac, port: 'lan3', bridge: 'br-lan', age: 1, wifi: false },
+              { mac: DEVICE, port: 'lan3', bridge: 'br-lan', age: 4, wifi: false },
+            ],
+          }
+        : undefined,
+    );
+  // The bridge read goes out in the same relayed batch as the radios.
+  const bridgeSharesBatch = () =>
+    router.calls.some(
+      (c) =>
+        c.object === 'netui.devices' &&
+        c.method === 'batch' &&
+        ((c.args.calls ?? []) as { method: string }[]).some((x) => x.method === 'bridge') &&
+        ((c.args.calls ?? []) as { method: string }[]).some((x) => x.method === 'devices'),
+    );
+
+  it("names the access point and its port, from the access point's own table", async () => {
+    seedDevices(router, {
+      managed: [{ ...AP, agent: '0.5.1-r1' }],
+      apBridge: [{ mac: DEVICE, port: 'lan1', bridge: 'br-lan', age: 4, wifi: false }],
+    });
+    gatewayHears();
+    renderApp('#/clients');
+    const row = (await screen.findByText(`Wired · ${AP.name} lan1`)).closest('tr')!;
+    expect(row.textContent).toMatch(DEVICE);
+  });
+
+  it('sends a WiFi station that left the access point away, though the gateway still hears it', async () => {
+    seedDevices(router, {
+      managed: [{ ...AP, agent: '0.5.1-r1' }],
+      apBridge: [{ mac: DEVICE, port: 'phy1-ap0', bridge: 'br-lan', age: 4, wifi: true }],
+    });
+    gatewayHears();
+    renderApp('#/clients');
+    await waitFor(() => expect(bridgeSharesBatch()).toBe(true));
+    await waitFor(() => expect(screen.getByText(DEVICE).closest('tr')!.textContent).toMatch(/Offline/));
+  });
+
+  it('without the table (an older agent), sends a randomized MAC heard only on the access point\'s port away', async () => {
+    seedDevices(router, { managed: [AP] });
+    gatewayHears();
+    renderApp('#/clients');
+    await waitFor(() => expect(screen.getByText(DEVICE).closest('tr')!.textContent).toMatch(/Offline/));
   });
 });

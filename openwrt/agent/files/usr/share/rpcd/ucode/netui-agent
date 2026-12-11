@@ -387,6 +387,17 @@ const methods = {
 		}
 	},
 
+	// This router's bridge table (netui/bridge.uc): which port each device
+	// was last heard on. The gateway sees a device behind an access point
+	// only on the port the access point is on; this says whether it is one of
+	// the access point's WiFi stations (gone when it leaves) or on one of its
+	// ports. Read-only, MACs and port names.
+	bridge: {
+		call: function() {
+			return require('netui.bridge').hosts();
+		}
+	},
+
 	backup: {
 		call: function() {
 			if (!access(`${BEFORE}/config/network`))

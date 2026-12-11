@@ -96,9 +96,9 @@ done
 
 say "installing netui from this checkout"
 # QEMU's user network drops the odd download: try again before giving up.
-if "${SSH[@]}" 'command -v apk >/dev/null'; then deps='apk update && apk add ucode-mod-digest'
-else deps='opkg update && opkg install ucode-mod-digest'; fi
-for try in 1 2 3; do "${SSH[@]}" "$deps" >/dev/null 2>&1 && break; [ $try = 3 ] && { echo "could not install ucode-mod-digest"; exit 1; }; sleep 5; done
+if "${SSH[@]}" 'command -v apk >/dev/null'; then deps='apk update && apk add ucode-mod-digest ucode-mod-rtnl'
+else deps='opkg update && opkg install ucode-mod-digest ucode-mod-rtnl'; fi
+for try in 1 2 3; do "${SSH[@]}" "$deps" >/dev/null 2>&1 && break; [ $try = 3 ] && { echo "could not install ucode-mod-digest and ucode-mod-rtnl"; exit 1; }; sleep 5; done
 tar -C /src/openwrt/files -c . | "${SSH[@]}" 'tar -x -C /'
 tar -C /src/dist -c . | "${SSH[@]}" 'mkdir -p /www/netui && tar -x -C /www/netui'
 "${SSH[@]}" '[ -e /etc/config/wireless ] || touch /etc/config/wireless; /etc/init.d/rpcd restart'

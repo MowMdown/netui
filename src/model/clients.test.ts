@@ -3,6 +3,9 @@ import { fixtures, vmFixtures } from '../../test/fixtures';
 import vmLeases from '../../test/fixtures/ubus/vm/vlan/luci-rpc.getDHCPLeases.json';
 import wrxLeases from '../../test/fixtures/ubus/dl-wrx36/plain/luci-rpc.getDHCPLeases.json';
 import wrxBridge from '../../test/fixtures/ubus/dl-wrx36/plain/netui.traffic.bridge.json';
+import labApBridge from '../../test/fixtures/ubus/ap/tl-wdr4300/netui.agent.bridge.json';
+import officeApBridge from '../../test/fixtures/ubus/ap/ax3600/netui.agent.bridge.json';
+import type { BridgeHost } from '../api/types';
 import type { AssocStation } from '../api/types';
 import {
   clientAddresses,
@@ -230,7 +233,7 @@ describe('client details', () => {
       bridge: wrxBridge.hosts,
       wifiPorts: { ap: new Set(['phy0-ap0', 'phy1-ap0']), mesh: new Set(['phy0-mesh0']) },
     });
-    expect(clients.map((c) => [c.mac, c.wired])).toEqual([['00:00:5e:00:53:01', { port: 'lan1', mesh: false, age: 1 }]]);
+    expect(clients.map((c) => [c.mac, c.wired])).toEqual([['00:00:5e:00:53:01', { port: 'lan1', mesh: false, age: 2 }]]);
   });
 
   describe('presence from the bridge table', () => {
@@ -273,6 +276,54 @@ describe('client details', () => {
         wifiPorts: ports,
       });
       expect(c!.wired?.port).toBe('lan3');
+    });
+
+    describe('behind adopted access points (recorded: Lab AP on lan2, Office AP over the mesh)', () => {
+      const GATEWAY = 'f4:52:46:08:dc:a6';
+      const LAB = { mac: '00:00:5e:00:53:02', name: 'Lab AP' };
+      const OFFICE = { mac: '00:00:5e:00:53:03', name: 'Office AP' };
+      const gwPorts = { ap: new Set(['phy0-ap0', 'phy1-ap0']), mesh: new Set(['phy0-mesh0']) };
+      const at = (port: string, age = 5, wifi = false): BridgeHost => ({ mac: PHONE, port, bridge: 'br-lan', age, wifi });
+      const place = (gw: BridgeHost, lab: BridgeHost[] | undefined, office: BridgeHost[] | undefined, mac = PHONE) =>
+        mergeClients({
+          leases: lease(mac),
+          bridge: [...wrxBridge.hosts, { ...gw, mac }],
+          wifiPorts: gwPorts,
+          routerMacs: new Set([GATEWAY]),
+          aps: [
+            { ...LAB, bridge: lab && [...labApBridge.hosts, ...lab.map((h) => ({ ...h, mac }))] },
+            { ...OFFICE, bridge: office && [...officeApBridge.hosts, ...office.map((h) => ({ ...h, mac }))] },
+          ],
+        }).find((c) => c.mac === mac)!;
+
+      it('sends a phone that left the Lab AP away, though the gateway still hears it on lan2 (the bench case)', () => {
+        const c = place(at('lan2', 101), [at('phy1-ap0', 101, true)], []);
+        expect(c.wired).toBeUndefined();
+        expect(isOffline(c)).toBe(true);
+        // The access point's table decides, not the randomized MAC.
+        expect(isOffline(place(at('lan2', 101), [at('phy1-ap0', 101, true)], [], '00:1a:2b:00:00:07'))).toBe(true);
+      });
+
+      it("names the access point and its port for a device on the Office AP's lan1, through the mesh", () => {
+        const c = place(at('phy0-mesh0', 3, true), [], [at('lan1', 3)]);
+        expect(c.wired).toEqual({ port: 'lan1', mesh: false, age: 3, ap: OFFICE });
+      });
+
+      it("ignores an access point's uplink: a device it hears there is on the gateway's side", () => {
+        // The Lab AP's switch chip puts its uplink and its ports on eth0, where it also hears the gateway.
+        const c = place(at('lan2', 3), [at('eth0', 3)], []);
+        expect(c.wired).toEqual({ port: 'lan2', mesh: false, age: 3 });
+      });
+
+      it('places a device on a port no access point claims, like a switch shared with one, on that port', () => {
+        expect(place(at('lan2', 3), [], []).wired).toEqual({ port: 'lan2', mesh: false, age: 3 });
+        expect(place(at('phy0-mesh0', 3, true), [], []).wired).toEqual({ port: 'phy0-mesh0', mesh: true, age: 3 });
+      });
+
+      it('without the access point\'s table (older agent), sends a randomized MAC away and keeps a fixed one', () => {
+        expect(isOffline(place(at('lan2', 3), undefined, []))).toBe(true);
+        expect(place(at('lan2', 3), undefined, [], '00:1a:2b:00:00:07').wired).toEqual({ port: 'lan2', mesh: false, age: 3 });
+      });
     });
 
     it('without the table, takes live connections as presence and never the lease', () => {

@@ -679,7 +679,12 @@ export interface DeviceRadio {
 
 /** iwinfo info and assoclist for every interface of an adopted device, through the relay. */
 export async function fetchDeviceRadios(mac: string): Promise<DeviceRadio[]> {
-  const { devices } = await relay<IwinfoDevices>(mac, 'iwinfo', 'devices');
+  // Queued together: one relayed batch.
+  const [{ devices }, bridge] = await Promise.all([
+    relay<IwinfoDevices>(mac, 'iwinfo', 'devices'),
+    fetchDeviceBridge(mac).catch(() => undefined),
+  ]);
+  deviceBridges.set(mac, bridge);
   return Promise.all(
     devices.map(async (ifname) => {
       const [info, assoc] = await Promise.all([
@@ -700,6 +705,25 @@ export async function fetchDeviceRadios(mac: string): Promise<DeviceRadio[]> {
     }),
   );
 }
+
+/**
+ * An access point's own bridge table (netui.agent bridge): which of its ports
+ * each device is on. The gateway answers "method not found" itself for an
+ * agent too old to have it (relayed, its "Access denied" would cost a new
+ * login every poll).
+ */
+async function fetchDeviceBridge(mac: string): Promise<BridgeHost[]> {
+  const r = await relay<BridgeReply | { error: string }>(mac, 'netui.agent', 'bridge');
+  if ('error' in r) throw new Error(r.error);
+  return r.hosts;
+}
+
+/**
+ * Each access point's bridge table from its latest radios poll; undefined
+ * where it has none (older agent, read-only login, failed relay). Read with
+ * the radios so both go out in one relayed request.
+ */
+export const deviceBridges = new Map<string, BridgeHost[] | undefined>();
 
 /** The device's radios: broadcasting WiFi and the mesh backhaul, with their clients. */
 export const useDeviceRadios = (mac: string | undefined, enabled = true) =>

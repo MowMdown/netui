@@ -5,7 +5,7 @@
 import type { FakeReadHandler, FakeRouter } from '../fakeRouter';
 import { firmwareCall } from './firmware';
 import { packagesCall } from './packages';
-import type { AgentPorts, AssocStation, DeviceBackup, ManagedDevice, ManagedDeviceList, PendingDevice, PendingDeviceList, UciChange, UciConfig } from '../../src/api/types';
+import type { AgentPorts, AssocStation, BridgeHost, DeviceBackup, ManagedDevice, ManagedDeviceList, PendingDevice, PendingDeviceList, UciChange, UciConfig } from '../../src/api/types';
 import listJson from '../fixtures/ubus/bench-v2/netui.devices.list.json';
 import discoverJson from '../fixtures/ubus/bench-v2/netui.devices.discover.json';
 import syncJson from '../fixtures/ubus/bench-v2/netui.devices.sync.json';
@@ -56,6 +56,8 @@ interface State {
   agentPorts?: AgentPorts | null;
   /** Changes staged on the AP through the relay, as `uci changes` lists them. */
   apStaged?: Record<string, UciChange[]>;
+  /** netui.agent bridge on the AP; absent: an older agent, for which the gateway answers "method not found" itself. */
+  apBridge?: BridgeHost[];
   /** The AP kept its settings from before adoption (netui-agent 0.4.9+): as recorded, or these; otherwise it is an older agent. */
   backup?: true | DeviceBackup;
 }
@@ -160,6 +162,7 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
       if (key === 'uci.get' && a.config === 'network') return { status: 0, data: { values: structuredClone(s.apNetwork ?? apFixtures('ax3600').uci.network()) } };
       if (key === 'netui.agent.backup')
         return structuredClone(s.backup === true ? backupJson : s.backup ? { status: 0, data: s.backup } : backupOldAgent);
+      if (key === 'netui.agent.bridge') return s.apBridge ? { status: 0, data: { hosts: structuredClone(s.apBridge) } } : { status: 3 };
       if (key === 'netui.agent.ports') return s.agentPorts === null ? structuredClone(denied) : { status: 0, data: structuredClone(s.agentPorts ?? apFixtures('ax3600').ports()) };
       if (AP_WRITES.has(key)) {
         stageOnAp(s, key, a);

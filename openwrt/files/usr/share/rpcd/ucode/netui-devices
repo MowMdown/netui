@@ -39,7 +39,7 @@ const ALLOWED = {
 	'hostapd.*': ['get_status', 'get_clients', 'del_client'],
 	'log': ['read'],
 	'uci': ['get', 'state', 'changes', 'set', 'add', 'delete', 'rename', 'order', 'apply', 'confirm', 'rollback', 'revert'],
-	'netui.agent': ['info', 'ports', 'backup'],
+	'netui.agent': ['info', 'ports', 'bridge', 'backup'],
 	'netui.firmware': ['status', 'check', 'upgrade'],
 	'netui.packages': ['status', 'install', 'remove'],
 };
@@ -609,7 +609,7 @@ const READS = {
 	'hostapd.*': ['get_status', 'get_clients'],
 	'log': ['read'],
 	'uci': ['get', 'state', 'changes'],
-	'netui.agent': ['info', 'ports', 'backup'],
+	'netui.agent': ['info', 'ports', 'bridge', 'backup'],
 	'netui.firmware': ['status'],
 	'netui.packages': ['status'],
 };
@@ -627,6 +627,36 @@ const NOT_MONITOR = { 'netui.agent': ['backup'], 'netui.firmware': ['status'], '
 
 function readable_for(dev, object, method) {
 	return readable(object, method) && !(dev.monitor && index(NOT_MONITOR[object] ?? [], method) >= 0);
+}
+
+// Methods only newer agents have. Never relayed to an older one: it answers
+// "Access denied", which relaying takes for a lost session, so every poll
+// would log in again. Answered here as ubus "method not found" (3) instead.
+const SINCE = { 'netui.agent': { bridge: '0.5.1' } };
+const STATUS_METHOD_NOT_FOUND = 3;
+
+function version_at_least(have, want) {
+	const h = match(have ?? '', /^([0-9]+)\.([0-9]+)\.([0-9]+)/);
+	if (!h)
+		return false;
+	const w = split(want, '.');
+	for (let i = 0; i < 3; i++)
+		if (+h[i + 1] != +w[i])
+			return +h[i + 1] > +w[i];
+	return true;
+}
+
+// The agent version the device reported when last probed (live.json).
+function agent_version(dev) {
+	for (let ip, info in parse(readfile(`${RUN}/live.json`)) ?? {})
+		if (lc(info?.mac ?? '') == dev.mac)
+			return info.agent;
+	return null;
+}
+
+function too_old(dev, object, method) {
+	const min = SINCE[object]?.[method];
+	return min != null && !version_at_least(agent_version(dev), min);
 }
 
 // Relay one call to an adopted AP over the channel opened for its current
@@ -1269,6 +1299,8 @@ const methods = {
 				return { error: 'unknown device' };
 			if (!allowed(a.object, a.method) || (dev.monitor && !readable_for(dev, a.object, a.method)))
 				return { error: dev.monitor && allowed(a.object, a.method) ? MONITORED : 'not allowed' };
+			if (too_old(dev, a.object, a.method))
+				return { status: STATUS_METHOD_NOT_FOUND };
 			return relay(dev, a.object, a.method, a.args);
 		}
 	},
@@ -1287,7 +1319,15 @@ const methods = {
 			for (let c in a.calls)
 				if (type(c) != 'object' || !readable_for(dev, c.object, c.method) || (c.args != null && type(c.args) != 'object'))
 					return { error: 'not allowed' };
-			return relay_batch(dev, a.calls);
+			// Calls the agent is too old for are answered here; the rest go out.
+			const old = map(a.calls, (c) => too_old(dev, c.object, c.method));
+			const send = filter(a.calls, (c, i) => !old[i]);
+			const r = length(send) ? relay_batch(dev, send) : { results: [] };
+			if (!length(filter(old, (x) => x)) || type(r.results) != 'array')
+				return r;
+			let k = 0;
+			r.results = map(a.calls, (c, i) => old[i] ? { status: STATUS_METHOD_NOT_FOUND } : r.results[k++]);
+			return r;
 		}
 	},
 

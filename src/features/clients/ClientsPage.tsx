@@ -78,10 +78,12 @@ const path = (c: Client) => `/clients/${c.mac}`;
  * another access point's WiFi, so a present client is just Connected.
  */
 function wiredText(c: Client): string {
-  if (c.wired?.mesh) return 'Through the mesh';
+  const w = c.wired;
+  if (!w) return isOffline(c) ? 'Offline' : 'Connected';
+  if (w.mesh) return 'Through the mesh';
   // A VLAN device ("eth0.1", a switch chip's CPU port) says nothing about the socket.
-  if (c.wired) return c.wired.port.includes('.') ? 'Wired' : `Wired · ${c.wired.port}`;
-  return isOffline(c) ? 'Offline' : 'Connected';
+  const port = w.port.includes('.') ? undefined : w.port;
+  return ['Wired', [w.ap?.name, port].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
 }
 
 function lease(c: Client): string | undefined {

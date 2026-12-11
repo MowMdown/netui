@@ -106,7 +106,11 @@ let b = call('netui.traffic', 'bridge');
 check((type(b.r?.hosts) == 'array' || type(b.r?.error) == 'string') && b.ms < 1000, 'netui.traffic bridge answers',
 	`${b.ms} ms, ${b.r?.hosts != null ? length(b.r.hosts) + ' hosts' : b.r?.error}`);
 for (let h in b.r?.hosts ?? [])
-	check(match(h.mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && type(h.port) == 'string' && type(h.age) == 'int', `bridge entry ${h.mac} is complete`);
+	check(match(h.mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && type(h.port) == 'string' && type(h.age) == 'int' && type(h.wifi) == 'bool',
+		`bridge entry ${h.mac} is complete`);
+// The access point's copy (same module) answers the same way.
+let ab = call('netui.agent', 'bridge');
+check((type(ab.r?.hosts) == 'array' || type(ab.r?.error) == 'string') && ab.ms < 1000, 'netui.agent bridge answers', `${ab.ms} ms`);
 
 // --- Many LAN hosts ----------------------------------------------------------
 // Fake hosts as lease lines in this container's (or router's LAN) subnet; none of them exists,
@@ -185,6 +189,17 @@ t = call('netui.devices', 'batch', { mac: '02:4e:55:00:00:01', calls: [{ object:
 const single = call('netui.devices', 'call', { mac: '02:4e:55:00:00:01', object: 'system', method: 'info', args: {} });
 check(type(t.r?.error) == 'string' && t.r.error == single.r?.error, 'batch to a device that does not answer fails as a whole, like call',
 	`${t.r?.error}, ${t.ms} ms`);
+
+// Methods only newer agents have: the gateway answers "method not found" for
+// an older (or never seen) agent itself; relayed, its "Access denied" would
+// cost a new login every poll.
+t = call('netui.devices', 'batch', { mac: '02:4e:55:00:00:01', calls: [{ object: 'netui.agent', method: 'bridge' }] });
+check(t.r?.results?.[0]?.status == 3 && t.ms < 200, 'bridge is not relayed to an agent without it', `${t.ms} ms`);
+t = call('netui.devices', 'call', { mac: '02:4e:55:00:00:01', object: 'netui.agent', method: 'bridge', args: {} });
+check(t.r?.status == 3, 'nor through call');
+writefile('/var/run/netui/live.json', sprintf('%J', { [`${base}.250`]: { mac: '02:4e:55:00:00:01', agent: '0.5.1-r1' } }));
+t = call('netui.devices', 'batch', { mac: '02:4e:55:00:00:01', calls: [{ object: 'netui.agent', method: 'bridge' }] });
+check(type(t.r?.error) == 'string', 'but is relayed to one that has it', t.r?.error);
 
 // --- A monitored device ----------------------------------------------------
 // Watched, never changed: the gateway relays it reads only.

@@ -304,6 +304,8 @@ describe('WiFi', () => {
       if (c.object === 'netui.devices' && c.method === 'list') return { devices: [{ mac: '02:00:00:00:00:aa', name: 'Office AP', online: true, ip: '192.168.1.2' }] };
       if (c.object !== 'netui.devices') return undefined;
       const answer = (a: { object: string; method: string }) => {
+        // An older agent: the gateway answers "method not found" itself.
+        if (a.object === 'netui.agent' && a.method === 'bridge') return { status: 3 };
         const data =
           a.object === 'iwinfo' && a.method === 'devices'
             ? { devices: ['phy1-ap0'] }

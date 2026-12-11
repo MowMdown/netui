@@ -713,17 +713,17 @@ export class DemoRouter {
    * behind it on lan4 (its uplink). Like the kernel, a client that left stays
    * on its port for a while; the UI trusts only the association list there.
    */
-  private bridgeHosts(): { hosts: { mac: string; port: string; bridge: string; age: number }[] } {
+  private bridgeHosts(): { hosts: { mac: string; port: string; bridge: string; age: number; wifi: boolean }[] } {
     const t = now();
     const hosts = [];
     const ap = this.aps.find((a) => a.device.mac === AP_MAC && a.device.online);
-    if (ap) hosts.push({ mac: AP_MAC, port: 'lan4', bridge: 'br-lan', age: 1 });
+    if (ap) hosts.push({ mac: AP_MAC, port: 'lan4', bridge: 'br-lan', age: 1, wifi: false });
     for (const c of CLIENTS) {
       const at = this.where(c, t) ?? this.where(c, t - 120);
       if (!at) continue;
       const age = this.where(c, t) ? Math.floor(hash(t + c.host) * 20) : 120;
       const port = at.port ?? (at.ap ? 'lan4' : at.wlan!.ifname);
-      hosts.push({ mac: c.mac, port, bridge: 'br-lan', age });
+      hosts.push({ mac: c.mac, port, bridge: 'br-lan', age, wifi: !at.port && !at.ap });
     }
     return { hosts };
   }
@@ -1095,6 +1095,18 @@ export class DemoRouter {
       'uci.revert': () => ap.uci.revert(String(a.config)),
       'uci.changes': () => ap.uci.changes(str(a.config)),
       'netui.agent.ports': () => clone(AP_PORTS),
+      // Its WiFi stations on their radio (kept 120 s after leaving, like the
+      // kernel's), and the gateway on its uplink.
+      'netui.agent.bridge': () => {
+        const t = now();
+        const hosts = [{ mac: ROUTER_MAC, port: 'wan', bridge: 'br-lan', age: 1, wifi: false }];
+        for (const c of CLIENTS) {
+          const at = this.where(c, t) ?? this.where(c, t - 120);
+          if (at?.ap !== ap || !at.wlan) continue;
+          hosts.push({ mac: c.mac, port: at.wlan.ifname, bridge: 'br-lan', age: this.where(c, t) ? 2 : 120, wifi: true });
+        }
+        return { hosts };
+      },
       // As a 0.4.9 agent answers for a router that took its address from DHCP before adoption.
       'netui.agent.backup': () => ({ saved_at: ap.device.adopted_at ?? Math.floor(now()), proto: 'dhcp', address: null, router: false }),
       'netui.packages.status': () => this.packagesStatus(ap.node),

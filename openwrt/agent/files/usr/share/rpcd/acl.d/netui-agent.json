@@ -32,6 +32,7 @@
 				"netui.agent": [
 					"info",
 					"ports",
+					"bridge",
 					"backup"
 				],
 				"netui.firmware": [
@@ -128,7 +129,8 @@
 			"ubus": {
 				"netui.agent": [
 					"info",
-					"ports"
+					"ports",
+					"bridge"
 				],
 				"system": [
 					"board",

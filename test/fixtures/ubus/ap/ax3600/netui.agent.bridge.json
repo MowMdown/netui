@@ -1,0 +1,6 @@
+{
+  "hosts": [
+    { "mac": "f4:52:46:08:dc:a6", "port": "phy1-mesh0", "bridge": "br-lan", "age": 0, "wifi": true },
+    { "mac": "00:00:5e:00:53:01", "port": "phy1-mesh0", "bridge": "br-lan", "age": 2, "wifi": true }
+  ]
+}
