@@ -297,11 +297,15 @@ describe('client details', () => {
         }).find((c) => c.mac === mac)!;
 
       it('sends a phone that left the Lab AP away, though the gateway still hears it on lan2 (the bench case)', () => {
-        const c = place(at('lan2', 101), [at('phy1-ap0', 101, true)], []);
+        // Recorded 95 s after it left: the gateway on lan2, the Office AP on its mesh uplink (the
+        // phone's broadcasts), the Lab AP not at all: an access point drops a station that leaves.
+        const c = place(at('lan2', 95), [], [at('phy1-mesh0', 95, true)]);
         expect(c.wired).toBeUndefined();
         expect(isOffline(c)).toBe(true);
-        // The access point's table decides, not the randomized MAC.
-        expect(isOffline(place(at('lan2', 101), [at('phy1-ap0', 101, true)], [], '00:1a:2b:00:00:07'))).toBe(true);
+        // The access points' tables decide, not the randomized MAC.
+        expect(isOffline(place(at('lan2', 95), [], [], '00:1a:2b:00:00:07'))).toBe(true);
+        // Still on the Lab AP's WiFi but no longer associated: away too.
+        expect(isOffline(place(at('lan2', 3), [at('phy1-ap0', 3, true)], []))).toBe(true);
       });
 
       it("names the access point and its port for a device on the Office AP's lan1, through the mesh", () => {
@@ -315,9 +319,11 @@ describe('client details', () => {
         expect(c.wired).toEqual({ port: 'lan2', mesh: false, age: 3 });
       });
 
-      it('places a device on a port no access point claims, like a switch shared with one, on that port', () => {
-        expect(place(at('lan2', 3), [], []).wired).toEqual({ port: 'lan2', mesh: false, age: 3 });
-        expect(place(at('phy0-mesh0', 3, true), [], []).wired).toEqual({ port: 'phy0-mesh0', mesh: true, age: 3 });
+      it("places a device the access point hears only on its uplink (a switch shared with it) on the gateway's port", () => {
+        expect(place(at('lan2', 3), [at('eth0', 40)], []).wired).toEqual({ port: 'lan2', mesh: false, age: 3 });
+        expect(place(at('phy0-mesh0', 3, true), [], [at('phy1-mesh0', 20, true)]).wired).toEqual({ port: 'phy0-mesh0', mesh: true, age: 3 });
+        // Heard by no access point on that port: a station that left.
+        expect(place(at('phy0-mesh0', 3, true), [], []).wired).toBeUndefined();
       });
 
       it('without the access point\'s table (older agent), sends a randomized MAC away and keeps a fixed one', () => {

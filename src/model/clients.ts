@@ -270,28 +270,33 @@ export function mergeClients(src: ClientSources): Client[] {
 }
 
 /**
- * A device this router heard on the port of an adopted access point (`h`),
- * not associated anywhere: on one of the access point's ports (wired there),
- * one of its WiFi stations that left (the bridges remember it for minutes
- * after; undefined = away), or neither. The access point's own table decides;
- * entries on its uplink (where it hears this router) say nothing. Without a
- * table (an older agent, a read-only login), a randomized MAC, which phones
- * use on WiFi, counts as a station that left.
+ * A device this router heard on the port of adopted access points (`h`,
+ * `aps` = the ones learned on that port), not associated anywhere. Their own
+ * tables decide: on one of an access point's ports = wired there; on its
+ * WiFi = a station (associated, or it left); heard only on an access point's
+ * uplink = on this router's side of it (a switch shared with it), so on that
+ * port. Heard by none of them = a station that left: an access point drops a
+ * station from its table the moment it leaves, while this router keeps
+ * hearing it on the access point's port for five minutes (bench: Lab AP
+ * empty, gateway "lan2, 95 s ago"). Without their tables (an older agent, a
+ * read-only login), a randomized MAC, which phones use on WiFi, counts as a
+ * station that left.
  */
 function placeBehindAps(c: Client, h: BridgeHost, isMesh: boolean, aps: ApBridge[], routerMacs: Set<string>): WiredLink | undefined {
   let best: { a: ApBridge; e: BridgeHost } | undefined;
+  let onUplink = false;
   for (const a of aps) {
     const table = a.bridge ?? [];
     const uplinks = new Set(table.filter((e) => routerMacs.has(e.mac.toLowerCase())).map((e) => e.port));
     for (const e of table) {
-      if (e.mac.toLowerCase() !== c.mac || e.age > BRIDGE_FRESH_S || uplinks.has(e.port)) continue;
-      if (!best || e.age < best.e.age) best = { a, e };
+      if (e.mac.toLowerCase() !== c.mac || e.age > BRIDGE_FRESH_S) continue;
+      if (uplinks.has(e.port)) onUplink = true;
+      else if (!best || e.age < best.e.age) best = { a, e };
     }
   }
   if (best) return best.e.wifi ? undefined : { port: best.e.port, mesh: false, age: best.e.age, ap: { mac: best.a.mac, name: best.a.name } };
-  // On that port but behind none of the access points (another switch).
   const here = { port: h.port, mesh: isMesh, age: h.age };
-  if (aps.every((a) => a.bridge)) return here;
+  if (aps.every((a) => a.bridge)) return onUplink ? here : undefined;
   return c.randomMac ? undefined : here;
 }
 

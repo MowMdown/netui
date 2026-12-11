@@ -710,8 +710,9 @@ export class DemoRouter {
   /**
    * The LAN bridge's learned entries: wired clients on their port, our own
    * WiFi clients on their radio's interface, the access point and everything
-   * behind it on lan4 (its uplink). Like the kernel, a client that left stays
-   * on its port for a while; the UI trusts only the association list there.
+   * behind it on lan4 (its uplink). Like the kernel, a client that left the
+   * access point stays on lan4 for a while (the access point's own table no
+   * longer has it).
    */
   private bridgeHosts(): { hosts: { mac: string; port: string; bridge: string; age: number; wifi: boolean }[] } {
     const t = now();
@@ -1095,15 +1096,13 @@ export class DemoRouter {
       'uci.revert': () => ap.uci.revert(String(a.config)),
       'uci.changes': () => ap.uci.changes(str(a.config)),
       'netui.agent.ports': () => clone(AP_PORTS),
-      // Its WiFi stations on their radio (kept 120 s after leaving, like the
-      // kernel's), and the gateway on its uplink.
+      // Its WiFi stations on their radio (an access point drops a station
+      // from its table the moment it leaves), and the gateway on its uplink.
       'netui.agent.bridge': () => {
-        const t = now();
         const hosts = [{ mac: ROUTER_MAC, port: 'wan', bridge: 'br-lan', age: 1, wifi: false }];
         for (const c of CLIENTS) {
-          const at = this.where(c, t) ?? this.where(c, t - 120);
-          if (at?.ap !== ap || !at.wlan) continue;
-          hosts.push({ mac: c.mac, port: at.wlan.ifname, bridge: 'br-lan', age: this.where(c, t) ? 2 : 120, wifi: true });
+          const at = this.where(c);
+          if (at?.ap === ap && at.wlan) hosts.push({ mac: c.mac, port: at.wlan.ifname, bridge: 'br-lan', age: 2, wifi: true });
         }
         return { hosts };
       },
