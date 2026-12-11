@@ -455,6 +455,25 @@ export interface ConnectionsReply {
   text: string;
 }
 
+/**
+ * `netui.traffic bridge`: the bridges' forwarding tables, learned entries
+ * only. Recorded in test/fixtures/ubus/dl-wrx36/plain/ (MACs replaced with
+ * documentation addresses).
+ */
+export interface BridgeReply {
+  hosts: BridgeHost[];
+}
+
+export interface BridgeHost {
+  /** Lowercase, colon-separated. */
+  mac: string;
+  /** The bridge port it was learned on: "lan2", "phy0-ap0", "phy0-mesh0", "eth0.1". */
+  port: string;
+  bridge: string;
+  /** Whole seconds since a frame from it last arrived. */
+  age: number;
+}
+
 /** One connection, as model/traffic.ts reads it. */
 export interface ConntrackEntry {
   /** "tcp", "udp", "icmp", "igmp", ... */

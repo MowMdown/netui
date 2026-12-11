@@ -1,9 +1,9 @@
 // Topology: the tree Internet -> Gateway -> ports / radios ->
-// clients, as plain layout data. ubus exposes no bridge FDB, so wired clients
-// cannot be pinned to a port: they hang off the wired side grouped by network.
+// clients, as plain layout data. Wired clients hang off the wired side grouped
+// by network (the bridge table knows their port; the layout does not use it yet).
 
 import type { Client } from './clients';
-import { displayName } from './clients';
+import { displayName, isOffline } from './clients';
 import type { SystemSummary, Uplink } from './network';
 import { networkLabel } from './network';
 import type { Switch, SwitchPort } from './ports';
@@ -66,13 +66,9 @@ export function channelWidth(htmode: string | undefined): string | undefined {
   return m ? `${m[1]} MHz` : undefined;
 }
 
-/**
- * Seen on the network now, as far as ubus can tell: associated, holding a
- * lease, or reported by host hints at an address other than its reservation.
- * A reservation or block rule alone is not presence.
- */
+/** On the network now: associated, or heard from on a bridge port (see isOffline). */
 export function isPresent(c: Client): boolean {
-  return !!c.wireless || c.leaseExpires !== undefined || (!!c.ip && c.ip !== c.reservation?.ip);
+  return !isOffline(c);
 }
 
 const byName = (a: TopoClient, b: TopoClient) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });

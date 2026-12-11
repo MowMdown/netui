@@ -4,6 +4,8 @@ import wrxLeases from '../../test/fixtures/ubus/dl-wrx36/plain/luci-rpc.getDHCPL
 import wrxHints from '../../test/fixtures/ubus/dl-wrx36/plain/luci-rpc.getHostHints.json';
 import wrxInfo0 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy0-ap0.json';
 import wrxInfo1 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy1-ap0.json';
+import wrxBridge from '../../test/fixtures/ubus/dl-wrx36/plain/netui.traffic.bridge.json';
+import { bridge as devBridge } from '../../test/fakeReads/clients';
 import { fixtures, wrxFixtures } from '../../test/fixtures';
 import { mergeClients } from './clients';
 import labApDump from '../../test/fixtures/ubus/ap/tl-wdr4300/network.interface.dump.json';
@@ -40,7 +42,16 @@ function wrxTopology(stations: AssocStation[] = []) {
     { ifname: 'phy0-ap0', info: info0, stations },
     { ifname: 'phy1-ap0', info: info1, stations: [] },
   ]);
-  const clients = mergeClients({ leases, hints, dhcp: wrx.uci.dhcp(), assoc: wifi.assoc, routerMacs: routerMacs(devices), subnets });
+  const clients = mergeClients({
+    leases,
+    hints,
+    dhcp: wrx.uci.dhcp(),
+    assoc: wifi.assoc,
+    routerMacs: routerMacs(devices),
+    subnets,
+    bridge: wrxBridge.hosts,
+    wifiPorts: { ap: new Set(['phy0-ap0', 'phy1-ap0']), mesh: new Set() },
+  });
   return buildTopology({
     system: normalizeSystem(wrx.systemBoard(), wrx.systemInfo()),
     uplink: findUplink(wrx.ifaceDump()),
@@ -114,6 +125,8 @@ describe('buildTopology on the dev container', () => {
       dhcp: fixtures.uci.dhcp(),
       routerMacs: routerMacs(devices),
       subnets,
+      bridge: devBridge.hosts,
+      wifiPorts: { ap: new Set(), mesh: new Set() },
     });
     const t = buildTopology({
       system: normalizeSystem(fixtures.systemBoard(), fixtures.systemInfo()),
@@ -139,8 +152,10 @@ describe('helpers', () => {
     expect(channelWidth(undefined)).toBeUndefined();
   });
 
-  it('does not count a bare reservation as present', () => {
-    expect(isPresent({ mac: 'a', randomMac: false, ip: '10.0.0.5', reservation: { section: 's', ip: '10.0.0.5' } })).toBe(false);
-    expect(isPresent({ mac: 'a', randomMac: false, ip: '10.0.0.5', leaseExpires: 100 })).toBe(true);
+  it('counts neither a bare reservation nor a lease as present, only being heard from', () => {
+    const bridgeKnown = true;
+    expect(isPresent({ mac: 'a', randomMac: false, ip: '10.0.0.5', bridgeKnown, reservation: { section: 's', ip: '10.0.0.5' } })).toBe(false);
+    expect(isPresent({ mac: 'a', randomMac: false, ip: '10.0.0.5', bridgeKnown, leaseExpires: 100 })).toBe(false);
+    expect(isPresent({ mac: 'a', randomMac: false, ip: '10.0.0.5', bridgeKnown, wired: { port: 'lan1', mesh: false, age: 1 } })).toBe(true);
   });
 });

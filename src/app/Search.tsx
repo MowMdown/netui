@@ -1,7 +1,7 @@
 import { Fragment, type JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useLocation } from 'wouter-preact';
-import { displayName } from '../model/clients';
+import { displayName, isOffline } from '../model/clients';
 import { useClients, useNetworks, useSwitch, useWifiModel } from '../model/hooks';
 import { networkLabel } from '../model/network';
 import { IconClients, IconEthernet, IconNetwork, IconSearch, IconSettings, IconWifi } from '../components/icons';
@@ -94,7 +94,9 @@ function useSearchItems(): SearchItem[] {
         (c): SearchItem => ({
           group: 'Clients',
           label: displayName(c),
-          detail: [c.ip, c.wireless ? c.wireless.ssid ?? 'WiFi' : 'Wired'].filter(Boolean).join(' · '),
+          detail: [c.ip, c.wireless ? (c.wireless.ssid ?? 'WiFi') : c.wired ? 'Wired' : isOffline(c) ? 'Offline' : undefined]
+            .filter(Boolean)
+            .join(' · '),
           href: `/clients/${c.mac}`,
           keywords: [...macForms(c.mac), c.ip ?? '', ...(c.otherAddresses ?? []).map((o) => o.ip), c.reservation?.name ?? ''],
         }),

@@ -4,6 +4,7 @@ import type { ManagedDevice } from '../api/types';
 import {
   firstError,
   useBoardJson,
+  useBridgeHosts,
   useDevices,
   useHostHints,
   useInterfaces,
@@ -74,7 +75,8 @@ export function useClients() {
   const hints = useHostHints();
   const devices = useDevices(false);
   const { subnets, dhcp, firewall } = useNetworks();
-  const { model: wifi, wireless } = useWifiModel({ assoc: true });
+  const { model: wifi, wireless, live } = useWifiModel({ assoc: true });
+  const bridge = useBridgeHosts();
 
   const blocks = useMemo(() => (firewall.data ? normalizeBlockRules(firewall.data) : undefined), [firewall.data]);
   const limits = useMemo(() => (firewall.data ? normalizeLimits(firewall.data) : undefined), [firewall.data]);
@@ -83,6 +85,20 @@ export function useClients() {
   const managed = useManagedDevices();
   const apAssoc = useApAssoc(managed.data);
   const infra = useMemo(() => new Set((managed.data ?? []).map((d) => d.mac)), [managed.data]);
+  // Which bridge ports are radios: needed before the bridge table can be
+  // read (an access point interface's entries outlive the station's visit).
+  const wifiKey = live.isPending ? undefined : live.devices.map((d) => `${d.ifname}:${d.info?.mode ?? ''}`).join();
+  const wifiPorts = useMemo(() => {
+    if (wifiKey === undefined) return undefined;
+    const ap = new Set<string>();
+    const mesh = new Set<string>();
+    for (const d of live.devices) {
+      if (d.info?.mode === 'Mesh Point') mesh.add(d.ifname);
+      else if (!d.info?.mode || d.info.mode === 'Master') ap.add(d.ifname);
+    }
+    return { ap, mesh };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wifiKey]);
   const merged = useMemo(
     () =>
       mergeClients({
@@ -94,8 +110,10 @@ export function useClients() {
         limits,
         routerMacs: devices.data ? routerMacs(devices.data) : undefined,
         subnets,
+        bridge: wifiPorts && bridge.data,
+        wifiPorts,
       }),
-    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, devices.data, subnets, apAssoc],
+    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, devices.data, subnets, apAssoc, bridge.data, wifiPorts],
   );
   const clients = useMemo(() => (infra.size ? merged.filter((c) => !infra.has(c.mac)) : merged), [merged, infra]);
   return {

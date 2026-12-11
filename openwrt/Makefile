@@ -35,7 +35,9 @@ define Package/netui
   # stay optional: netui hides or explains what is not installed.
   # rpcd-mod-ucode and uclient-fetch run netui.devices, which adopts access
   # points and relays calls to them. owut (firmware upgrades) is optional.
-  DEPENDS:=+rpcd +rpcd-mod-iwinfo +rpcd-mod-file +rpcd-mod-ucode +ucode-mod-digest +uclient-fetch +uhttpd +uhttpd-mod-ubus +luci-base
+  # ucode-mod-rtnl reads the bridge table (netui.traffic bridge: who is
+  # connected now); images with WiFi already carry it.
+  DEPENDS:=+rpcd +rpcd-mod-iwinfo +rpcd-mod-file +rpcd-mod-ucode +ucode-mod-digest +ucode-mod-rtnl +uclient-fetch +uhttpd +uhttpd-mod-ubus +luci-base
   PKGARCH:=all
 endef
 

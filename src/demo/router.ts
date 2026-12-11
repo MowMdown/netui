@@ -707,6 +707,27 @@ export class DemoRouter {
     return out;
   }
 
+  /**
+   * The LAN bridge's learned entries: wired clients on their port, our own
+   * WiFi clients on their radio's interface, the access point and everything
+   * behind it on lan4 (its uplink). Like the kernel, a client that left stays
+   * on its port for a while; the UI trusts only the association list there.
+   */
+  private bridgeHosts(): { hosts: { mac: string; port: string; bridge: string; age: number }[] } {
+    const t = now();
+    const hosts = [];
+    const ap = this.aps.find((a) => a.device.mac === AP_MAC && a.device.online);
+    if (ap) hosts.push({ mac: AP_MAC, port: 'lan4', bridge: 'br-lan', age: 1 });
+    for (const c of CLIENTS) {
+      const at = this.where(c, t) ?? this.where(c, t - 120);
+      if (!at) continue;
+      const age = this.where(c, t) ? Math.floor(hash(t + c.host) * 20) : 120;
+      const port = at.port ?? (at.ap ? 'lan4' : at.wlan!.ifname);
+      hosts.push({ mac: c.mac, port, bridge: 'br-lan', age });
+    }
+    return { hosts };
+  }
+
   private conntrack(): ConnectionsReply {
     const t = now();
     const out: string[] = [];
@@ -1243,6 +1264,7 @@ export class DemoRouter {
       'luci.getUnixtime': () => ({ result: Math.floor(now()) }),
       'luci.getLocaltime': () => ({ result: Math.floor(now()) }),
       'netui.traffic.connections': () => this.conntrack(),
+      'netui.traffic.bridge': () => this.bridgeHosts(),
       'luci.upnp.get_status': () => {
         if (!this.installed.upnp) throw new Status(UbusStatus.NOT_FOUND);
         const on = str(Object.values(u.committed('upnpd')).find((s) => s['.type'] === 'upnpd')?.enabled) === '1';

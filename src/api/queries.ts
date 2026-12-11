@@ -7,6 +7,8 @@ import { AddonMissingError } from './packages';
 import type {
   AssocList,
   BoardJson,
+  BridgeHost,
+  BridgeReply,
   ConnectionsReply,
   ConntrackEntry,
   DeviceStatusMap,
@@ -58,6 +60,7 @@ export const keys = {
   systemBoard: ['system', 'board'] as const,
   leases: ['luci-rpc', 'getDHCPLeases'] as const,
   hints: ['luci-rpc', 'getHostHints'] as const,
+  bridge: ['netui.traffic', 'bridge'] as const,
   board: ['luci-rpc', 'getBoardJSON'] as const,
   wifiDevices: ['iwinfo', 'devices'] as const,
   wifiInfo: (dev: string) => ['iwinfo', 'info', dev] as const,
@@ -101,6 +104,22 @@ export const useHostHints = () =>
     queryKey: keys.hints,
     queryFn: () => read<HostHints>('luci-rpc', 'getHostHints'),
     refetchInterval: 30_000,
+  });
+
+/**
+ * Which bridge port each device was last heard from, and how long ago: who
+ * is on the network now (a lease only says who was there in the last hours).
+ * Polled with the association lists.
+ */
+export const useBridgeHosts = () =>
+  useQuery({
+    queryKey: keys.bridge,
+    queryFn: async (): Promise<BridgeHost[]> => {
+      const r = await read<BridgeReply | { error: string }>('netui.traffic', 'bridge');
+      if ('error' in r) throw new Error(r.error);
+      return r.hosts;
+    },
+    refetchInterval: LIVE_MS,
   });
 
 /** The factory port layout. Fixed for the life of the firmware, so read once. */

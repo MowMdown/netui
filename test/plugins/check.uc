@@ -100,6 +100,14 @@ unlink('/tmp/ct-small');
 let t = call('netui.traffic', 'connections');
 check(type(t.r?.text) == 'string' && type(t.r?.partial) == 'bool', 'netui.traffic connections answers', `${t.ms} ms`);
 
+// The bridge table: a list (empty without a bridge), or a plain error where
+// ucode's rtnl module is missing; never a failed call.
+let b = call('netui.traffic', 'bridge');
+check((type(b.r?.hosts) == 'array' || type(b.r?.error) == 'string') && b.ms < 1000, 'netui.traffic bridge answers',
+	`${b.ms} ms, ${b.r?.hosts != null ? length(b.r.hosts) + ' hosts' : b.r?.error}`);
+for (let h in b.r?.hosts ?? [])
+	check(match(h.mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && type(h.port) == 'string' && type(h.age) == 'int', `bridge entry ${h.mac} is complete`);
+
 // --- Many LAN hosts ----------------------------------------------------------
 // Fake hosts as lease lines in this container's (or router's LAN) subnet; none of them exists,
 // so each probe waits for ARP to give up (~3 s), as for a device that left.

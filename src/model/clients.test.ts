@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fixtures, vmFixtures } from '../../test/fixtures';
 import vmLeases from '../../test/fixtures/ubus/vm/vlan/luci-rpc.getDHCPLeases.json';
+import wrxLeases from '../../test/fixtures/ubus/dl-wrx36/plain/luci-rpc.getDHCPLeases.json';
+import wrxBridge from '../../test/fixtures/ubus/dl-wrx36/plain/netui.traffic.bridge.json';
 import type { AssocStation } from '../api/types';
 import {
   clientAddresses,
@@ -203,17 +205,89 @@ describe('client details', () => {
     expect(clientAddresses(c!)).toEqual(['fd00::5']);
   });
 
-  it('files known clients without a lease, association or connections under Offline', () => {
-    const clients = mergeClients(sources());
-    // The dev host's bridge: a host hint on the LAN, no lease.
+  it('files known clients the router has not heard from under Offline, lease or not', () => {
+    // The bridge heard only the laptop; the other leased host left (its
+    // lease runs for hours yet) and the dev host's bridge is a host hint.
+    const clients = mergeClients(sources({ bridge: [{ mac: '02:4e:55:00:01:10', port: 'lan1', bridge: 'br-lan', age: 2 }] }));
     const hinted = clients.find((c) => c.mac === '9a:3d:59:1b:de:92')!;
-    const leased = clients.find((c) => c.mac === '02:4e:55:00:01:10')!;
-    expect(isOffline(hinted)).toBe(true);
-    expect(matchesFilter(hinted, 'offline')).toBe(true);
-    expect(matchesFilter(hinted, 'wired')).toBe(false);
-    expect(matchesFilter({ ...hinted, active: true }, 'wired')).toBe(true);
-    expect(matchesFilter(leased, 'offline')).toBe(false);
-    expect(clientAddresses(leased)).toEqual(['10.231.1.128']);
+    const away = clients.find((c) => c.mac === 'da:a1:19:00:01:11')!;
+    const laptop = clients.find((c) => c.mac === '02:4e:55:00:01:10')!;
+    expect(away.leaseExpires).toBeGreaterThan(0);
+    for (const c of [hinted, away]) {
+      expect(isOffline(c)).toBe(true);
+      expect(matchesFilter(c, 'offline')).toBe(true);
+      expect(matchesFilter(c, 'wired')).toBe(false);
+    }
+    expect(laptop.wired).toEqual({ port: 'lan1', mesh: false, age: 2 });
+    expect(matchesFilter(laptop, 'wired')).toBe(true);
+    expect(matchesFilter(laptop, 'offline')).toBe(false);
+    expect(clientAddresses(laptop)).toEqual(['10.231.1.128']);
+  });
+
+  it('reads the recorded bridge table: the workstation on lan1, routers behind the mesh not made clients', () => {
+    const clients = mergeClients({
+      leases: wrxLeases,
+      bridge: wrxBridge.hosts,
+      wifiPorts: { ap: new Set(['phy0-ap0', 'phy1-ap0']), mesh: new Set(['phy0-mesh0']) },
+    });
+    expect(clients.map((c) => [c.mac, c.wired])).toEqual([['00:00:5e:00:53:01', { port: 'lan1', mesh: false, age: 1 }]]);
+  });
+
+  describe('presence from the bridge table', () => {
+    const PHONE = '3a:7c:12:9e:44:01';
+    const lease = (mac: string) => ({ dhcp_leases: [{ macaddr: mac.toUpperCase(), ipaddr: '10.231.1.60', expires: 40000 }], dhcp6_leases: [] });
+    const ports = { ap: new Set(['phy0-ap0']), mesh: new Set(['phy0-mesh0']) };
+    const seen = (port: string, age = 3) => mergeClients({ leases: lease(PHONE), bridge: [{ mac: PHONE, port, bridge: 'br-lan', age }], wifiPorts: ports })[0]!;
+
+    it('does not count a phone that left the WiFi as present, though the bridge still remembers it', () => {
+      const c = seen('phy0-ap0');
+      expect(c.wired).toBeUndefined();
+      expect(isOffline(c)).toBe(true);
+    });
+
+    it('takes the association over a bridge entry', () => {
+      const [c] = mergeClients({
+        leases: lease(PHONE),
+        assoc: [{ ifname: 'phy0-ap0', stations: [station(PHONE)] }],
+        bridge: [{ mac: PHONE, port: 'phy0-ap0', bridge: 'br-lan', age: 0 }],
+        wifiPorts: ports,
+      });
+      expect(c!.wireless).toBeTruthy();
+      expect(c!.wired).toBeUndefined();
+      expect(isOffline(c!)).toBe(false);
+    });
+
+    it('places a device behind a mesh node, and ignores an entry past the ageing time', () => {
+      expect(seen('phy0-mesh0').wired).toEqual({ port: 'phy0-mesh0', mesh: true, age: 3 });
+      expect(isOffline(seen('lan3', 301))).toBe(true);
+      expect(isOffline(seen('lan3', 300))).toBe(false);
+    });
+
+    it('keeps the freshest port when a device moved', () => {
+      const [c] = mergeClients({
+        leases: lease(PHONE),
+        bridge: [
+          { mac: PHONE, port: 'lan1', bridge: 'br-lan', age: 200 },
+          { mac: PHONE, port: 'lan3', bridge: 'br-lan', age: 4 },
+        ],
+        wifiPorts: ports,
+      });
+      expect(c!.wired?.port).toBe('lan3');
+    });
+
+    it('without the table, takes live connections as presence and never the lease', () => {
+      const [c] = mergeClients({ leases: lease(PHONE) });
+      expect(c!.bridgeKnown).toBeUndefined();
+      expect(isOffline(c!)).toBe(true);
+      expect(isOffline({ ...c!, active: true })).toBe(false);
+      // Connected, but not known to be wired.
+      expect(matchesFilter({ ...c!, active: true }, 'wired')).toBe(false);
+    });
+
+    it('with the table, does not let old connections keep a device present', () => {
+      const c = seen('phy0-ap0');
+      expect(isOffline({ ...c, active: true })).toBe(true);
+    });
   });
 
   it('derives a device type from the name first, then from the OUI vendor', () => {

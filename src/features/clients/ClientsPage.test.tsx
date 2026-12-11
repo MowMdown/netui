@@ -192,10 +192,25 @@ describe('Client Devices: deep links and WiFi actions', () => {
     renderApp('#/clients');
     await screen.findByText('laptop');
     fireEvent.click(screen.getByRole('tab', { name: /Offline/ }));
-    // Only the LAN host known from host hints alone.
+    // The LAN host known from host hints alone, and the leased host the
+    // router no longer hears from (a lease outlives a visit by hours).
     const rows = screen.getAllByRole('row').slice(1);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.textContent).toMatch(/9a:3d:59:1b:de:92/);
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringMatching(/da:a1:19:00:01:11.*\d+h \d+m left/),
+      expect.stringMatching(/9a:3d:59:1b:de:92/),
+    ]);
+    expect(rows.every((r) => /Offline/.test(r.textContent!))).toBe(true);
+  });
+
+  it('shows the port a wired client was heard on, and lists the away devices last', async () => {
+    renderApp('#/clients');
+    const laptop = (await screen.findByText('laptop')).closest('tr')!;
+    expect(within(laptop).getByText('Wired · lan1')).toBeTruthy();
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows[0]).toBe(laptop);
+    expect(screen.getByText(/1 online · 3 known/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Wired/ }));
+    expect(screen.getAllByRole('row').slice(1)).toEqual([laptop]);
   });
 });
 

@@ -37,6 +37,7 @@ import {
   IconBlock,
   IconCamera,
   IconChip,
+  IconClients,
   IconEthernet,
   IconGamepad,
   IconLaptop,
@@ -71,6 +72,18 @@ import { ConnectionsTable } from './ConnectionsTable';
 
 const path = (c: Client) => `/clients/${c.mac}`;
 
+/**
+ * A client not on WiFi: the port the router heard it on, or Offline. Without
+ * the bridge table (it could not be read) there is no telling a cable from
+ * another access point's WiFi, so a present client is just Connected.
+ */
+function wiredText(c: Client): string {
+  if (c.wired?.mesh) return 'Through the mesh';
+  // A VLAN device ("eth0.1", a switch chip's CPU port) says nothing about the socket.
+  if (c.wired) return c.wired.port.includes('.') ? 'Wired' : `Wired · ${c.wired.port}`;
+  return isOffline(c) ? 'Offline' : 'Connected';
+}
+
 function lease(c: Client): string | undefined {
   if (c.leaseExpires === false) return 'Static';
   if (c.leaseExpires === undefined) return undefined;
@@ -85,7 +98,7 @@ function Connection({ c }: { c: Client }) {
   const board = useSystemBoard();
   if (c.block?.enabled) return <>Blocked</>;
   const w = c.wireless;
-  if (!w) return <>{isOffline(c) ? 'Offline' : 'Wired'}</>;
+  if (!w) return <>{wiredText(c)}</>;
   const text = [w.ssid ?? w.ifname, w.band, w.channel && `Ch ${w.channel}`].filter(Boolean).join(' · ');
   const [href, name] = w.ap ? [`/devices/${w.ap.mac}`, w.ap.name] : ['/', board.data?.hostname ?? 'Gateway'];
   return (
@@ -114,7 +127,7 @@ const KIND_ICON: Record<DeviceKind, (p: { size?: number; class?: string }) => pr
 function ClientIcon({ c, size = 16 }: { c: Client; size?: number }) {
   if (c.block?.enabled) return <IconBlock size={size} class="text-bad" />;
   const kind = clientKind(c);
-  const Icon = kind ? KIND_ICON[kind] : c.wireless ? IconWifi : IconEthernet;
+  const Icon = kind ? KIND_ICON[kind] : c.wireless ? IconWifi : c.wired ? IconEthernet : IconClients;
   return <Icon size={size} class={c.wireless ? 'text-accent' : isOffline(c) ? 'text-faint' : 'text-muted'} />;
 }
 
@@ -316,12 +329,10 @@ function Overview({ c }: { c: Client }) {
             'Status',
             c.block?.enabled ? (
               <Pill tone="bad">Blocked</Pill>
-            ) : w ? (
-              <Pill tone="ok">Connected</Pill>
             ) : isOffline(c) ? (
               <Pill>Offline</Pill>
             ) : (
-              <Pill tone="ok">Wired</Pill>
+              <Pill tone="ok">Connected</Pill>
             ),
           ],
           ['Vendor', vendor],
@@ -565,11 +576,14 @@ export function ClientsPage() {
   const selected = params.mac ? normalizeMac(decodeURIComponent(params.mac)) : null;
 
   const q = query.trim().toLowerCase();
-  const visible = clients.filter(
-    (c) =>
-      matchesFilter(c, filter) &&
-      (!q || [c.name, c.ip, c.mac, c.wireless?.ssid, vendorLabel(c.mac)].some((v) => v?.toLowerCase().includes(q))),
-  );
+  // Connected first, then the known devices that are away, each by name.
+  const visible = clients
+    .filter(
+      (c) =>
+        matchesFilter(c, filter) &&
+        (!q || [c.name, c.ip, c.mac, c.wireless?.ssid, vendorLabel(c.mac)].some((v) => v?.toLowerCase().includes(q))),
+    )
+    .sort((a, b) => Number(isOffline(a)) - Number(isOffline(b)));
   const count = (f: ClientFilter) => clients.filter((c) => matchesFilter(c, f)).length;
   const current = selected ? clients.find((c) => c.mac === selected) : undefined;
   const online = clients.length - count('offline');
@@ -650,8 +664,9 @@ export function ClientsPage() {
           ))}
       </Card>
       <p class="mt-3 flex items-center gap-1.5 text-xs text-muted">
-        <Dot tone="neutral" /> Wired means "not associated to this router's WiFi right now". Clients behind another switch or
-        AP show as wired. Usage counts from when this page was first opened, from the router's connection table.
+        <Dot tone="neutral" /> Connected means on WiFi now or heard from on a port in the last 5 minutes; devices behind
+        another switch or access point show the port it is on. Usage counts from when this page was first opened, from the
+        router's connection table.
       </p>
       {current && (
         <ClientDrawer c={current} subnets={subnets} dhcp={dhcp.data} fw={firewall.data} onClose={() => navigate('/clients')} />

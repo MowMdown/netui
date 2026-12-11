@@ -287,7 +287,12 @@ printers and cameras. That takes two steps, and an optional third.
 
 ## 8. Your devices
 
-**Client Devices** lists everything that is or was connected.
+**Client Devices** lists everything that is or was connected. Devices
+connected now come first: on WiFi, with the network name and band, or
+**Wired** with the port the router heard them on (a device behind another
+switch or access point shows that port). A device the router has not heard
+from in the last five minutes is **Offline**, even while it still holds its
+address for a few hours.
 
 ![A device's details](screenshots/client-connections.png)
 

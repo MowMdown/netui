@@ -1,0 +1,8 @@
+{
+  "hosts": [
+    { "mac": "00:00:5e:00:53:02", "port": "lan2", "bridge": "br-lan", "age": 0 },
+    { "mac": "00:00:5e:00:53:01", "port": "lan1", "bridge": "br-lan", "age": 1 },
+    { "mac": "00:00:5e:00:53:03", "port": "phy0-mesh0", "bridge": "br-lan", "age": 0 },
+    { "mac": "02:00:5e:00:53:03", "port": "phy0-mesh0", "bridge": "br-lan", "age": 1 }
+  ]
+}

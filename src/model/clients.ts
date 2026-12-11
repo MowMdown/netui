@@ -1,4 +1,4 @@
-import type { AssocStation, DhcpLeases, HostHints, UciConfig } from '../api/types';
+import type { AssocStation, BridgeHost, DhcpLeases, HostHints, UciConfig } from '../api/types';
 import { diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import { inSubnet, isIPv4 } from '../lib/ip';
 import { isLocallyAdministered, normalizeMac } from '../lib/mac';
@@ -29,6 +29,16 @@ export interface WirelessLink {
   ap?: { mac: string; name: string; monitor?: boolean };
 }
 
+/** Heard from on a bridge port other than one of our access point interfaces (netui.traffic bridge). */
+export interface WiredLink {
+  /** Bridge port, e.g. "lan2"; the mesh interface when it is behind a mesh node. */
+  port: string;
+  /** Learned on a mesh interface: behind another router of the mesh. */
+  mesh: boolean;
+  /** Seconds since a frame from it last arrived. */
+  age: number;
+}
+
 export interface Reservation {
   section: string;
   name?: string;
@@ -50,7 +60,14 @@ export interface Client {
   otherAddresses?: { ip: string; network?: string }[];
   /** Associated to one of our radios right now. */
   wireless?: WirelessLink;
-  /** Seconds left on the DHCP lease; false for a static lease. */
+  /** Heard from through a cable (or a mesh node) in the last few minutes. */
+  wired?: WiredLink;
+  /**
+   * The bridge table was read, so a client neither associated nor in it is
+   * away. Without it, live connections stand in (see isOffline).
+   */
+  bridgeKnown?: boolean;
+  /** Seconds left on the DHCP lease; false for a static lease. A lease is not presence: it outlives a visit by hours. */
   leaseExpires?: number | false;
   reservation?: Reservation;
   block?: BlockRule;
@@ -88,7 +105,19 @@ export interface ClientSources {
   routerMacs?: Set<string>;
   /** Local subnets; host hints outside them (the WAN gateway etc.) are dropped. */
   subnets?: Subnet[];
+  /** The bridges' forwarding tables; undefined when they could not be read. */
+  bridge?: BridgeHost[];
+  /**
+   * This router's wireless interfaces by mode. Bridge entries on an access
+   * point interface are ignored (the association list says who is there; the
+   * bridge remembers a station for minutes after it left); a mesh interface
+   * carries the clients of other mesh nodes.
+   */
+  wifiPorts?: { ap: Set<string>; mesh: Set<string> };
 }
+
+/** The bridge forgets a silent device after 300 s; never trust an entry older than that. */
+export const BRIDGE_FRESH_S = 300;
 
 /**
  * Merge every source by MAC. A client appears if it holds a lease, is
@@ -187,6 +216,20 @@ export function mergeClients(src: ClientSources): Client[] {
     if (h.ip6addrs.length) c.ip6 = h.ip6addrs;
   }
 
+  if (src.bridge) {
+    const ap = src.wifiPorts?.ap ?? new Set<string>();
+    const mesh = src.wifiPorts?.mesh ?? new Set<string>();
+    for (const h of src.bridge) {
+      if (h.age > BRIDGE_FRESH_S || ap.has(h.port)) continue;
+      const c = byMac.get(normalizeMac(h.mac) ?? '');
+      // The table also lists routers and switches that hold no lease; only
+      // devices already known from another source become clients.
+      if (!c || c.wireless || (c.wired && c.wired.age <= h.age)) continue;
+      c.wired = { port: h.port, mesh: mesh.has(h.port), age: h.age };
+    }
+    for (const c of byMac.values()) c.bridgeKnown = true;
+  }
+
   for (const c of byMac.values()) if (c.ip) c.network = subnetOf(c.ip)?.network;
   for (const [c, ips] of extra) c.otherAddresses = ips.map((ip) => ({ ip, network: subnetOf(ip)?.network }));
 
@@ -204,17 +247,22 @@ export function displayName(c: Client): string {
 export type ClientFilter = 'all' | 'wired' | 'wireless' | 'blocked' | 'offline';
 
 /**
- * Known but not connected: no association, no DHCP lease and no live
- * connections. Reservations and host hints keep such clients in the list.
+ * Known but not here now: not associated to a radio and not heard from on a
+ * bridge port in the last few minutes. A DHCP lease does not count: a phone
+ * that left keeps one for up to 12 hours. Without the bridge table (it could
+ * not be read), live connections stand in; they too outlast a visit (an open
+ * TCP connection stays in the table for up to two hours), so that is the
+ * weaker answer.
  */
 export function isOffline(c: Client): boolean {
-  return !c.wireless && c.leaseExpires === undefined && !c.active;
+  if (c.wireless || c.wired) return false;
+  return c.bridgeKnown ? true : !c.active;
 }
 
 /**
- * Without a neighbor table in the ACL there is no way to tell a wired client
- * from a wireless one that is currently disassociated, so "wired" means "not
- * associated to our radios right now".
+ * "Wired" only for a device heard from on a cable port (or behind a mesh
+ * node). Without the bridge table there is no telling, so the filter holds
+ * none.
  */
 export function matchesFilter(c: Client, f: ClientFilter): boolean {
   switch (f) {
@@ -223,7 +271,7 @@ export function matchesFilter(c: Client, f: ClientFilter): boolean {
     case 'wireless':
       return !!c.wireless;
     case 'wired':
-      return !c.wireless && !c.block?.enabled && !isOffline(c);
+      return !!c.wired && !c.block?.enabled;
     case 'blocked':
       return !!c.block?.enabled;
     case 'offline':
