@@ -166,6 +166,7 @@ check_router() {
 			read_check "$host" "radios" iwinfo devices
 			for c in network wireless dhcp firewall system; do read_check "$host" "uci $c" uci get "{\"config\":\"$c\"}"; done
 			read_check "$host" "connections" netui.traffic connections
+			read_check "$host" "bridge table" netui.traffic bridge
 			read_check "$host" "change history" netui.history list
 			read_check "$host" "add-ons" netui.packages status
 			read_check "$host" "access points" netui.devices list
@@ -182,12 +183,15 @@ check_router() {
 				[ "$verified" = True ] && [ "$secure" = True ] || result FAIL "  AP $apname" "verified $verified, secure $secure"
 				local t0 out ms
 				t0=$(date +%s%N)
-				out=$(ubus "$host" netui.devices batch "{\"mac\":\"$mac\",\"calls\":[{\"object\":\"system\",\"method\":\"board\",\"args\":{}}]}")
+				# Its bridge table rides in the same batch, as the Clients page asks for it.
+				out=$(ubus "$host" netui.devices batch "{\"mac\":\"$mac\",\"calls\":[{\"object\":\"system\",\"method\":\"board\",\"args\":{}},{\"object\":\"netui.agent\",\"method\":\"bridge\",\"args\":{}}]}")
 				ms=$((($(date +%s%N) - t0) / 1000000))
-				if printf '%s' "$out" | grep -q '"board_name"'; then
-					result PASS "  AP $apname" "online, verified, secure; relayed read $ms ms$([ "$monitor" = True ] && echo ', monitored')"
+				local bridge
+				bridge=$(printf '%s' "$out" | json '(lambda r: ("%d hosts" % len(r["data"]["hosts"])) if r.get("status") == 0 and "hosts" in r.get("data", {}) else ("older agent" if r.get("status") == 3 else "error " + str(r)[:80]))(d["result"][1]["results"][1])' 2>/dev/null)
+				if printf '%s' "$out" | grep -q '"board_name"' && [[ "$bridge" != error* && -n "$bridge" ]]; then
+					result PASS "  AP $apname" "online, verified, secure; relayed read $ms ms, bridge table: $bridge$([ "$monitor" = True ] && echo ', monitored')"
 				else
-					result FAIL "  AP $apname" "relayed read failed: ${out:0:120}"
+					result FAIL "  AP $apname" "relayed read failed (bridge table: ${bridge:-none}): ${out:0:120}"
 				fi
 			done <<<"$aps"
 			ubus "$host" session destroy >/dev/null
