@@ -3,9 +3,9 @@ name: FlintStone build
 # Every pull request merged into the flintstone branch builds netui and
 # publishes it as this repository's latest release, mirrored on its Pages site, so routers pointed
 # at it (System > About > Update source) see it as an update.
-# Version: package.json's version plus the branch's commit count, e.g.
-# 0.5.1.512, so it is always newer than the last build and than upstream's
-# 0.5.1, and merging upstream's 0.5.2 makes it 0.5.2.N.
+# Version: the highest vX.Y.Z tag (package.json's version if there is none),
+# plus the next build number under it: push a v0.5.2 tag and the next build
+# is v0.5.2.1, then v0.5.2.2, until a v0.5.3 tag. Each build tags itself.
 # Only runs outside msjonker/netui. Needs Settings > Pages > Source set to
 # "GitHub Actions".
 
@@ -39,8 +39,11 @@ jobs:
       - name: Version
         id: version
         run: |
-          base=$(node -p "require('./package.json').version")
-          echo "version=$base.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          base=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          base=${base#v}
+          [[ -n "$base" ]] || base=$(node -p "require('./package.json').version")
+          n=$(git tag -l "v$base.*" | grep -E "^v${base//./\\.}\.[0-9]+$" | sed 's/.*\.//' | sort -n | tail -1)
+          echo "version=$base.$(( ${n:-0} + 1 ))" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
