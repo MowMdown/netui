@@ -12,7 +12,8 @@ export const NETUI_VERSION = __NETUI_VERSION__;
 // (NETUI_UPDATE_REPO) or the one chosen in System > About (UpdateSource.tsx).
 export const DEFAULT_SOURCE = __NETUI_UPDATE_REPO__;
 export const SOURCE_KEY = 'netui.updateSource';
-export const getSource = () => localStorage.getItem(SOURCE_KEY) || DEFAULT_SOURCE;
+// Lowercase: sources saved before parseSource lowercased them.
+export const getSource = () => (localStorage.getItem(SOURCE_KEY) || DEFAULT_SOURCE).toLowerCase();
 
 /** OpenWrt's wget hangs on github.com downloads, so routers use the Pages mirror (host names ignore case). */
 export const downloadUrl = (source: string) => `https://${source.replace('/', '.github.io/')}/download`;

@@ -898,8 +898,9 @@ export type AddonKey =
   | 'usbpair';
 
 export interface PackagesJob {
-  action: 'install' | 'remove';
-  addon: AddonKey;
+  /** update: netui itself (addon 'netui'). */
+  action: 'install' | 'remove' | 'update';
+  addon: AddonKey | 'netui';
   packages: string[];
   started: number;
   running: boolean;

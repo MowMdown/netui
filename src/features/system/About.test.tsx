@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
-import { resetRouter } from '../../../test/fakeRouter';
+import { resetRouter, router } from '../../../test/fakeRouter';
+import { seedJob } from '../../../test/fakeReads/packages';
 import { fixtures } from '../../../test/fixtures';
 import { renderApp } from '../../../test/renderApp';
 import release from '../../../test/fixtures/github/releases.latest.json';
@@ -103,5 +104,44 @@ describe('updateCommands', () => {
     expect(updateCommands('24.10.8')).toContain('opkg install netui.ipk');
     expect(updateCommands('25.12.6')).toContain('apk add --allow-untrusted netui.apk');
     expect(updateCommands('SNAPSHOT')).toContain('netui.apk');
+  });
+
+  it('installs the update from the router, from the update source’s site', async () => {
+    latestIs('v99.0.0');
+    renderApp('#/settings/system');
+    const card = await about();
+    fireEvent.click(await within(card).findByRole('button', { name: 'Update Now' }));
+    await waitFor(() =>
+      expect(router.calls).toContainEqual(expect.objectContaining({ object: 'netui.packages', method: 'update', args: { source: 'mowmdown/netui' } })),
+    );
+    expect((await within(card).findByText(/Downloading https:\/\/mowmdown\.github\.io\/netui\/download\/netui\.apk/)).closest('[role=status]')).toBeTruthy();
+  });
+
+  it('says why an update failed, keeping the ssh commands', async () => {
+    latestIs('v99.0.0');
+    renderApp('#/settings/system');
+    const card = await about();
+    fireEvent.click(await within(card).findByRole('button', { name: 'Update Now' }));
+    await within(card).findByText(/Downloading/);
+    seedJob(router, '', { action: 'update', addon: 'netui', packages: ['netui'], started: 1e10, running: false, exit: 1, log: 'Downloading x\nThe download failed.\n' });
+    expect((await within(card).findByRole('alert', {}, { timeout: 5_000 })).textContent).toBe('The update failed: The download failed.');
+    expect(within(card).getByRole('button', { name: 'Update Now' })).toBeTruthy();
+    expect(within(card).getByText(/apk add --allow-untrusted netui\.apk/)).toBeTruthy();
+  }, 10_000);
+
+  it('offers only the ssh commands to read-only users', async () => {
+    latestIs('v99.0.0');
+    renderApp('#/settings/system', undefined, { readOnly: true });
+    const card = await about();
+    await within(card).findByText(/apk add --allow-untrusted netui\.apk/);
+    expect(within(card).queryByRole('button', { name: 'Update Now' })).toBeNull();
+  });
+
+  it('reads an update source saved in capitals as lowercase', async () => {
+    localStorage.setItem('netui.updateSource', 'MowMdown/netui');
+    latestIs('v99.0.0');
+    renderApp('#/settings/system');
+    const card = await about();
+    expect(await within(card).findByText(/https:\/\/mowmdown\.github\.io\/netui\/download\/netui\.apk/)).toBeTruthy();
   });
 });

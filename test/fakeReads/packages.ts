@@ -59,6 +59,13 @@ export function packagesCall(router: FakeRouter, mac: string, method: string, ar
     s.status.job = { ...job, addon, action: method, started: Math.max(job.started, (s.status.job?.started ?? 0) + 1) };
     return { result: true };
   }
+  if (method === 'update') {
+    if (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_][a-z0-9._-]{0,99}$/.test(String(args.source)))
+      return { error: 'The update source must be a GitHub repository, owner/repo.' };
+    const job = structuredClone((installing as PackagesStatus).job!);
+    s.status.job = { ...job, addon: 'netui', action: 'update', packages: ['netui'], log: `Downloading https://${String(args.source).replace('/', '.github.io/')}/download/netui.apk\n`, started: (s.status.job?.started ?? 0) + 1 };
+    return { result: true };
+  }
   if (method !== 'status') return undefined;
   const out = structuredClone(s.status);
   // A router with mwan3's config has the package (unless a test says otherwise).
