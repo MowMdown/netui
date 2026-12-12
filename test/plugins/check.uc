@@ -49,7 +49,8 @@ check(pid != null, 'rpcd is running');
 // A plugin that fails to compile is silently missing from ubus.
 
 for (let o in ['netui.devices', 'netui.traffic', 'netui.config', 'netui.history', 'netui.users', 'netui.packages',
-	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.ssh', 'netui.tailscale', 'netui.agent'])
+	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.ssh', 'netui.tailscale', 'netui.agent',
+	'netui.adguard'])
 	check(conn.list(o) != null, `${o} is registered`);
 
 // --- Connection table --------------------------------------------------------

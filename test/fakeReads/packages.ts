@@ -25,8 +25,13 @@ function stateOf(r: FakeRouter, mac: string): State {
   if (!m) states.set(r, (m = new Map()));
   let s = m.get(mac);
   if (!s) m.set(mac, (s = { status: structuredClone(idle) as PackagesStatus }));
+  // Newer than the recordings: offered, not installed.
+  s.status.addons.adguard ??= { installed: false };
   return s;
 }
+
+/** Whether the gateway has the add-on (installs finish on the next status read). */
+export const hasAddon = (r: FakeRouter, addon: AddonKey) => !!stateOf(r, '').status.addons[addon]?.installed;
 
 export function seedPackages(r: FakeRouter, mac: string, addons: Partial<Record<AddonKey, boolean>>): void {
   const s = stateOf(r, mac);

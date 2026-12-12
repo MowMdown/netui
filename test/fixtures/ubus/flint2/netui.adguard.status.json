@@ -1,0 +1,17 @@
+{
+	"installed": true,
+	"configured": true,
+	"running": true,
+	"enabled": true,
+	"web_port": 3000,
+	"dns": "127.0.0.1:3053",
+	"private_dns": true,
+	"routed": false,
+	"state": "off",
+	"users": [
+		{
+			"name": "aghtest",
+			"netui": false
+		}
+	]
+}

@@ -1,5 +1,6 @@
 import type { AddonKey, PackagesJob, UciConfig } from '../api/types';
 import type { UciOp } from '../api/uci';
+import { adguardRouteOps } from './adguard';
 import { removeTailscaleOps } from './tailscale';
 
 // What each add-on is for, in the words the install dialog and the Add-ons
@@ -20,6 +21,12 @@ export interface AddonInfo {
 
 export const ADDONS: Record<AddonKey, AddonInfo> = {
   adblock: { label: 'Ad Blocking', description: 'Blocks ads and trackers for every device on the network.', mb: 1 },
+  adguard: {
+    label: 'AdGuard Home',
+    description: 'Blocks ads and trackers for every device, with its own filter lists and settings page.',
+    mb: 32,
+    note: 'Set it up afterwards in Firewall & Security, Ad Blocking & Filtering. Installed switched off.',
+  },
   portal: { label: 'Guest Portal', description: 'A sign-in page for a guest network. Installed switched off.', mb: 0.6 },
   multiwan: { label: 'Multi-WAN', description: 'A second internet connection for failover or load balancing.', mb: 1.7 },
   usage: { label: 'Usage History', description: 'Monthly usage per device and per application.', mb: 0.1 },
@@ -86,15 +93,19 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
  * settings), deleted through apply/rollback before the gateway removes the
  * add-on. Removing it outside netui leaves it; the feature's card offers it.
  */
-const CLEANUP: Partial<Record<AddonKey, (ctx: { network: UciConfig; firewall: UciConfig }) => UciOp[]>> = {
+type CleanupCtx = { network: UciConfig; firewall: UciConfig; dhcp: UciConfig };
+
+const CLEANUP: Partial<Record<AddonKey, (ctx: CleanupCtx) => UciOp[]>> = {
   // An interface and a masquerading zone that accepts input, for a device
   // that no longer exists.
   tailscale: removeTailscaleOps,
+  // dnsmasq back on the router's own servers, before AdGuard Home goes.
+  adguard: ({ dhcp }) => adguardRouteOps(dhcp, false),
 };
 
 export const hasCleanup = (addon: AddonKey) => !!CLEANUP[addon];
 
-export function addonCleanupOps(addon: AddonKey, ctx: { network: UciConfig; firewall: UciConfig }): UciOp[] {
+export function addonCleanupOps(addon: AddonKey, ctx: CleanupCtx): UciOp[] {
   return CLEANUP[addon]?.(ctx) ?? [];
 }
 

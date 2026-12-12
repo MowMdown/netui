@@ -1,0 +1,99 @@
+#!/bin/sh
+# AdGuard Home behind the router's DNS. dnsmasq stays on port 53 for every
+# device (DHCP, local names, the VPN's sites) and forwards to AdGuard Home on
+# 127.0.0.1:3053 while AdGuard answers. When AdGuard stops answering, dnsmasq
+# goes back to the router's own upstream servers, and to AdGuard again once it
+# answers.
+#
+#   adguard watch    the check loop (netui-adguard service)
+#   adguard servers  write the fallback servers file if there is none yet
+#   adguard check    exit 0 if AdGuard Home answers DNS
+#
+# netui turns "Send all DNS through AdGuard Home" on by pointing dnsmasq's
+# serversfile at $FILE, with noresolv on; the router's own upstream servers
+# are kept in dhcp.<dnsmasq>.netui_fallback (none: the ISP's, from resolvfile).
+# dnsmasq reads the file at start and again on SIGHUP.
+
+FILE=/var/run/netui-adguard.servers
+STATE=/var/run/netui-adguard.state
+PORT=3053
+INTERVAL=${NETUI_AGH_INTERVAL:-10}
+
+routed() { [ "$(uci -q get dhcp.@dnsmasq[0].serversfile)" = "$FILE" ]; }
+
+# A random name, so never cached: any answer (example.com answers "no such
+# record"; NXDOMAIN counts too) means AdGuard reached its upstream. A timeout,
+# SERVFAIL or REFUSED does not.
+check() {
+	name="netui-$(tr -dc a-z0-9 </dev/urandom | head -c 10).example.com"
+	out=$(nslookup -type=a -port=$PORT -timeout=2 -retry=1 "$name" 127.0.0.1 2>&1)
+	case "$out" in
+	*NXDOMAIN*) return 0 ;;
+	*SERVFAIL* | *REFUSED* | *"timed out"* | *[Rr]efused*) return 1 ;;
+	*"Non-authoritative answer"* | *"Address: "*) return 0 ;;
+	esac
+	return 1
+}
+
+fallback() {
+	list=$(uci -q get dhcp.@dnsmasq[0].netui_fallback)
+	if [ -n "$list" ]; then
+		for s in $list; do echo "server=$s"; done
+		return
+	fi
+	resolv=$(uci -q get dhcp.@dnsmasq[0].resolvfile)
+	# Scoped (fe80::1%wan) addresses are not valid server= lines.
+	awk '$1 == "nameserver" && $2 !~ /%/ { print "server=" $2 }' "${resolv:-/tmp/resolv.conf.d/resolv.conf.auto}" 2>/dev/null
+}
+
+# write active|fallback: the servers file for that state; dnsmasq rereads it
+# when it changed (the ISP's servers can change too).
+write() {
+	if [ "$1" = active ]; then
+		new="server=127.0.0.1#$PORT"
+	else
+		new=$(fallback)
+	fi
+	if [ "$new" != "$(cat "$FILE" 2>/dev/null)" ]; then
+		echo "$new" >"$FILE.new" && mv "$FILE.new" "$FILE"
+		killall -HUP dnsmasq 2>/dev/null
+	fi
+	if [ "$1" != "$(cat "$STATE" 2>/dev/null)" ]; then
+		echo "$1" >"$STATE"
+		if [ "$1" = active ]; then
+			logger -t netui-adguard "AdGuard Home answers: the router's DNS goes through it"
+		else
+			logger -t netui-adguard "AdGuard Home does not answer: the router's own DNS servers in use"
+		fi
+	fi
+}
+
+case "$1" in
+watch)
+	state=fallback fails=0
+	write fallback
+	while routed; do
+		if check; then
+			fails=0
+			state=active
+		else
+			fails=$((fails + 1))
+			# Two misses in a row: one lost packet does not switch.
+			[ "$fails" -ge 2 ] && state=fallback
+		fi
+		write "$state"
+		sleep "$INTERVAL"
+	done
+	rm -f "$STATE"
+	;;
+servers)
+	[ -f "$FILE" ] || write fallback
+	;;
+check)
+	check
+	;;
+*)
+	echo "usage: adguard watch|servers|check" >&2
+	exit 2
+	;;
+esac

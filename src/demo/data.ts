@@ -413,6 +413,7 @@ export const INSTALLED: Record<AddonKey, boolean> = {
   dnsfull: true,
   usbtether: false,
   usbpair: false,
+  adguard: false,
 };
 
 /** The UCI config each add-on brings. */

@@ -48,10 +48,11 @@ export function AddonDialog({
   const cleans = action === 'remove' && !mac && hasCleanup(addon);
   const network = useUci('network', cleans);
   const firewall = useUci('firewall', cleans);
-  const loadingCleanup = cleans && (network.isPending || firewall.isPending);
+  const dhcp = useUci('dhcp', cleans);
+  const loadingCleanup = cleans && (network.isPending || firewall.isPending || dhcp.isPending);
   const cleanup =
-    cleans && network.data && firewall.data
-      ? addonCleanupOps(addon, { network: network.data, firewall: firewall.data })
+    cleans && network.data && firewall.data && dhcp.data
+      ? addonCleanupOps(addon, { network: network.data, firewall: firewall.data, dhcp: dhcp.data })
       : [];
 
   // Layout effect: Preact runs plain effects a frame later, and a quick Close

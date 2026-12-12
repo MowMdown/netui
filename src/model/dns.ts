@@ -91,6 +91,9 @@ export function readDhcpDomain(options: string[]): string {
   return e ? e.slice(e.indexOf(',') + 1) : '';
 }
 
+/** dnsmasq's servers file while DNS goes through AdGuard Home (model/adguard). */
+export const ADGUARD_SERVERS = '/var/run/netui-adguard.servers';
+
 /** The first dnsmasq section: dnsmasq's own settings. */
 export function dnsmasqSection(dhcp: UciConfig): UciSection | undefined {
   return sectionsOfType(dhcp, 'dnsmasq')[0];
