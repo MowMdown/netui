@@ -14,9 +14,12 @@
 //                  reload trigger: restart (enabled) or stop it.
 //   portal_auth, portal_deauth {mac}
 //                  let one guest through without the portal, or sign one out.
-//   usbwan         after a confirmed apply of the network config: when WAN2 is
-//                  set to USB tethering, pick up a phone that was plugged in
-//                  before (hotplug.d/net/30-netui-usbwan only sees new ones).
+//   wan2           after a confirmed apply of the network or wireless config:
+//                  when WAN2 is set to USB tethering, pick up a phone that was
+//                  plugged in before (hotplug.d/net/30-netui-usbwan only sees
+//                  new ones); a WiFi repeater taken off standby gets its link
+//                  back (the standby script left it down, and netifd does not
+//                  reload WiFi for netui's own option).
 //   tunnel         cloudflared (Cloudflare Tunnel): whether it is set up and
 //                  running, its connections to the edge (the metrics server's
 //                  /ready), and the last error since it started (its log file).
@@ -149,18 +152,21 @@ methods.portal_apply = {
 	}
 };
 
-// The hotplug script decides (WAN2 set to USB, a tethering driver, not a
-// device a network already uses, no usbwan yet); run it as if each link had
+// USB: the hotplug script decides (WAN2 set to USB, a tethering driver, not
+// a device a network already uses, no usbwan yet); run it as if each link had
 // just appeared. It renames at most one.
-methods.usbwan = {
+methods.wan2 = {
 	call: function() {
-		if (!access(USBWAN))
-			return { error: 'USB tethering support is not installed' };
-		if (cursor().get('network', 'wanb', 'device') != 'usbwan' || access('/sys/class/net/usbwan'))
-			return { result: true };
-		for (let dev in lsdir('/sys/class/net') ?? [])
-			if (match(dev, /^[A-Za-z0-9_.-]+$/))
-				system(`ACTION=add INTERFACE=${dev} /bin/sh ${USBWAN} </dev/null >/dev/null 2>&1`);
+		const c = cursor();
+		if (access(USBWAN) && c.get('network', 'wanb', 'device') == 'usbwan' && !access('/sys/class/net/usbwan'))
+			for (let dev in lsdir('/sys/class/net') ?? [])
+				if (match(dev, /^[A-Za-z0-9_.-]+$/))
+					system(`ACTION=add INTERFACE=${dev} /bin/sh ${USBWAN} </dev/null >/dev/null 2>&1`);
+		const sta = c.get('wireless', 'wanb_sta', 'ifname') ?? 'wanb-sta';
+		if (c.get('wireless', 'wanb_sta', 'mode') == 'sta' && c.get('wireless', 'wanb_sta', 'netui_standby') != '1' &&
+		    c.get('wireless', 'wanb_sta', 'disabled') != '1' && match(sta, /^[A-Za-z0-9_.-]+$/) &&
+		    access(`/sys/class/net/${sta}`) && !(+readfile(`/sys/class/net/${sta}/flags`) & 1))
+			system(`ip link set ${sta} up`);
 		return { result: true };
 	}
 };
