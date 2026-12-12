@@ -510,7 +510,7 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
   const errors = validateDnsSettings(next);
   if (custom && next.servers.length === 0) errors.servers = 'Enter at least one server, or use your ISP’s.';
   // The redirects also follow networks added since (missing), without a change here.
-  const ops: UciOp[] = [...(dirty ? dnsSettingsOps(next, dhcp) : []), ...(fw ? forceDnsOps(fw, forceDns) : [])];
+  const ops: UciOp[] = [...(dirty ? dnsSettingsOps(next, dhcp) : []), ...(fw ? forceDnsOps(fw, forceDns, next.servers) : [])];
   const valid = Object.keys(errors).length === 0;
 
   return (
