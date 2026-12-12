@@ -24,7 +24,7 @@ PORT=3053
 BIN=/usr/bin/AdGuardHome
 RULES=/var/run/netui-adguard.nft
 STATE=/var/run/netui-adguard.state
-INTERVAL=${NETUI_AGH_INTERVAL:-10}
+INTERVAL=${NETUI_AGH_INTERVAL:-5}
 # Content Filtering (model/contentFilter): devices keep these.
 FILTER4='1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3'
 FILTER6='2606:4700:4700::1112, 2606:4700:4700::1002, 2606:4700:4700::1113, 2606:4700:4700::1003'
@@ -127,7 +127,7 @@ watch)
 	while on; do
 		# About once a minute: the router rule in AdGuard's upstream servers
 		# (netui.adguard sync), in case it was edited there.
-		[ $((tick % 6)) = 0 ] && ubus -t 60 call netui.adguard sync >/dev/null 2>&1
+		[ $((tick % 12)) = 0 ] && ubus -t 60 call netui.adguard sync >/dev/null 2>&1
 		tick=$((tick + 1))
 		if check; then
 			fails=0
