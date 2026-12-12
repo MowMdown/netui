@@ -14,6 +14,9 @@
 //                  reload trigger: restart (enabled) or stop it.
 //   portal_auth, portal_deauth {mac}
 //                  let one guest through without the portal, or sign one out.
+//   usbwan         after a confirmed apply of the network config: when WAN2 is
+//                  set to USB tethering, pick up a phone that was plugged in
+//                  before (hotplug.d/net/30-netui-usbwan only sees new ones).
 //   tunnel         cloudflared (Cloudflare Tunnel): whether it is set up and
 //                  running, its connections to the edge (the metrics server's
 //                  /ready), and the last error since it started (its log file).
@@ -25,7 +28,7 @@
 
 'use strict';
 
-import { readfile, writefile, mkdir, access, unlink, popen, open } from 'fs';
+import { readfile, writefile, mkdir, access, unlink, popen, open, lsdir } from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
@@ -35,6 +38,7 @@ const OPENNDS = '/etc/init.d/opennds';
 const NDSCTL = '/usr/bin/ndsctl';
 const CLOUDFLARED = '/usr/bin/cloudflared';
 const LOG_TAIL = 32768;
+const USBWAN = '/etc/hotplug.d/net/30-netui-usbwan';
 
 function sh(cmd) {
 	const p = popen(cmd);
@@ -141,6 +145,22 @@ methods.portal_apply = {
 			return { error: 'the guest portal is still being applied' };
 		const on = cursor().get_first('opennds', 'opennds', 'enabled') != '0';
 		spawn('portal', `${OPENNDS} ${on ? 'restart' : 'stop'}`);
+		return { result: true };
+	}
+};
+
+// The hotplug script decides (WAN2 set to USB, a tethering driver, not a
+// device a network already uses, no usbwan yet); run it as if each link had
+// just appeared. It renames at most one.
+methods.usbwan = {
+	call: function() {
+		if (!access(USBWAN))
+			return { error: 'USB tethering support is not installed' };
+		if (cursor().get('network', 'wanb', 'device') != 'usbwan' || access('/sys/class/net/usbwan'))
+			return { result: true };
+		for (let dev in lsdir('/sys/class/net') ?? [])
+			if (match(dev, /^[A-Za-z0-9_.-]+$/))
+				system(`ACTION=add INTERFACE=${dev} /bin/sh ${USBWAN} </dev/null >/dev/null 2>&1`);
 		return { result: true };
 	}
 };
