@@ -110,8 +110,9 @@ export function Wan2StatusCard({
   // rx: what WAN2 receives, i.e. downloads.
   const now = useThroughput(ifname).latest;
   const online = !!live?.up && !!defaultRoute(live) && dev?.carrier !== false;
-  // The repeater's own link: the router takes it down to idle.
-  const linkUp = m.source === 'wifi' ? devices?.[live?.device ?? STA_DEVICE]?.up : undefined;
+  // The repeater's connection: idle has no carrier (networks disabled; older netui took the link down).
+  const sta = devices?.[live?.device ?? STA_DEVICE];
+  const linkUp = m.source === 'wifi' ? (sta?.carrier ?? sta?.up) : undefined;
   const state = wan2State(m, online, live?.pending, wan1Online, linkUp);
   const idle = standbyIdle(m, online, wan1Online, linkUp);
   const v4 = live?.['ipv4-address']?.[0];
