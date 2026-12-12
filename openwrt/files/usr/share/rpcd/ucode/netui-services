@@ -17,8 +17,8 @@
 //   wan2           after a confirmed apply of the network or wireless config:
 //                  when WAN2 is set to USB tethering, pick up a phone that was
 //                  plugged in before (hotplug.d/net/30-netui-usbwan only sees
-//                  new ones); a WiFi repeater taken off standby gets its link
-//                  back (the standby script left it down), and one put on
+//                  new ones); a WiFi repeater taken off standby connects again
+//                  (the standby script left it idle), and one put on
 //                  standby is checked and idled by that script as if it had
 //                  just come up. netifd does not reload WiFi for netui's own
 //                  option, so neither happens by itself.
@@ -170,8 +170,11 @@ methods.wan2 = {
 		    match(sta, /^[A-Za-z0-9_.-]+$/) && access(`/sys/class/net/${sta}`)) {
 			const up = !!(+readfile(`/sys/class/net/${sta}/flags`) & 1);
 			if (c.get('wireless', 'wanb_sta', 'netui_standby') != '1') {
+				// Standby idles it by disabling wpa_supplicant's networks (older
+				// netui: the link taken down); undo both.
 				if (!up)
 					system(`ip link set ${sta} up`);
+				system(`ubus call wpa_supplicant.${sta} control '{"command":"ENABLE_NETWORK all"}' >/dev/null 2>&1`);
 			}
 			// The script checks the rest (failover, WAN1 online) and backgrounds the ping.
 			else if (up && access(STANDBY))
