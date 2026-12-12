@@ -847,6 +847,7 @@ export interface TailscaleStatus {
 
 export type AddonKey =
   | 'adblock'
+  | 'adguard'
   | 'portal'
   | 'multiwan'
   | 'usage'
@@ -913,4 +914,25 @@ export interface HistoryDetail {
   /** null: the package did not exist (or its state was pruned). */
   before: Record<string, UciConfig | null>;
   after: Record<string, UciConfig | null>;
+}
+
+// netui.adguard (openwrt/files/usr/share/rpcd/ucode/netui-adguard), recorded
+// in test/fixtures/ubus/flint2/netui.adguard.status.json.
+
+export interface AdguardStatus {
+  installed: boolean;
+  /** Has a login: set up, by netui or by its own setup page. */
+  configured: boolean;
+  running: boolean;
+  enabled: boolean;
+  /** Its admin page's port. */
+  web_port: number;
+  /** Where it answers DNS ("0.0.0.0:3053"); null before setup. */
+  dns: string | null;
+  /** Set up for netui: DNS on port 3053, the router's DNS as its upstream. */
+  ready: boolean;
+  /** active: devices' DNS goes to it; fallback: it does not answer, devices use the router's DNS; off: not switched on. */
+  state: 'active' | 'fallback' | 'off';
+  /** Its logins, and whether netui has the same one (read-only). */
+  users: { name: string; netui: boolean }[];
 }

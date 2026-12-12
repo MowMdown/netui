@@ -28,7 +28,10 @@ export function AddonsList({ mac, where, only }: { mac?: string; where?: string;
       </p>
     );
   if (!status.data) return <Spinner />;
-  const keys = (only ?? (Object.keys(ADDONS) as AddonKey[])).filter((k) => status.data!.addons[k]);
+  // AdGuard Home replaces Ad blocking: offered only where it is already installed.
+  const keys = (only ?? (Object.keys(ADDONS) as AddonKey[])).filter(
+    (k) => status.data!.addons[k] && (k !== 'adblock' || status.data!.addons[k]?.installed),
+  );
   return (
     <>
       <ul class="divide-y divide-line" aria-label="Add-ons">

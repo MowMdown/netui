@@ -44,6 +44,7 @@ import {
   Spinner,
   ToggleRow,
 } from '../../components/ui';
+import { Link } from 'wouter-preact';
 
 import { DohCard } from './Doh';
 import { forceDnsOps, readForceDns } from '../../model/forceDns';
@@ -655,6 +656,19 @@ function DnsTab({ dhcp, fw }: { dhcp: UciConfig | undefined; fw?: UciConfig }) {
           </table>
         </div>
       </TableCard>
+      <Card
+        title="AdGuard Home"
+        actions={
+          <Link href="/settings/security/filtering" class="text-accent hover:underline">
+            Go to AdGuard Home
+          </Link>
+        }
+      >
+        <p class="text-xs text-muted">
+          Ad and tracker blocking for the whole network, showing each device, with devices back on the router’s DNS
+          if AdGuard stops answering. Set up and switched on in Firewall &amp; Security, Ad Blocking &amp; Filtering.
+        </p>
+      </Card>
       {dhcp && <DohCard dhcp={dhcp} />}
       {dhcp && <DnsSettingsCard dhcp={dhcp} fw={fw} />}
       {dhcp && sel === 'new' && <RecordForm records={records ?? []} dhcp={dhcp} onClose={() => setSel(null)} />}

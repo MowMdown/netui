@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'preact/hooks';
+import { useParams } from 'wouter-preact';
 import type { UciConfig } from '../../api/types';
 import { useApply } from '../../api/useApply';
 import { displayName } from '../../model/clients';
@@ -318,7 +319,9 @@ export function FirewallPage() {
   const { clients, subnets, firewall, dhcp, error } = useClients();
   const { networks } = useNetworks();
   const apply = useApply();
-  const [tab, setTab] = useState<Tab>('policies');
+  // /settings/security/<tab> opens on that tab (the DNS page links to filtering).
+  const { tab: start } = useParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === start) ? (start as Tab) : 'policies');
   const fw = firewall.data;
   const blocked = clients.filter((c) => c.block?.enabled);
   const hosts = clients

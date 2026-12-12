@@ -1,0 +1,16 @@
+{
+	"installed": true,
+	"configured": true,
+	"running": true,
+	"enabled": true,
+	"web_port": 3000,
+	"dns": "0.0.0.0:3053",
+	"ready": true,
+	"state": "active",
+	"users": [
+		{
+			"name": "agtest",
+			"netui": true
+		}
+	]
+}

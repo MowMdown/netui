@@ -26,7 +26,7 @@ describe('Add-ons on the System page', () => {
     const list = await systemList();
     const wireguard = within(list).getByText('WireGuard VPN').closest('li')!;
     expect(wireguard.textContent).toMatch(/Installed/);
-    expect(within(list).getByRole('button', { name: 'Install Ad blocking' })).toBeTruthy();
+    expect(within(list).getByRole('button', { name: 'Install AdGuard Home' })).toBeTruthy();
     expect(within(list).getAllByRole('listitem')).toHaveLength(16);
   });
 
