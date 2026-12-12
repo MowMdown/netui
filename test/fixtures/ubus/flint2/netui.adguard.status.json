@@ -4,14 +4,13 @@
 	"running": true,
 	"enabled": true,
 	"web_port": 3000,
-	"dns": "127.0.0.1:3053",
-	"private_dns": true,
-	"routed": false,
-	"state": "off",
+	"dns": "0.0.0.0:3053",
+	"ready": true,
+	"state": "active",
 	"users": [
 		{
-			"name": "aghtest",
-			"netui": false
+			"name": "agtest",
+			"netui": true
 		}
 	]
 }

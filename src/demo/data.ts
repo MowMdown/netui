@@ -12,6 +12,7 @@ import upnpd from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.upnpd.json';
 import ddns from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.ddns.json';
 import wifiSchedule from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.wifi_schedule.json';
 import doh from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.https-dns-proxy.json';
+import adguardhome from '../../test/fixtures/ubus/flint2/uci.get.adguardhome.json';
 import cloudflared from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.cloudflared.json';
 import uhttpd from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.uhttpd.json';
 import usteer from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.usteer.json';
@@ -383,6 +384,7 @@ export function initialConfigs(): Record<string, UciConfig> {
     'https-dns-proxy': fixture(doh),
     usteer: fixture(usteer),
     'adblock-fast': withAdblock(),
+    adguardhome: fixture(adguardhome),
     mwan3: fixture(mwan3),
     opennds: fixture(opennds),
     cloudflared: fixture(cloudflared),
@@ -428,6 +430,7 @@ export const ADDON_CONFIG: Partial<Record<AddonKey, string>> = {
   schedule: 'wifi_schedule',
   steering: 'usteer',
   doh: 'https-dns-proxy',
+  adguard: 'adguardhome',
   tunnel: 'cloudflared',
 };
 

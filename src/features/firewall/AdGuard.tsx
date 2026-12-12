@@ -1,11 +1,9 @@
 import { useMemo, useState } from 'preact/hooks';
 import { useQueryClient } from '@tanstack/react-query';
-import type { UciConfig } from '../../api/types';
-import { keys } from '../../api/queries';
+import { keys, useUci } from '../../api/queries';
 import { useApply } from '../../api/useApply';
 import { useAdguard, type AdguardStatus } from '../../api/adguard';
-import { adguardRouteOps, readAdguardRoute } from '../../model/adguard';
-import { normalizeDnsSettings } from '../../model/dnsLocal';
+import { adguardDnsOps, readAdguardDns } from '../../model/adguard';
 import { useDraft } from '../../lib/useDraft';
 import { AddonCard } from '../../components/InstallAddon';
 import { Banner, Button, Dot, Field, Pill, Spinner, ToggleRow, Card } from '../../components/ui';
@@ -13,7 +11,8 @@ import { PLAN } from './shared';
 
 interface Draft {
   enabled: boolean;
-  routed: boolean;
+  dns: boolean;
+  force: boolean;
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -22,12 +21,12 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const adminUrl = (port: number) => `${location.protocol === 'https:' ? 'http:' : location.protocol}//${location.hostname}:${port}/`;
 
 /**
- * AdGuard Home behind the router's DNS (model/adguard): set up from here with
- * a login of the user's choosing, then on/off and DNS through it with fallback
- * to the router's own servers. Lists, statistics and the rest are on its own
- * admin page.
+ * AdGuard Home in front of the router's DNS (model/adguard): set up from here
+ * with a login of the user's choosing, then on/off and devices' DNS through it,
+ * falling back to the router's DNS while it does not answer. Lists, statistics
+ * and the rest are on its own admin page.
  */
-export function AdGuardCard({ dhcp }: { dhcp: UciConfig }) {
+export function AdGuardCard() {
   // Installed or not from its own status, which refreshes when the install
   // dialog closes (the dialog lives in the install card). No status: an older
   // netui on the router, without the plugin.
@@ -42,7 +41,7 @@ export function AdGuardCard({ dhcp }: { dhcp: UciConfig }) {
     );
   }
   if (!s.configured) return <Setup setup={agh.setup} />;
-  return <Settings s={s} agh={agh} dhcp={dhcp} />;
+  return <Settings s={s} agh={agh} />;
 }
 
 function Title({ s }: { s?: AdguardStatus }) {
@@ -116,18 +115,17 @@ function Setup({ setup }: { setup: (username: string, password: string) => Promi
   );
 }
 
-function Settings({ s, agh, dhcp }: { s: AdguardStatus; agh: ReturnType<typeof useAdguard>; dhcp: UciConfig }) {
+function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdguard> }) {
   const apply = useApply();
   const qc = useQueryClient();
-  const settings = useMemo(() => normalizeDnsSettings(dhcp), [dhcp]);
-  const source = useMemo<Draft>(() => ({ enabled: s.enabled, routed: readAdguardRoute(dhcp) }), [s.enabled, dhcp]);
-  const { draft, dirty, reset, update } = useDraft<Draft>(source);
+  const cfg = useUci('adguardhome');
+  const source = useMemo<Draft | undefined>(() => (cfg.data ? { enabled: s.enabled, ...readAdguardDns(cfg.data) } : undefined), [s.enabled, cfg.data]);
+  const { draft, dirty, reset, update } = useDraft<Draft | undefined>(source);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  if (!draft) return null;
+  if (!draft || !cfg.data) return null;
 
-  const encrypted = !!settings?.encrypted;
-  const ops = adguardRouteOps(dhcp, draft.routed);
+  const ops = adguardDnsOps(cfg.data, draft);
   const flip = draft.enabled !== s.enabled ? draft.enabled : undefined;
   const busy = apply.busy || working !== null;
 
@@ -146,7 +144,7 @@ function Settings({ s, agh, dhcp }: { s: AdguardStatus; agh: ReturnType<typeof u
   const switchService = (on: boolean) =>
     run(on ? 'Starting' : 'Stopping', async () => {
       await agh.service(on);
-      await qc.invalidateQueries({ queryKey: keys.uci('dhcp') });
+      await qc.invalidateQueries({ queryKey: keys.uci('adguardhome') });
     });
   const submit = () => {
     if (ops.length) void apply.start(ops, { ...PLAN, onConfirmed: flip === undefined ? undefined : () => void switchService(flip) });
@@ -180,25 +178,26 @@ function Settings({ s, agh, dhcp }: { s: AdguardStatus; agh: ReturnType<typeof u
           {error}
         </p>
       )}
-      {!s.private_dns && (
+      {!s.ready && (
         <div class="pb-2">
           <Banner
             tone="warn"
             role="status"
             actions={
-              <Button disabled={busy} onClick={() => void run('Moving', agh.adopt)}>
-                Move It
+              <Button disabled={busy} onClick={() => void run('Setting up', agh.adopt)}>
+                Set Up for netui
               </Button>
             }
           >
-            AdGuard Home answers DNS on {s.dns ?? 'an unknown address'}. The router forwards to it on 127.0.0.1:3053.
+            AdGuard Home was set up elsewhere (DNS on {s.dns ?? 'an unknown address'}). netui needs it on port 3053, asking
+            the router’s DNS, so local names keep working.
           </Banner>
         </div>
       )}
-      {s.routed && s.state === 'fallback' && (
+      {s.state === 'fallback' && (
         <div class="pb-2">
           <Banner tone="warn" role="status">
-            AdGuard Home is not answering: the router’s own DNS servers are in use until it does.
+            AdGuard Home is not answering: devices use the router’s DNS directly until it does.
           </Banner>
         </div>
       )}
@@ -209,16 +208,20 @@ function Settings({ s, agh, dhcp }: { s: AdguardStatus; agh: ReturnType<typeof u
         onChange={(enabled) => update({ enabled })}
       />
       <ToggleRow
-        label="Send all DNS through AdGuard Home"
-        hint={
-          encrypted
-            ? 'Switch off DNS over HTTPS first (Routing & DNS): AdGuard Home encrypts its own lookups.'
-            : 'The router asks AdGuard Home for every lookup, and its own DNS servers (Routing & DNS) when AdGuard does not answer, back to AdGuard once it does. Local names and the VPN’s chosen sites keep working.'
-        }
-        checked={draft.routed}
-        disabled={encrypted && !draft.routed}
-        onChange={(routed) => update({ routed })}
+        label="Send devices’ DNS through AdGuard Home"
+        hint="DNS that devices send to the router goes to AdGuard Home, which sees each device and asks the router’s DNS in turn, so local names and the VPN’s chosen sites keep working. While AdGuard does not answer, devices use the router’s DNS directly (within about 20 seconds), and go back once it does."
+        checked={draft.dns}
+        disabled={!s.ready}
+        onChange={(dns) => update({ dns })}
       />
+      {draft.dns && (
+        <ToggleRow
+          label="Also catch devices with their own DNS"
+          hint="DNS sent to any other server goes to AdGuard Home too. Not caught: encrypted DNS (DoT, DoH) and VPNs. Networks with Content Filtering keep Cloudflare’s filtering servers."
+          checked={draft.force}
+          onChange={(force) => update({ force })}
+        />
+      )}
       {missing.map((u) => (
         <div key={u.name} class="flex items-center justify-between gap-3 py-2.5">
           <span class="text-muted">

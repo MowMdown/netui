@@ -1,50 +1,36 @@
-// AdGuard Home behind the router's DNS (netui.adguard; the netui-adguard
-// service runs /usr/libexec/netui/adguard). AdGuard answers on 127.0.0.1:3053
-// only; dnsmasq stays on 53 for every device.
+// AdGuard Home in front of the router's DNS (netui.adguard; the netui-adguard
+// service runs /usr/libexec/netui/adguard). AdGuard answers on port 3053 and
+// asks the router's dnsmasq; while it answers, devices' DNS to the router is
+// redirected to it, keeping their addresses, so it shows each device. When it
+// does not answer (checked every 10 s, two misses), the redirect goes and
+// devices reach the router's DNS directly. dnsmasq itself is not touched.
 //
-// "Send all DNS through AdGuard Home": dnsmasq reads its upstream servers from
-// netui's servers file (serversfile, noresolv) instead of `server` and the
-// ISP's. The service writes AdGuard there while it answers and the router's own
-// servers when it does not, checking every 10 s (two misses switch). Those own
-// servers move to netui_fallback (none: the ISP's) and back to `server` when
-// it is switched off. Forwarding entries (/domain/server: the VPN's chosen
-// sites, local zones) stay in `server`: dnsmasq still sends those domains past
-// AdGuard.
+// The switches are netui's options in AdGuard's own uci config
+// (adguardhome.config, recorded: test/fixtures/ubus/flint2/uci.get.adguardhome.json):
+// netui_dns '1' redirects DNS sent to the router; netui_force '1' also DNS
+// sent to any other server (Content Filtering's resolvers and the router's own
+// upstream servers on a local network excepted).
 
 import type { UciConfig } from '../api/types';
-import { diffSection, list, str, type UciOp } from '../api/uci';
-import { ADGUARD_SERVERS, dnsmasqSection } from './dns';
+import { diffSection, str, type UciOp } from '../api/uci';
 
-export { ADGUARD_SERVERS };
-
-const isForwarding = (s: string) => s.startsWith('/');
-
-export function readAdguardRoute(dhcp: UciConfig): boolean {
-  return str(dnsmasqSection(dhcp)?.serversfile) === ADGUARD_SERVERS;
+export interface AdguardDns {
+  /** Devices' DNS to the router goes to AdGuard Home. */
+  dns: boolean;
+  /** So does DNS to any other server. */
+  force: boolean;
 }
 
-/**
- * Switch dnsmasq to AdGuard (with fallback) or back. Nothing while DNS over
- * HTTPS owns the servers (its proxy rewrites them), or when already so.
- */
-export function adguardRouteOps(dhcp: UciConfig, on: boolean): UciOp[] {
-  const s = dnsmasqSection(dhcp);
-  if (!s || list(s.doh_server).length || readAdguardRoute(dhcp) === on) return [];
-  const servers = list(s.server);
-  const forwarding = servers.filter(isForwarding);
-  if (on) {
-    return diffSection('dhcp', s['.name'], s, {
-      serversfile: ADGUARD_SERVERS,
-      noresolv: '1',
-      netui_fallback: servers.filter((x) => !isForwarding(x)),
-      server: forwarding,
-    });
-  }
-  const fallback = list(s.netui_fallback);
-  return diffSection('dhcp', s['.name'], s, {
-    serversfile: '',
-    netui_fallback: [],
-    server: [...fallback, ...forwarding],
-    noresolv: fallback.length ? '1' : '',
+export function readAdguardDns(cfg: UciConfig): AdguardDns {
+  const s = cfg.config;
+  const dns = str(s?.netui_dns) === '1';
+  return { dns, force: dns && str(s?.netui_force) === '1' };
+}
+
+export function adguardDnsOps(cfg: UciConfig, next: AdguardDns): UciOp[] {
+  if (!cfg.config) return [];
+  return diffSection('adguardhome', 'config', cfg.config, {
+    netui_dns: next.dns ? '1' : '',
+    netui_force: next.dns && next.force ? '1' : '',
   });
 }

@@ -994,17 +994,16 @@ export class DemoRouter {
   private adguardStatus() {
     const a = this.adguard;
     const installed = this.installed.adguard;
-    const routed = Object.values(this.uci.committed('dhcp')).some((s) => s.serversfile === '/var/run/netui-adguard.servers');
+    const on = this.uci.committed('adguardhome')?.config?.netui_dns === '1';
     return {
       installed,
       configured: installed && a.configured,
       running: installed && a.running,
       enabled: installed && a.enabled,
       web_port: 3000,
-      dns: a.configured ? '127.0.0.1:3053' : null,
-      private_dns: true,
-      routed,
-      state: routed ? (a.running ? 'active' : 'fallback') : 'off',
+      dns: a.configured ? '0.0.0.0:3053' : null,
+      ready: true,
+      state: on ? (a.running ? 'active' : 'fallback') : 'off',
       users: a.users.map((name) => ({ name, netui: true })),
     };
   }

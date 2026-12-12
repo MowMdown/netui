@@ -1,16 +1,19 @@
-// netui.adguard: AdGuard Home (OpenWrt's adguardhome package) behind the
-// router's DNS. AdGuard answers DNS on 127.0.0.1:3053 only; dnsmasq stays on
-// 53 and forwards to it (the netui-adguard service, /usr/libexec/netui/adguard).
+// netui.adguard: AdGuard Home (OpenWrt's adguardhome package) in front of the
+// router's DNS. AdGuard answers on port 3053 and asks the router's dnsmasq
+// (127.0.0.1:53); the netui-adguard service (/usr/libexec/netui/adguard)
+// redirects devices' DNS to it while it answers. That switch is uci
+// (adguardhome.config.netui_dns, netui_force), through netui's apply flow.
 //
 //   status    installed, configured, running, enabled; its admin page's port,
-//             where it answers DNS, whether dnsmasq goes through it, and its
-//             users (each with whether netui has the same login)
+//             where it answers DNS, whether it is ready for netui (port 3053,
+//             asking the router), the redirect's state, and its users (each
+//             with whether netui has the same login)
 //   setup     {username, password}: first-time setup through AdGuard's own
 //             setup API (/control/install/configure, which hashes the password
-//             itself): admin page on port 3000, DNS on 127.0.0.1:3053. The
-//             login then becomes a read-only netui user too.
+//             itself): admin page on port 3000, DNS on port 3053, then the
+//             router as its upstream. The login becomes a read-only netui user.
 //   service   {on}: start and enable, or stop and disable
-//   adopt     an AdGuard set up elsewhere (port 53): DNS to 127.0.0.1:3053
+//   adopt     an AdGuard set up elsewhere: DNS on port 3053, the router as upstream
 //   import    {username}: AdGuard's user as a read-only netui login with the
 //             same password. AdGuard keeps a bcrypt hash, which rpcd checks
 //             with crypt(3) (musl knows bcrypt), so the hash is copied as is.
@@ -22,13 +25,27 @@ import { cursor } from 'uci';
 
 const BIN = '/usr/bin/AdGuardHome';
 const INIT = '/etc/init.d/adguardhome';
-const DNS = '127.0.0.1';
 const PORT = 3053;
 const WEB = 3000;
-const SERVERS = '/var/run/netui-adguard.servers';
+const ROUTER = '127.0.0.1:53';
 const STATE = '/var/run/netui-adguard.state';
 const USERNAME = /^[a-z][a-z0-9_]{0,31}$/;
 const VIEWER = ['netui-viewer'];
+
+// What netui sets in AdGuard's dns section: every address on port 3053 (the
+// redirect keeps the router's address as the destination), dnsmasq upstream
+// for everything, and for device names (reverse lookups of local addresses).
+const DNS_KEYS = {
+	bind_hosts: ['0.0.0.0'],
+	port: `${PORT}`,
+	upstream_dns: [ROUTER],
+	local_ptr_upstreams: [ROUTER],
+	use_private_ptr_resolvers: 'true',
+};
+
+// The service's checks (every 10 s), left out of the query log and statistics
+// (their ignored lists only apply with ignored_enabled on).
+const IGNORED = '\'||netui-check.example.com^\'';
 
 function conf_file() {
 	return cursor().get('adguardhome', 'config', 'config_file') ?? '/etc/adguardhome/adguardhome.yaml';
@@ -41,13 +58,14 @@ function sh(cmd) {
 	return out;
 }
 
-// The few YAML values netui reads: top-level sections, two-space keys, and the
-// users list (`- name:` / `password:`). AdGuard writes this layout itself.
+// The few YAML values netui reads: top-level sections, two-space keys, their
+// lists, and the users list (`- name:` / `password:`). AdGuard writes this
+// layout itself.
 function read_conf() {
 	const text = readfile(conf_file());
 	if (text == null)
 		return null;
-	const out = { users: [], http: null, dns_hosts: [], dns_port: null };
+	const out = { users: [], http: null, dns: {} };
 	let section = null, key = null, user = null;
 	for (let l in split(text, '\n')) {
 		let m = match(l, /^([a-z_]+):/);
@@ -68,14 +86,98 @@ function read_conf() {
 			const v = trim(m[2]);
 			if (section == 'http' && key == 'address')
 				out.http = v;
-			if (section == 'dns' && key == 'port')
-				out.dns_port = +v;
+			if (section == 'dns')
+				out.dns[key] = v == '' ? [] : v == '[]' ? [] : v;
 			continue;
 		}
-		if (section == 'dns' && key == 'bind_hosts' && (m = match(l, /^ +- *(.+)$/)))
-			push(out.dns_hosts, trim(m[1]));
+		if (section == 'dns' && key && type(out.dns[key]) == 'array' && (m = match(l, /^ +- *(.+)$/)))
+			push(out.dns[key], trim(m[1]));
 	}
 	return out;
+}
+
+function ready(c) {
+	const d = c?.dns ?? {};
+	return join(',', d.bind_hosts ?? []) == '0.0.0.0' && d.port == `${PORT}` &&
+		join(',', d.upstream_dns ?? []) == ROUTER;
+}
+
+// DNS_KEYS into the dns section: a scalar replaces its line; a list replaces
+// the key's line (inline [] or not) and the "    - " lines under it. IGNORED
+// joins the query log's and statistics' ignored lists, keeping what is there.
+function set_dns(text) {
+	const out = [];
+	let section = null, skipping = false, merging = null;
+	const flush = () => {
+		if (merging) {
+			if (index(merging, IGNORED) < 0)
+				push(merging, IGNORED);
+			push(out, '  ignored:', ...map(merging, (x) => `    - ${x}`));
+			merging = null;
+		}
+	};
+	for (let l in split(text, '\n')) {
+		const top = match(l, /^([a-z_]+):/);
+		const k = match(l, /^  ([a-z_]+):/);
+		if (merging && (top || k))
+			flush();
+		if (top) {
+			section = top[1];
+			skipping = false;
+			push(out, l);
+			continue;
+		}
+		if (k)
+			skipping = false;
+		if (merging) {
+			const item = match(l, /^ +- (.+)$/);
+			if (item) {
+				push(merging, trim(item[1]));
+				continue;
+			}
+		}
+		if (skipping && match(l, /^ +- /))
+			continue;
+		if ((section == 'querylog' || section == 'statistics') && k && k[1] == 'ignored') {
+			merging = [];
+			continue;
+		}
+		if ((section == 'querylog' || section == 'statistics') && k && k[1] == 'ignored_enabled') {
+			push(out, '  ignored_enabled: true');
+			continue;
+		}
+		if (section == 'dns' && k && exists(DNS_KEYS, k[1])) {
+			const v = DNS_KEYS[k[1]];
+			if (type(v) == 'array') {
+				push(out, `  ${k[1]}:`, ...map(v, (x) => `    - ${x}`));
+				skipping = true;
+			}
+			else
+				push(out, `  ${k[1]}: ${v}`);
+			continue;
+		}
+		push(out, l);
+	}
+	flush();
+	return join('\n', out);
+}
+
+// Rewrites AdGuard's settings for netui, checked by AdGuard before they replace
+// the old ones; then restarts it.
+function adopt() {
+	const file = conf_file();
+	const text = readfile(file);
+	if (text == null)
+		return { error: 'AdGuard Home is not set up' };
+	const tmp = `${file}.netui`;
+	writefile(tmp, set_dns(text));
+	sh(`chmod 600 ${tmp}; chown adguardhome:adguardhome ${tmp} 2>/dev/null`);
+	if (system(`${BIN} --check-config -c ${tmp} >/dev/null 2>&1`) != 0) {
+		unlink(tmp);
+		return { error: 'AdGuard Home did not accept the new settings' };
+	}
+	sh(`mv ${tmp} ${file}; ${INIT} restart`);
+	return { result: true };
 }
 
 function running() {
@@ -147,60 +249,20 @@ function setup(username, password) {
 		return { error: 'could not write a temporary file' };
 	writefile(`${dir}/setup.json`, sprintf('%J', {
 		web: { ip: '0.0.0.0', port: WEB },
-		dns: { ip: DNS, port: PORT },
+		dns: { ip: '0.0.0.0', port: PORT },
 		username, password,
 	}));
 	const out = sh(`uclient-fetch -q -T 20 -O - --header='Content-Type: application/json' --post-file=${dir}/setup.json http://127.0.0.1:${WEB}/control/install/configure 2>&1`);
 	system(`rm -rf ${dir}`);
 	if (trim(out) != 'OK')
 		return { error: `AdGuard Home refused the setup: ${substr(trim(out), 0, 200)}` };
-	// It writes its settings and starts DNS on the new address.
+	// It writes its settings and starts DNS; then the router becomes its upstream.
 	for (let i = 0; i < 10 && !length(read_conf()?.users ?? []); i++)
 		sh('sleep 1');
+	const adopted = adopt();
 	const imported = import_user(username);
-	return imported.error ? { result: true, warning: imported.error } : { result: true };
-}
-
-// DNS on 127.0.0.1:3053, whatever AdGuard's own setup chose.
-function adopt() {
-	const file = conf_file();
-	const text = readfile(file);
-	if (text == null)
-		return { error: 'AdGuard Home is not set up' };
-	const out = [];
-	let section = null, key = null;
-	for (let l in split(text, '\n')) {
-		const top = match(l, /^([a-z_]+):/);
-		if (top) {
-			section = top[1];
-			key = null;
-			push(out, l);
-			continue;
-		}
-		const k = match(l, /^  ([a-z_]+):/);
-		if (k)
-			key = k[1];
-		if (section == 'dns' && k && key == 'bind_hosts') {
-			push(out, '  bind_hosts:', `    - ${DNS}`);
-			continue;
-		}
-		if (section == 'dns' && key == 'bind_hosts' && !k && match(l, /^ +- /))
-			continue;
-		if (section == 'dns' && k && key == 'port') {
-			push(out, `  port: ${PORT}`);
-			continue;
-		}
-		push(out, l);
-	}
-	const tmp = `${file}.netui`;
-	writefile(tmp, join('\n', out));
-	sh(`chmod 600 ${tmp}; chown --reference=${file} ${tmp} 2>/dev/null || chown adguardhome:adguardhome ${tmp} 2>/dev/null`);
-	if (system(`${BIN} --check-config -c ${tmp} >/dev/null 2>&1`) != 0) {
-		unlink(tmp);
-		return { error: 'AdGuard Home did not accept the new DNS address' };
-	}
-	sh(`mv ${tmp} ${file}; ${INIT} restart`);
-	return { result: true };
+	const warning = adopted.error ?? imported.error;
+	return warning ? { result: true, warning } : { result: true };
 }
 
 const methods = {
@@ -209,18 +271,18 @@ const methods = {
 			const installed = !!access(BIN);
 			const c = installed ? read_conf() : null;
 			const port = match(c?.http ?? '', /:([0-9]+)$/);
-			const routed = cursor().get_first('dhcp', 'dnsmasq', 'serversfile') == SERVERS;
+			const on = cursor().get('adguardhome', 'config', 'netui_dns') == '1';
+			const hosts = c?.dns?.bind_hosts ?? [];
 			return {
 				installed,
 				configured: length(c?.users ?? []) > 0,
 				running: installed && running(),
 				enabled: installed && system(`${INIT} enabled`) == 0,
 				web_port: port ? +port[1] : WEB,
-				dns: c?.dns_port ? `${join(',', c.dns_hosts)}:${c.dns_port}` : null,
-				private_dns: length(c?.dns_hosts ?? []) == 1 && c.dns_hosts[0] == DNS && c.dns_port == PORT,
-				routed,
-				// active: dnsmasq asks AdGuard; fallback: it does not answer.
-				state: routed ? trim(readfile(STATE) ?? 'fallback') : 'off',
+				dns: c?.dns?.port ? `${join(',', type(hosts) == 'array' ? hosts : [hosts])}:${c.dns.port}` : null,
+				ready: ready(c),
+				// active: devices' DNS goes to AdGuard; fallback: it does not answer.
+				state: on ? trim(readfile(STATE) ?? 'fallback') : 'off',
 				users: map(c?.users ?? [], (u) => {
 					const s = login_of(u.name);
 					return { name: u.name, netui: !!s && s.password == u.hash };

@@ -1,6 +1,5 @@
 import type { AddonKey, PackagesJob, UciConfig } from '../api/types';
 import type { UciOp } from '../api/uci';
-import { adguardRouteOps } from './adguard';
 import { removeTailscaleOps } from './tailscale';
 
 // What each add-on is for, in the words the install dialog and the Add-ons
@@ -93,19 +92,15 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
  * settings), deleted through apply/rollback before the gateway removes the
  * add-on. Removing it outside netui leaves it; the feature's card offers it.
  */
-type CleanupCtx = { network: UciConfig; firewall: UciConfig; dhcp: UciConfig };
-
-const CLEANUP: Partial<Record<AddonKey, (ctx: CleanupCtx) => UciOp[]>> = {
+const CLEANUP: Partial<Record<AddonKey, (ctx: { network: UciConfig; firewall: UciConfig }) => UciOp[]>> = {
   // An interface and a masquerading zone that accepts input, for a device
   // that no longer exists.
   tailscale: removeTailscaleOps,
-  // dnsmasq back on the router's own servers, before AdGuard Home goes.
-  adguard: ({ dhcp }) => adguardRouteOps(dhcp, false),
 };
 
 export const hasCleanup = (addon: AddonKey) => !!CLEANUP[addon];
 
-export function addonCleanupOps(addon: AddonKey, ctx: CleanupCtx): UciOp[] {
+export function addonCleanupOps(addon: AddonKey, ctx: { network: UciConfig; firewall: UciConfig }): UciOp[] {
   return CLEANUP[addon]?.(ctx) ?? [];
 }
 

@@ -1,21 +1,26 @@
 #!/bin/sh /etc/rc.common
-# Sends the router's DNS through AdGuard Home while it answers, and back to the
-# router's own servers when it does not (/usr/libexec/netui/adguard). Runs only
-# while dnsmasq reads netui's servers file ("Send all DNS through AdGuard Home");
-# follows changes to dhcp. Before dnsmasq (19), so the file is there when it starts.
+# Sends devices' DNS to AdGuard Home while it answers, and straight to the
+# router's DNS when it does not (/usr/libexec/netui/adguard). Runs while
+# adguardhome.config.netui_dns is on; follows changes to that config.
 
-START=18
+START=95
 USE_PROCD=1
 
 start_service() {
-	[ "$(uci -q get dhcp.@dnsmasq[0].serversfile)" = /var/run/netui-adguard.servers ] || return 0
-	/usr/libexec/netui/adguard servers
+	if [ "$(uci -q get adguardhome.config.netui_dns)" != 1 ]; then
+		/usr/libexec/netui/adguard off
+		return 0
+	fi
 	procd_open_instance
 	procd_set_param command /usr/libexec/netui/adguard watch
 	procd_set_param respawn
 	procd_close_instance
 }
 
+stop_service() {
+	/usr/libexec/netui/adguard off
+}
+
 service_triggers() {
-	procd_add_reload_trigger dhcp
+	procd_add_reload_trigger adguardhome
 }

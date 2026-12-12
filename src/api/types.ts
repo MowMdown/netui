@@ -958,13 +958,11 @@ export interface AdguardStatus {
   enabled: boolean;
   /** Its admin page's port. */
   web_port: number;
-  /** Where it answers DNS ("127.0.0.1:3053"); null before setup. */
+  /** Where it answers DNS ("0.0.0.0:3053"); null before setup. */
   dns: string | null;
-  /** On 127.0.0.1:3053, where dnsmasq forwards to it. */
-  private_dns: boolean;
-  /** dnsmasq goes through it (model/adguard). */
-  routed: boolean;
-  /** active: dnsmasq asks AdGuard; fallback: it did not answer, the router's own servers in use. */
+  /** Set up for netui: DNS on port 3053, the router's DNS as its upstream. */
+  ready: boolean;
+  /** active: devices' DNS goes to it; fallback: it does not answer, devices use the router's DNS; off: not switched on. */
   state: 'active' | 'fallback' | 'off';
   /** Its logins, and whether netui has the same one (read-only). */
   users: { name: string; netui: boolean }[];

@@ -1,5 +1,6 @@
 // netui.adguard for component tests: not set up until the card's setup, from
-// the recorded status of a set-up AdGuard Home; installed as netui.packages says.
+// the recorded status of a set-up AdGuard Home; installed as netui.packages
+// says, switched on as its uci config says.
 
 import type { FakeReadHandler, FakeRouter } from '../fakeRouter';
 import type { AdguardStatus } from '../../src/api/types';
@@ -23,17 +24,21 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
   const s = stateOf(router);
   const installed = hasAddon(router, 'adguard');
   if (method === 'status') {
-    const routed = Object.values(router.configs.dhcp ?? {}).some((x) => x.serversfile === '/var/run/netui-adguard.servers');
-    return { ...s, installed, routed, state: routed ? (s.running ? 'active' : 'fallback') : 'off' };
+    const on = router.configs.adguardhome?.config?.netui_dns === '1';
+    return { ...s, installed, state: on ? (s.running ? 'active' : 'fallback') : 'off' };
   }
   if (!installed) return { error: 'AdGuard Home is not installed' };
   if (method === 'setup') {
     if (s.configured) return { error: 'AdGuard Home is already set up' };
-    Object.assign(s, { configured: true, running: true, enabled: true, dns: '127.0.0.1:3053', users: [{ name: String(args.username), netui: true }] });
+    Object.assign(s, { configured: true, running: true, enabled: true, dns: '0.0.0.0:3053', users: [{ name: String(args.username), netui: true }] });
     return { result: true };
   }
   if (method === 'service') {
     s.running = s.enabled = !!args.on;
+    return { result: true };
+  }
+  if (method === 'adopt') {
+    s.ready = true;
     return { result: true };
   }
   if (method === 'import') {

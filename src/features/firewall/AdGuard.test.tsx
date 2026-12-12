@@ -6,8 +6,12 @@ import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
 import { type } from '../../../test/dom';
+import type { UciConfig, UciGet } from '../../api/types';
+import adguardhome from '../../../test/fixtures/ubus/flint2/uci.get.adguardhome.json';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
+
+const config = () => structuredClone((adguardhome as UciGet).values) as UciConfig;
 
 async function card(session?: { readOnly: boolean }) {
   renderApp('#/settings/security/filtering', undefined, session);
@@ -27,36 +31,47 @@ describe('AdGuard Home', () => {
     const setup = (await screen.findByRole('button', { name: 'Set Up' })).closest('section') as HTMLElement;
     type(setup, 'Password', 'correct horse');
     fireEvent.click(within(setup).getByRole('button', { name: 'Set Up' }));
-    expect(await screen.findByRole('switch', { name: 'Send all DNS through AdGuard Home' })).toBeTruthy();
+    expect(await screen.findByRole('switch', { name: 'Send devices’ DNS through AdGuard Home' })).toBeTruthy();
     expect(router.calls).toContainEqual(
       expect.objectContaining({ object: 'netui.adguard', method: 'setup', args: { username: 'admin', password: 'correct horse' } }),
     );
   }, 12_000);
 
-  it('sends the router’s DNS through it, keeping its own servers as the fallback', async () => {
-    resetRouter();
+  it('sends devices’ DNS through it, and DNS to other servers too', async () => {
+    resetRouter({ adguardhome: config() });
     seedPackages(router, '', { adguard: true });
-    seedAdguard(router, { configured: true, running: true, enabled: true, dns: '127.0.0.1:3053', users: [{ name: 'admin', netui: true }] });
+    seedAdguard(router, { configured: true, running: true, enabled: true, dns: '0.0.0.0:3053', users: [{ name: 'admin', netui: true }] });
     const c = await card();
-    fireEvent.click(await within(c).findByRole('switch', { name: 'Send all DNS through AdGuard Home' }));
+    fireEvent.click(await within(c).findByRole('switch', { name: 'Send devices’ DNS through AdGuard Home' }));
+    fireEvent.click(within(c).getByRole('switch', { name: 'Also catch devices with their own DNS' }));
     fireEvent.click(within(c).getByRole('button', { name: 'Apply Changes' }));
     await applyReviewed();
-    const dnsmasq = Object.values(router.configs.dhcp!).find((s) => s['.type'] === 'dnsmasq')!;
-    expect(dnsmasq).toMatchObject({ serversfile: '/var/run/netui-adguard.servers', noresolv: '1' });
+    expect(router.configs.adguardhome!.config).toMatchObject({ netui_dns: '1', netui_force: '1' });
   }, 12_000);
 
-  it('says when it does not answer and the router’s own servers are in use', async () => {
-    resetRouter();
+  it('asks to set up an AdGuard Home made elsewhere before sending DNS to it', async () => {
+    resetRouter({ adguardhome: config() });
+    seedPackages(router, '', { adguard: true });
+    seedAdguard(router, { configured: true, running: true, enabled: true, dns: '0.0.0.0:53', ready: false, users: [] });
+    const c = await card();
+    expect((await within(c).findByRole('status')).textContent).toMatch(/set up elsewhere \(DNS on 0.0.0.0:53\)/);
+    expect((within(c).getByRole('switch', { name: 'Send devices’ DNS through AdGuard Home' }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(within(c).getByRole('button', { name: 'Set Up for netui' }));
+    await waitFor(() => expect(router.calls).toContainEqual(expect.objectContaining({ object: 'netui.adguard', method: 'adopt' })));
+  });
+
+  it('says when it does not answer and devices use the router’s DNS', async () => {
+    const cfg = config();
+    cfg.config!.netui_dns = '1';
+    resetRouter({ adguardhome: cfg });
     seedPackages(router, '', { adguard: true });
     seedAdguard(router, { configured: true, running: false, enabled: true, users: [] });
-    const dnsmasq = Object.values(router.configs.dhcp!).find((s) => s['.type'] === 'dnsmasq')!;
-    dnsmasq.serversfile = '/var/run/netui-adguard.servers';
     const c = await card();
-    expect((await within(c).findByRole('status')).textContent).toMatch(/not answering: the router’s own DNS servers are in use/);
+    expect((await within(c).findByRole('status')).textContent).toMatch(/not answering: devices use the router’s DNS directly/);
   });
 
   it('offers to add a login made in AdGuard Home to netui', async () => {
-    resetRouter();
+    resetRouter({ adguardhome: config() });
     seedPackages(router, '', { adguard: true });
     seedAdguard(router, { configured: true, running: true, enabled: true, users: [{ name: 'aghtest', netui: false }] });
     const c = await card();

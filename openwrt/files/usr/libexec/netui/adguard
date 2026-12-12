@@ -1,31 +1,41 @@
 #!/bin/sh
-# AdGuard Home behind the router's DNS. dnsmasq stays on port 53 for every
-# device (DHCP, local names, the VPN's sites) and forwards to AdGuard Home on
-# 127.0.0.1:3053 while AdGuard answers. When AdGuard stops answering, dnsmasq
-# goes back to the router's own upstream servers, and to AdGuard again once it
-# answers.
+# AdGuard Home in front of the router's DNS, seeing every device. A redirect
+# (nft table inet netui_adguard) sends DNS that devices on the local networks
+# send to the router (port 53) to AdGuard Home on port 3053; a redirect keeps
+# the device's address, so AdGuard shows each device, not the router. AdGuard
+# asks the router's dnsmasq (127.0.0.1:53) in turn, so local names, DNS
+# records, the VPN's chosen sites and the upstream servers work as before.
+# While AdGuard does not answer, the redirect is gone and devices reach dnsmasq
+# directly, until AdGuard answers again.
 #
-#   adguard watch    the check loop (netui-adguard service)
-#   adguard servers  write the fallback servers file if there is none yet
-#   adguard check    exit 0 if AdGuard Home answers DNS
+#   adguard watch   the check loop (netui-adguard service)
+#   adguard check   exit 0 if AdGuard Home answers DNS
+#   adguard off     remove the redirect
 #
-# netui turns "Send all DNS through AdGuard Home" on by pointing dnsmasq's
-# serversfile at $FILE, with noresolv on; the router's own upstream servers
-# are kept in dhcp.<dnsmasq>.netui_fallback (none: the ISP's, from resolvfile).
-# dnsmasq reads the file at start and again on SIGHUP.
+# netui's options in adguardhome.config: netui_dns '1' turns it on;
+# netui_force '1' also takes DNS sent to any other server ("devices with their
+# own DNS"), except Content Filtering's resolvers and the router's own upstream
+# servers on a local network (their lookups would come back: a loop).
+# Local networks: zones without masquerading, not Tailscale's.
 
-FILE=/var/run/netui-adguard.servers
-STATE=/var/run/netui-adguard.state
+TABLE=netui_adguard
 PORT=3053
+BIN=/usr/bin/AdGuardHome
+RULES=/var/run/netui-adguard.nft
+STATE=/var/run/netui-adguard.state
 INTERVAL=${NETUI_AGH_INTERVAL:-10}
+# Content Filtering (model/contentFilter): devices keep these.
+FILTER4='1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3'
+FILTER6='2606:4700:4700::1112, 2606:4700:4700::1002, 2606:4700:4700::1113, 2606:4700:4700::1003'
 
-routed() { [ "$(uci -q get dhcp.@dnsmasq[0].serversfile)" = "$FILE" ]; }
+on() { [ "$(uci -q get adguardhome.config.netui_dns)" = 1 ] && [ -x "$BIN" ]; }
 
 # A random name, so never cached: any answer (example.com answers "no such
 # record"; NXDOMAIN counts too) means AdGuard reached its upstream. A timeout,
-# SERVFAIL or REFUSED does not.
+# SERVFAIL or REFUSED does not. AdGuard leaves netui-check.example.com out of
+# its query log and statistics (netui.adguard sets that up).
 check() {
-	name="netui-$(tr -dc a-z0-9 </dev/urandom | head -c 10).example.com"
+	name="$(tr -dc a-z0-9 </dev/urandom | head -c 10).netui-check.example.com"
 	out=$(nslookup -type=a -port=$PORT -timeout=2 -retry=1 "$name" 127.0.0.1 2>&1)
 	case "$out" in
 	*NXDOMAIN*) return 0 ;;
@@ -35,65 +45,110 @@ check() {
 	return 1
 }
 
-fallback() {
-	list=$(uci -q get dhcp.@dnsmasq[0].netui_fallback)
-	if [ -n "$list" ]; then
-		for s in $list; do echo "server=$s"; done
-		return
-	fi
-	resolv=$(uci -q get dhcp.@dnsmasq[0].resolvfile)
-	# Scoped (fe80::1%wan) addresses are not valid server= lines.
-	awk '$1 == "nameserver" && $2 !~ /%/ { print "server=" $2 }' "${resolv:-/tmp/resolv.conf.d/resolv.conf.auto}" 2>/dev/null
+# "br-lan", "br-guest": the local zones' devices, for an nft set.
+devices() {
+	for z in $(uci -q show firewall | sed -n 's/^firewall\.\([^.]*\)=zone$/\1/p'); do
+		[ "$(uci -q get "firewall.$z.masq")" = 1 ] && continue
+		name=$(uci -q get "firewall.$z.name")
+		case "$name" in tailscale | '') continue ;; esac
+		fw4 -q zone "$name" 2>/dev/null
+	done | sort -u | sed 's/.*/"&"/' | tr '\n' ',' | sed 's/,$//; s/,/, /g'
 }
 
-# write active|fallback: the servers file for that state; dnsmasq rereads it
-# when it changed (the ISP's servers can change too).
-write() {
-	if [ "$1" = active ]; then
-		new="server=127.0.0.1#$PORT"
-	else
-		new=$(fallback)
-	fi
-	if [ "$new" != "$(cat "$FILE" 2>/dev/null)" ]; then
-		echo "$new" >"$FILE.new" && mv "$FILE.new" "$FILE"
-		killall -HUP dnsmasq 2>/dev/null
-	fi
-	if [ "$1" != "$(cat "$STATE" 2>/dev/null)" ]; then
-		echo "$1" >"$STATE"
-		if [ "$1" = active ]; then
-			logger -t netui-adguard "AdGuard Home answers: the router's DNS goes through it"
+# The router's own upstream servers on a local network (an ad blocker on a
+# Raspberry Pi, say), for an nft set.
+local_servers() { # 4 | 6
+	for s in $(uci -q get dhcp.@dnsmasq[0].server); do
+		case "$s" in /*) continue ;; esac
+		h=${s%%#*}
+		if [ "$1" = 4 ]; then
+			case "$h" in 10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) echo "$h" ;; esac
 		else
-			logger -t netui-adguard "AdGuard Home does not answer: the router's own DNS servers in use"
+			case "$h" in [fF][cCdD]*:*) echo "$h" ;; esac
 		fi
+	done | tr '\n' ',' | sed 's/,$//; s/,/, /g'
+}
+
+rules() {
+	devs=$(devices)
+	[ -n "$devs" ] || return 1
+	echo "table inet $TABLE {"
+	echo "	chain dstnat {"
+	echo "		type nat hook prerouting priority dstnat - 5; policy accept;"
+	if [ "$(uci -q get adguardhome.config.netui_force)" = 1 ]; then
+		s4=$(local_servers 4)
+		s6=$(local_servers 6)
+		[ -n "$s4" ] && echo "		ip saddr { $s4 } return"
+		[ -n "$s6" ] && echo "		ip6 saddr { $s6 } return"
+		echo "		ip daddr { $FILTER4 } return"
+		echo "		ip6 daddr { $FILTER6 } return"
+		echo "		iifname { $devs } meta l4proto { tcp, udp } th dport 53 redirect to :$PORT"
+	else
+		echo "		iifname { $devs } meta l4proto { tcp, udp } th dport 53 fib daddr type local redirect to :$PORT"
+	fi
+	echo "	}"
+	echo "}"
+}
+
+# Puts the table in place when its rules changed or it went missing.
+redirect_on() {
+	new=$(rules) || { redirect_off; return; }
+	if [ "$new" != "$(cat "$RULES" 2>/dev/null)" ] || ! nft list table inet "$TABLE" >/dev/null 2>&1; then
+		# One transaction: the old table goes and the new one comes together.
+		if { echo "table inet $TABLE"; echo "delete table inet $TABLE"; echo "$new"; } | nft -f -; then
+			echo "$new" >"$RULES"
+		fi
+	fi
+}
+
+redirect_off() {
+	nft delete table inet "$TABLE" 2>/dev/null
+	rm -f "$RULES"
+}
+
+state() { # active | fallback
+	[ "$1" = "$(cat "$STATE" 2>/dev/null)" ] && return
+	echo "$1" >"$STATE"
+	if [ "$1" = active ]; then
+		logger -t netui-adguard "AdGuard Home answers: devices' DNS goes through it"
+	else
+		logger -t netui-adguard "AdGuard Home does not answer: devices use the router's DNS directly"
 	fi
 }
 
 case "$1" in
 watch)
-	state=fallback fails=0
-	write fallback
-	while routed; do
+	fails=0 up=0
+	while on; do
 		if check; then
 			fails=0
-			state=active
+			up=1
 		else
 			fails=$((fails + 1))
 			# Two misses in a row: one lost packet does not switch.
-			[ "$fails" -ge 2 ] && state=fallback
+			[ "$fails" -ge 2 ] && up=0
 		fi
-		write "$state"
+		if [ "$up" = 1 ]; then
+			redirect_on
+			state active
+		else
+			redirect_off
+			state fallback
+		fi
 		sleep "$INTERVAL"
 	done
+	redirect_off
 	rm -f "$STATE"
-	;;
-servers)
-	[ -f "$FILE" ] || write fallback
 	;;
 check)
 	check
 	;;
+off)
+	redirect_off
+	rm -f "$STATE"
+	;;
 *)
-	echo "usage: adguard watch|servers|check" >&2
+	echo "usage: adguard watch|check|off" >&2
 	exit 2
 	;;
 esac

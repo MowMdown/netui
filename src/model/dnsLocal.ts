@@ -1,6 +1,6 @@
 import type { UciConfig } from '../api/types';
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
-import { ADGUARD_SERVERS, dnsmasqSection, isHostname, isIP } from './dns';
+import { dnsmasqSection, isHostname, isIP } from './dns';
 
 // dnsmasq settings (the first `dnsmasq` section) and local DNS records
 // (`domain` and `cname` sections, wildcard hosts in dnsmasq's address list).
@@ -19,8 +19,6 @@ export interface DnsSettings {
   rebindAllowed: string[];
   /** https-dns-proxy is running and owns the upstream servers (model/doh). */
   encrypted?: boolean;
-  /** DNS goes through AdGuard Home; `servers` are its fallback (model/adguard). */
-  adguard?: boolean;
 }
 
 const isForwarding = (s: string) => s.startsWith('/');
@@ -29,12 +27,10 @@ export function normalizeDnsSettings(dhcp: UciConfig): DnsSettings | undefined {
   const s = dnsmasqSection(dhcp);
   if (!s) return undefined;
   const doh = list(s.doh_server);
-  const adguard = str(s.serversfile) === ADGUARD_SERVERS;
   return {
     section: s['.name'],
-    servers: adguard ? list(s.netui_fallback) : list(s.server).filter((x) => !isForwarding(x) && !doh.includes(x)),
+    servers: list(s.server).filter((x) => !isForwarding(x) && !doh.includes(x)),
     encrypted: doh.length > 0,
-    adguard,
     domain: str(s.domain) ?? '',
     rebindProtection: bool(s.rebind_protection, false),
     rebindAllowed: list(s.rebind_domain),
@@ -75,16 +71,11 @@ export function dnsSettingsOps(d: DnsSettings, dhcp: UciConfig): UciOp[] {
     rebind_protection: d.rebindProtection ? '1' : '0',
     rebind_domain: d.rebindAllowed,
   };
-  // While DNS goes through AdGuard Home, the servers are its fallback, and
-  // noresolv stays on (model/adguard).
-  if (str(s?.serversfile) === ADGUARD_SERVERS) after.netui_fallback = d.servers;
   // While DNS over HTTPS runs, its proxy owns `server` and `noresolv`.
-  else if (!doh.length) {
-    after.server = [...d.servers, ...forwarding];
-    // Only touch noresolv when the servers change, so editing the domain does
-    // not stop a hand-made "ISP plus extra servers" setup from using the ISP.
-    if (plain.join(' ') !== d.servers.join(' ')) after.noresolv = d.servers.length ? '1' : '';
-  }
+  if (!doh.length) after.server = [...d.servers, ...forwarding];
+  // Only touch noresolv when the servers change, so editing the domain does
+  // not stop a hand-made "ISP plus extra servers" setup from using the ISP.
+  if (!doh.length && plain.join(' ') !== d.servers.join(' ')) after.noresolv = d.servers.length ? '1' : '';
   // `local` normally mirrors the domain ("/lan/"); follow it unless customized.
   if (d.domain !== prevDomain && (!local || local === `/${prevDomain}/`)) after.local = d.domain ? `/${d.domain}/` : '';
   return diffSection('dhcp', d.section, s, after);

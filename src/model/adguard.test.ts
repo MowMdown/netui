@@ -1,52 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { wrxFixtures } from '../../test/fixtures';
+import type { UciConfig, UciGet } from '../api/types';
+import type { UciOp } from '../api/uci';
+import recorded from '../../test/fixtures/ubus/flint2/uci.get.adguardhome.json';
 import { stageOn, FakeRouter } from '../../test/fakeRouter';
-import { ADGUARD_SERVERS, adguardRouteOps, readAdguardRoute } from './adguard';
-import { dnsSettingsOps, normalizeDnsSettings } from './dns';
+import { adguardDnsOps, readAdguardDns } from './adguard';
 
-const dhcp = () => wrxFixtures('plain').uci.dhcp();
+const cfg = () => structuredClone((recorded as UciGet).values) as UciConfig;
+const staged = (c: UciConfig, ops: UciOp[]) => {
+  const r = new FakeRouter({ adguardhome: c });
+  stageOn(r, ops);
+  return r.current('adguardhome')!;
+};
 
-describe('DNS through AdGuard Home', () => {
-  it('moves the own servers to the fallback, keeps forwarding entries, and puts them back', () => {
-    const cfg = dhcp();
-    cfg.cfg01411c!.server = ['10.0.0.10', '/corp.example/10.8.0.1'];
-    cfg.cfg01411c!.noresolv = '1';
-    const on = stageOn(new FakeRouter({ dhcp: cfg }), adguardRouteOps(cfg, true)).dhcp!;
-    expect(on.cfg01411c).toMatchObject({ serversfile: ADGUARD_SERVERS, noresolv: '1', netui_fallback: ['10.0.0.10'], server: ['/corp.example/10.8.0.1'] });
-    expect(readAdguardRoute(on)).toBe(true);
-    expect(adguardRouteOps(on, true)).toEqual([]);
-
-    const off = stageOn(new FakeRouter({ dhcp: on }), adguardRouteOps(on, false)).dhcp!.cfg01411c!;
-    expect(off).toMatchObject({ server: ['10.0.0.10', '/corp.example/10.8.0.1'], noresolv: '1' });
-    expect(off.serversfile).toBeUndefined();
-    expect(off.netui_fallback).toBeUndefined();
+describe('AdGuard Home DNS switches', () => {
+  it('reads off from the package’s own config', () => {
+    expect(readAdguardDns(cfg())).toEqual({ dns: false, force: false });
   });
 
-  it('falls back to the ISP when the router used it, and goes back to it', () => {
-    const cfg = dhcp();
-    delete cfg.cfg01411c!.server;
-    delete cfg.cfg01411c!.noresolv;
-    const on = stageOn(new FakeRouter({ dhcp: cfg }), adguardRouteOps(cfg, true)).dhcp!;
-    expect(on.cfg01411c!.netui_fallback).toBeUndefined();
-    const off = stageOn(new FakeRouter({ dhcp: on }), adguardRouteOps(on, false)).dhcp!.cfg01411c!;
-    expect(off.noresolv).toBeUndefined();
-    expect(off.server).toBeUndefined();
+  it('turns the redirect on with devices’ own DNS, and off again without leftovers', () => {
+    const c = cfg();
+    const on = staged(c, adguardDnsOps(c, { dns: true, force: true }));
+    expect(on.config).toMatchObject({ netui_dns: '1', netui_force: '1', config_file: '/etc/adguardhome/adguardhome.yaml' });
+    expect(readAdguardDns(on)).toEqual({ dns: true, force: true });
+    expect(adguardDnsOps(on, { dns: true, force: true })).toEqual([]);
+
+    const off = staged(on, adguardDnsOps(on, { dns: false, force: true })).config!;
+    expect(off.netui_dns).toBeUndefined();
+    expect(off.netui_force).toBeUndefined();
   });
 
-  it('leaves DNS over HTTPS alone', () => {
-    const cfg = dhcp();
-    cfg.cfg01411c!.doh_server = ['127.0.0.1#5053'];
-    expect(adguardRouteOps(cfg, true)).toEqual([]);
-  });
-
-  it('has DNS Settings edit the fallback while on', () => {
-    const cfg = dhcp();
-    cfg.cfg01411c!.server = ['10.0.0.10'];
-    const on = stageOn(new FakeRouter({ dhcp: cfg }), adguardRouteOps(cfg, true)).dhcp!;
-    const s = normalizeDnsSettings(on)!;
-    expect(s).toMatchObject({ adguard: true, servers: ['10.0.0.10'] });
-    const out = stageOn(new FakeRouter({ dhcp: on }), dnsSettingsOps({ ...s, servers: ['9.9.9.9'] }, on)).dhcp!.cfg01411c!;
-    expect(out).toMatchObject({ netui_fallback: ['9.9.9.9'], serversfile: ADGUARD_SERVERS, noresolv: '1' });
-    expect(out.server).toBeUndefined();
+  it('takes no other servers’ DNS without the redirect itself', () => {
+    expect(adguardDnsOps(cfg(), { dns: false, force: true })).toEqual([]);
   });
 });

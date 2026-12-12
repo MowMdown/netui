@@ -575,10 +575,7 @@ function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfi
           These settings were changed on the router while you were editing.
         </Banner>
       )}
-      <Field
-        label="Upstream DNS"
-        hint={settings.adguard ? 'Lookups go through AdGuard Home; these servers answer when it does not.' : undefined}
-      >
+      <Field label="Upstream DNS">
         {() =>
           settings.encrypted ? (
             <span class="text-muted">DNS over HTTPS (above)</span>
@@ -714,8 +711,8 @@ function DnsTab({ dhcp, fw, network }: { dhcp: UciConfig | undefined; fw?: UciCo
         }
       >
         <p class="text-xs text-muted">
-          Ad and tracker blocking for the whole network, with the router’s DNS falling back to its own servers if
-          AdGuard stops answering. Set up and switched on in Firewall &amp; Security, Ad Blocking &amp; Filtering.
+          Ad and tracker blocking for the whole network, showing each device, with devices back on the router’s DNS
+          if AdGuard stops answering. Set up and switched on in Firewall &amp; Security, Ad Blocking &amp; Filtering.
         </p>
       </Card>
       {dhcp && <DohCard dhcp={dhcp} />}
