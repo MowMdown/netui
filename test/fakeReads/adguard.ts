@@ -1,6 +1,6 @@
 // netui.adguard for component tests: not set up until the card's setup, from
 // the recorded status of a set-up AdGuard Home; installed as netui.packages
-// says, switched on as its uci config says.
+// says.
 
 import type { FakeReadHandler, FakeRouter } from '../fakeRouter';
 import type { AdguardStatus } from '../../src/api/types';
@@ -24,8 +24,7 @@ export const handle: FakeReadHandler = (object, method, args, router) => {
   const s = stateOf(router);
   const installed = hasAddon(router, 'adguard');
   if (method === 'status') {
-    const on = router.configs.adguardhome?.config?.netui_dns === '1';
-    return { ...s, installed, state: on ? (s.running ? 'active' : 'fallback') : 'off' };
+    return { ...s, installed, state: s.enabled ? (s.running ? 'active' : 'fallback') : 'off' };
   }
   if (!installed) return { error: 'AdGuard Home is not installed' };
   if (method === 'setup') {
