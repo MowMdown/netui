@@ -23,7 +23,7 @@ export function useAdguard() {
     queryFn: () => read<AdguardStatus>('netui.adguard', 'status'),
     retry: false,
     // While devices' DNS goes through it, follow the fallback as it happens.
-    refetchInterval: (q) => (q.state.data && q.state.data.state !== 'off' ? 10_000 : false),
+    refetchInterval: (q) => (q.state.data && q.state.data.state !== 'off' ? 5_000 : false),
   });
   const after = <T,>(p: Promise<T>) =>
     p.finally(() => qc.invalidateQueries({ queryKey: adguardKey }));

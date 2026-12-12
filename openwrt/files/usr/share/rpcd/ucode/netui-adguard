@@ -57,7 +57,7 @@ const DNS_KEYS = {
 const RULE = /^\[\/.*\/\]127\.0\.0\.1:53$/;
 const DOMAIN = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
 
-// The service's checks (every 10 s), left out of the query log and statistics
+// The service's checks (every 5 s), left out of the query log and statistics
 // (their ignored lists only apply with ignored_enabled on).
 const IGNORED = '\'||netui-check.example.com^\'';
 
