@@ -1,0 +1,104 @@
+name: FlintStone build
+
+# Every push to the flintstone branch builds netui and publishes it as this
+# repository's latest release, mirrored on its Pages site, so routers pointed
+# at it (System > About > Update source) see it as an update.
+# Version: package.json's version plus the branch's commit count, e.g.
+# 0.5.1.512, so it is always newer than the last build and than upstream's
+# 0.5.1, and merging upstream's 0.5.2 makes it 0.5.2.N.
+# Only runs outside msjonker/netui. Needs Settings > Pages > Source set to
+# "GitHub Actions".
+
+on:
+  push:
+    branches: [flintstone]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flintstone-build
+  cancel-in-progress: false
+
+jobs:
+  web:
+    if: github.repository != 'msjonker/netui'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Version
+        id: version
+        run: |
+          base=$(node -p "require('./package.json').version")
+          echo "version=$base.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+        env:
+          NETUI_VERSION: ${{ steps.version.outputs.version }}
+          NETUI_UPDATE_REPO: ${{ github.repository }}
+      - run: npm run check:budget
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dist
+          path: dist/
+
+  package:
+    needs: web
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        sdk:
+          - x86-64-openwrt-25.12 # .apk, OpenWrt 25.x and snapshots
+          - x86-64-openwrt-24.10 # .ipk, OpenWrt 24.10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: dist
+          path: dist/
+      - run: scripts/build-package.sh ${{ matrix.sdk }} ${{ needs.web.outputs.version }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package-${{ matrix.sdk }}
+          path: out/${{ matrix.sdk }}/*
+
+  release:
+    needs: [web, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write # start the Pages workflow, which mirrors the packages
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: packages/
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.web.outputs.version }}
+        run: |
+          (cd packages && sha256sum -- * > SHA256SUMS)
+          cat > notes.md <<EOF
+          FlintStone build of \`${GITHUB_SHA::7}\` on ${GITHUB_REF_NAME}.
+
+          On the router: \`cd /tmp && wget -O netui.apk https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/download/netui.apk && apk add --allow-untrusted netui.apk\`
+          EOF
+          gh release create "v$VERSION" packages/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "netui $VERSION" --notes-file notes.md --latest
+      - name: Mirror the packages on the Pages site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

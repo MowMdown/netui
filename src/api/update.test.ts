@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import release from '../../test/fixtures/github/releases.latest.json';
-import { checkForUpdate, fetchLatestRelease, isNewer, parseVersion } from './update';
+import { parseSource, saveSource } from '../features/system/UpdateSource';
+import { checkForUpdate, fetchLatestRelease, getSource, isNewer, parseVersion, downloadUrl } from './update';
 
 const answer = (body: unknown, status = 200) =>
   vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
@@ -23,6 +24,10 @@ describe('versions', () => {
     expect(isNewer('0.4.6', '0.4.6')).toBe(false);
     expect(isNewer('0.4.5', '0.4.6')).toBe(false);
     expect(isNewer('garbage', '0.4.6')).toBe(false);
+    expect(isNewer('0.5.1.12', '0.5.1.9')).toBe(true);
+    expect(isNewer('0.5.1.1', '0.5.1')).toBe(true);
+    expect(isNewer('0.5.1', '0.5.1.3')).toBe(false);
+    expect(isNewer('0.5.2', '0.5.1.300')).toBe(true);
   });
 });
 
@@ -74,5 +79,26 @@ describe('checkForUpdate', () => {
     expect(await checkForUpdate(false, f)).toEqual({ auto: false });
     expect(f).not.toHaveBeenCalled();
     expect((await checkForUpdate(true, f)).latest?.version).toBe('0.4.6');
+  });
+});
+
+describe('update source', () => {
+  it('reads owner/repo or a github.com link', () => {
+    expect(parseSource('MowMdown/netui')).toBe('MowMdown/netui');
+    expect(parseSource('https://github.com/MowMdown/netui/releases')).toBe('MowMdown/netui');
+    expect(parseSource('https://github.com/MowMdown/netui.git')).toBe('MowMdown/netui');
+    expect(parseSource('netui')).toBeNull();
+    expect(parseSource('https://example.com/a/b')).toBeNull();
+  });
+
+  it('asks the chosen repository and downloads from its Pages site', async () => {
+    expect(getSource()).toBe('msjonker/netui');
+    saveSource('https://github.com/MowMdown/netui');
+    expect(downloadUrl(getSource())).toBe('https://MowMdown.github.io/netui/download');
+    const f = answer(release);
+    await fetchLatestRelease(f);
+    expect(f.mock.calls[0]![0]).toBe('https://api.github.com/repos/MowMdown/netui/releases/latest');
+    saveSource('');
+    expect(getSource()).toBe('msjonker/netui');
   });
 });
