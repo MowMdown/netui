@@ -7,6 +7,7 @@ import { Banner, Button, Card, Detail, Pill, ToggleRow } from '../../components/
 
 // Lazy: the initial load carries this card.
 const UpdateSource = lazy(() => import('./UpdateSource').then((m) => ({ default: m.UpdateSource })));
+const UpdateNow = lazy(() => import('./UpdateNow').then((m) => ({ default: m.UpdateNow })));
 
 const REPO = `https://github.com/${DEFAULT_SOURCE}`;
 
@@ -42,9 +43,12 @@ function UpdateStatus() {
           <Banner role="status">
             <p class="font-medium">netui {available.version} is available</p>
             <p class="mt-1 text-xs text-muted">
-              <Link href={available.url}>What’s new</Link>. To update, run this on the router over ssh (as root). Settings
-              are kept; open pages reload into the new version.
+              <Link href={available.url}>What’s new</Link>. Settings are kept; open pages reload into the new version.
             </p>
+            <Suspense fallback={null}>
+              <UpdateNow source={source} />
+            </Suspense>
+            <p class="mt-3 text-xs text-muted">Or run this on the router over ssh (as root):</p>
             <pre class="mt-2 overflow-x-auto rounded-md bg-subtle px-3 py-2 font-mono text-xs whitespace-pre select-all">
               {updateCommands(board.data?.release.version, source)}
             </pre>

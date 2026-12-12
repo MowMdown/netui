@@ -8,6 +8,14 @@
 //                         install, then the add-on's own follow-up.
 //   remove {addon}        uninstall (not the mesh WiFi package: that would
 //                         leave WiFi without hostapd's full build).
+//   update {source}       netui itself, the newest package of a GitHub
+//                         repository "owner/repo", from its project site
+//                         (https://owner.github.io/repo/download/), where the
+//                         release workflow mirrors it. Unsigned, like every
+//                         netui release (apk --allow-untrusted); admins only
+//                         (the ACL), who could install it over ssh as well.
+//                         Installing restarts rpcd: open pages sign in again
+//                         and reload into the new build (lib/build.ts).
 //
 // Installs take up to a few minutes and rpcd runs ucode in-process, so they
 // run as a detached job in /var/run/netui-packages. Packages come from the
@@ -233,6 +241,49 @@ function script(mgr, action, addon, a, pkgs) {
 	return s;
 }
 
+// owner/repo as GitHub allows them, lowercase (GitHub Pages hostnames are);
+// nothing that means anything to the shell or in a URL.
+const SOURCE = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_][a-z0-9._-]{0,99}$/;
+
+function update_script(mgr, url, file) {
+	let s = `#!/bin/sh\ncd ${DIR} || exit 1\necho $$ > pid\n${SH_ROOM}run() {\n`;
+	s += `echo "Downloading ${url}"\n`;
+	s += `rm -f '${file}'\n`;
+	s += `wget -q -T 30 -O '${file}' '${url}' && [ -s '${file}' ] || { echo "The download failed."; return 1; }\n`;
+	s += `echo "Installing"\n`;
+	if (mgr == 'apk')
+		s += `apk add --allow-untrusted '${file}' || return 1\n`;
+	else {
+		// opkg counts netui unpacked (about 1 MB) but stores it compressed
+		// (about 200 KB): with 300 KB free, skip its own space check.
+		s += `force=; [ "$(free_kib)" -ge 300 ] && force=--force-space\n`;
+		s += `out=$(opkg install $force '${file}' 2>&1); echo "$out"\n`;
+		s += `case "$out" in *rror*) return 1 ;; esac\n`;
+	}
+	s += `rm -f '${file}'\necho "Done"\n}\nrun > log 2>&1\necho $? > exit\n`;
+	return s;
+}
+
+function update(source) {
+	if (type(source) != 'string' || !match(source, SOURCE))
+		return { error: 'The update source must be a GitHub repository, owner/repo.' };
+	const mgr = manager();
+	if (!mgr)
+		return { error: 'no package manager on this router' };
+	if (running())
+		return { error: 'an add-on is being installed or removed; try again when it is done' };
+	const parts = split(source, '/');
+	const ext = mgr == 'apk' ? 'apk' : 'ipk';
+	const url = `https://${parts[0]}.github.io/${parts[1]}/download/netui.${ext}`;
+	mkdir(DIR, 0700);
+	for (let f in ['exit', 'pid', 'log'])
+		unlink(`${DIR}/${f}`);
+	writefile(`${DIR}/job.json`, sprintf('%J\n', { action: 'update', addon: 'netui', packages: ['netui'], source, started: time() }));
+	writefile(`${DIR}/job.sh`, update_script(mgr, url, `${DIR}/netui.${ext}`));
+	system(`/bin/sh ${DIR}/job.sh </dev/null >/dev/null 2>&1 &`);
+	return { result: true };
+}
+
 function start(action, addon) {
 	const a = ADDONS[addon];
 	if (!a)
@@ -283,6 +334,11 @@ const methods = {
 	remove: {
 		args: { addon: 'addon' },
 		call: (request) => start('remove', request.args.addon),
+	},
+
+	update: {
+		args: { source: 'source' },
+		call: (request) => update(request.args.source),
 	},
 };
 
