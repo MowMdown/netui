@@ -197,7 +197,6 @@ const PACKAGE_LABEL: Record<string, string> = {
   nlbwmon: 'Usage history',
   mwan3: 'Multi-WAN',
   'adblock-fast': 'Ad blocking',
-  adguardhome: 'AdGuard Home',
   opennds: 'Guest portal',
   'https-dns-proxy': 'DNS over HTTPS',
   cloudflared: 'Tunnel',

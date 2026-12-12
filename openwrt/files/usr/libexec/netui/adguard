@@ -12,9 +12,10 @@
 #   adguard check   exit 0 if AdGuard Home answers DNS
 #   adguard off     remove the redirect
 #
-# netui's options in adguardhome.config: netui_dns '1' turns it on;
-# netui_force '1' also takes DNS sent to any other server ("devices with their
-# own DNS"), except Content Filtering's resolvers and the router's own upstream
+# On while AdGuard Home is enabled (its init script). With netui's Force DNS
+# (firewall redirects netui_dns_<zone>), DNS sent to any other server goes to
+# AdGuard too (Force DNS's own redirect would take it to dnsmasq, past
+# AdGuard), except Content Filtering's resolvers and the router's own upstream
 # servers on a local network (their lookups would come back: a loop).
 # Local networks: zones without masquerading, not Tailscale's.
 
@@ -28,7 +29,7 @@ INTERVAL=${NETUI_AGH_INTERVAL:-10}
 FILTER4='1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3'
 FILTER6='2606:4700:4700::1112, 2606:4700:4700::1002, 2606:4700:4700::1113, 2606:4700:4700::1003'
 
-on() { [ "$(uci -q get adguardhome.config.netui_dns)" = 1 ] && [ -x "$BIN" ]; }
+on() { [ -x "$BIN" ] && /etc/init.d/adguardhome enabled; }
 
 # A random name, so never cached: any answer (example.com answers "no such
 # record"; NXDOMAIN counts too) means AdGuard reached its upstream. A timeout,
@@ -67,6 +68,10 @@ local_servers() { # 4 | 6
 			case "$h" in [fF][cCdD]*:*) echo "$h" ;; esac
 		fi
 	done | tr '\n' ',' | sed 's/,$//; s/,/, /g'
+}
+
+force() {
+	uci -q show firewall | grep -q '^firewall\.netui_dns_[A-Za-z0-9_]*=redirect$'
 }
 
 rules() {

@@ -621,7 +621,7 @@ function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfi
       </Field>
       {fw && (
         <ToggleRow
-          label="Force all devices to use the router's DNS"
+          label="Force devices to use router DNS"
           hint={
             force?.on && forceDns && force.missing.length
               ? `Not on ${force.missing.join(', ')} yet: apply to cover it.`
@@ -711,8 +711,7 @@ function DnsTab({ dhcp, fw, network }: { dhcp: UciConfig | undefined; fw?: UciCo
         }
       >
         <p class="text-xs text-muted">
-          Ad and tracker blocking for the whole network, showing each device, with devices back on the router’s DNS
-          if AdGuard stops answering. Set up and switched on in Firewall &amp; Security, Ad Blocking &amp; Filtering.
+          Blocks ads and trackers for every device. Set it up in Firewall &amp; Security.
         </p>
       </Card>
       {dhcp && <DohCard dhcp={dhcp} />}

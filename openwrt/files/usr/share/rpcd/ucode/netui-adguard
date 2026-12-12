@@ -1,8 +1,7 @@
 // netui.adguard: AdGuard Home (OpenWrt's adguardhome package) in front of the
 // router's DNS. AdGuard answers on port 3053 and asks the router's dnsmasq
 // (127.0.0.1:53); the netui-adguard service (/usr/libexec/netui/adguard)
-// redirects devices' DNS to it while it answers. That switch is uci
-// (adguardhome.config.netui_dns, netui_force), through netui's apply flow.
+// redirects devices' DNS to it while it is on and answers.
 //
 //   status    installed, configured, running, enabled; its admin page's port,
 //             where it answers DNS, whether it is ready for netui (port 3053,
@@ -12,7 +11,7 @@
 //             setup API (/control/install/configure, which hashes the password
 //             itself): admin page on port 3000, DNS on port 3053, then the
 //             router as its upstream. The login becomes a read-only netui user.
-//   service   {on}: start and enable, or stop and disable
+//   service   {on}: start and enable it and the redirect, or stop and disable both
 //   adopt     an AdGuard set up elsewhere: DNS on port 3053, the router as upstream
 //   import    {username}: AdGuard's user as a read-only netui login with the
 //             same password. AdGuard keeps a bcrypt hash, which rpcd checks
@@ -29,6 +28,7 @@ const PORT = 3053;
 const WEB = 3000;
 const ROUTER = '127.0.0.1:53';
 const STATE = '/var/run/netui-adguard.state';
+const WATCH = '/etc/init.d/netui-adguard';
 const USERNAME = /^[a-z][a-z0-9_]{0,31}$/;
 const VIEWER = ['netui-viewer'];
 
@@ -261,6 +261,7 @@ function setup(username, password) {
 		sh('sleep 1');
 	const adopted = adopt();
 	const imported = import_user(username);
+	sh(`${WATCH} enable; ${WATCH} restart`);
 	const warning = adopted.error ?? imported.error;
 	return warning ? { result: true, warning } : { result: true };
 }
@@ -271,18 +272,18 @@ const methods = {
 			const installed = !!access(BIN);
 			const c = installed ? read_conf() : null;
 			const port = match(c?.http ?? '', /:([0-9]+)$/);
-			const on = cursor().get('adguardhome', 'config', 'netui_dns') == '1';
+			const enabled = installed && system(`${INIT} enabled`) == 0;
 			const hosts = c?.dns?.bind_hosts ?? [];
 			return {
 				installed,
 				configured: length(c?.users ?? []) > 0,
 				running: installed && running(),
-				enabled: installed && system(`${INIT} enabled`) == 0,
+				enabled,
 				web_port: port ? +port[1] : WEB,
 				dns: c?.dns?.port ? `${join(',', type(hosts) == 'array' ? hosts : [hosts])}:${c.dns.port}` : null,
 				ready: ready(c),
 				// active: devices' DNS goes to AdGuard; fallback: it does not answer.
-				state: on ? trim(readfile(STATE) ?? 'fallback') : 'off',
+				state: enabled ? trim(readfile(STATE) ?? 'fallback') : 'off',
 				users: map(c?.users ?? [], (u) => {
 					const s = login_of(u.name);
 					return { name: u.name, netui: !!s && s.password == u.hash };
@@ -301,7 +302,9 @@ const methods = {
 		call: function(req) {
 			if (!access(BIN))
 				return { error: 'AdGuard Home is not installed' };
-			sh(req.args.on ? `${INIT} enable; ${INIT} start` : `${INIT} stop; ${INIT} disable`);
+			sh(req.args.on
+				? `${INIT} enable; ${INIT} start; ${WATCH} enable; ${WATCH} restart`
+				: `${WATCH} stop; ${WATCH} disable; ${INIT} stop; ${INIT} disable`);
 			return { result: true };
 		}
 	},

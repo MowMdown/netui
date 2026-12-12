@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'preact/hooks';
-import { useQueryClient } from '@tanstack/react-query';
-import { keys, useUci } from '../../api/queries';
+import { useUci } from '../../api/queries';
 import { useApply } from '../../api/useApply';
 import { useAdguard, type AdguardStatus } from '../../api/adguard';
-import { adguardDnsOps, readAdguardDns } from '../../model/adguard';
+import { forceDnsOps, readForceDns } from '../../model/forceDns';
+import { normalizeDnsSettings } from '../../model/dns';
 import { useDraft } from '../../lib/useDraft';
 import { AddonCard } from '../../components/InstallAddon';
 import { Banner, Button, Dot, Field, Pill, Spinner, ToggleRow, Card } from '../../components/ui';
@@ -11,8 +11,8 @@ import { PLAN } from './shared';
 
 interface Draft {
   enabled: boolean;
-  dns: boolean;
-  force: boolean;
+  /** The DNS page's Force DNS, the same setting. */
+  forceDns: boolean;
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -21,10 +21,11 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const adminUrl = (port: number) => `${location.protocol === 'https:' ? 'http:' : location.protocol}//${location.hostname}:${port}/`;
 
 /**
- * AdGuard Home in front of the router's DNS (model/adguard): set up from here
- * with a login of the user's choosing, then on/off and devices' DNS through it,
- * falling back to the router's DNS while it does not answer. Lists, statistics
- * and the rest are on its own admin page.
+ * AdGuard Home in front of the router's DNS (netui.adguard): set up from here
+ * with a login of the user's choosing, then one switch: on, it runs and
+ * devices' DNS goes through it, back to the router's DNS while it does not
+ * answer. Force DNS (DNS page) adds devices with their own DNS servers. Lists,
+ * statistics and the rest are on its own admin page.
  */
 export function AdGuardCard() {
   // Installed or not from its own status, which refreshes when the install
@@ -90,8 +91,7 @@ function Setup({ setup }: { setup: (username: string, password: string) => Promi
       }
     >
       <p class="pb-2 text-xs text-muted">
-        Choose AdGuard Home’s login. netui sets it up to answer DNS for the router only, and adds the login to netui as a
-        read-only user. Filter lists and the rest are on AdGuard Home’s own page afterwards.
+        Choose a login for AdGuard Home. It also signs in to netui, read-only.
       </p>
       {busy && (
         <p class="inline-flex items-center gap-2 pb-2 text-xs text-muted" role="status">
@@ -117,16 +117,18 @@ function Setup({ setup }: { setup: (username: string, password: string) => Promi
 
 function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdguard> }) {
   const apply = useApply();
-  const qc = useQueryClient();
-  const cfg = useUci('adguardhome');
-  const source = useMemo<Draft | undefined>(() => (cfg.data ? { enabled: s.enabled, ...readAdguardDns(cfg.data) } : undefined), [s.enabled, cfg.data]);
-  const { draft, dirty, reset, update } = useDraft<Draft | undefined>(source);
+  const fw = useUci('firewall').data;
+  const dhcp = useUci('dhcp').data;
+  const force = useMemo(() => (fw ? readForceDns(fw).on : false), [fw]);
+  const source = useMemo<Draft>(() => ({ enabled: s.enabled, forceDns: force }), [s.enabled, force]);
+  const { draft, dirty, reset, update } = useDraft<Draft>(source);
   const [working, setWorking] = useState<string | null>(null);
   const [error, setError] = useState<string>();
-  if (!draft || !cfg.data) return null;
+  if (!draft) return null;
 
-  const ops = adguardDnsOps(cfg.data, draft);
   const flip = draft.enabled !== s.enabled ? draft.enabled : undefined;
+  const servers = (dhcp && normalizeDnsSettings(dhcp)?.servers) || [];
+  const ops = fw && draft.forceDns !== force ? forceDnsOps(fw, draft.forceDns, servers) : [];
   const busy = apply.busy || working !== null;
 
   const run = async (label: string, fn: () => Promise<unknown>) => {
@@ -141,11 +143,7 @@ function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdgu
     }
   };
   // Starting or stopping is not config: it follows a confirmed apply, or runs alone.
-  const switchService = (on: boolean) =>
-    run(on ? 'Starting' : 'Stopping', async () => {
-      await agh.service(on);
-      await qc.invalidateQueries({ queryKey: keys.uci('adguardhome') });
-    });
+  const switchService = (on: boolean) => run(on ? 'Starting' : 'Stopping', () => agh.service(on));
   const submit = () => {
     if (ops.length) void apply.start(ops, { ...PLAN, onConfirmed: flip === undefined ? undefined : () => void switchService(flip) });
     else if (flip !== undefined) void switchService(flip);
@@ -185,47 +183,39 @@ function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdgu
             role="status"
             actions={
               <Button disabled={busy} onClick={() => void run('Setting up', agh.adopt)}>
-                Set Up for netui
+                Fix Settings
               </Button>
             }
           >
-            AdGuard Home was set up elsewhere (DNS on {s.dns ?? 'an unknown address'}). netui needs it on port 3053, asking
-            the router’s DNS, so local names keep working.
+            AdGuard Home was set up outside netui. Let netui fix its DNS settings.
           </Banner>
         </div>
       )}
       {s.state === 'fallback' && (
         <div class="pb-2">
           <Banner tone="warn" role="status">
-            AdGuard Home is not answering: devices use the router’s DNS directly until it does.
+            AdGuard Home isn’t answering. Using the router’s DNS for now.
           </Banner>
         </div>
       )}
       <ToggleRow
         label="AdGuard Home"
-        hint="Runs AdGuard Home on the router, and starts it at boot."
+        hint="Blocks ads for every device. If it stops, the router’s DNS takes over."
         checked={draft.enabled}
         onChange={(enabled) => update({ enabled })}
       />
-      <ToggleRow
-        label="Send devices’ DNS through AdGuard Home"
-        hint="DNS that devices send to the router goes to AdGuard Home, which sees each device and asks the router’s DNS in turn, so local names and the VPN’s chosen sites keep working. While AdGuard does not answer, devices use the router’s DNS directly (within about 20 seconds), and go back once it does."
-        checked={draft.dns}
-        disabled={!s.ready}
-        onChange={(dns) => update({ dns })}
-      />
-      {draft.dns && (
+      {fw && (
         <ToggleRow
-          label="Also catch devices with their own DNS"
-          hint="DNS sent to any other server goes to AdGuard Home too. Not caught: encrypted DNS (DoT, DoH) and VPNs. Networks with Content Filtering keep Cloudflare’s filtering servers."
-          checked={draft.force}
-          onChange={(force) => update({ force })}
+          label="Force devices to use AdGuard DNS"
+          hint="Catches devices set to other DNS servers. Same switch as on the DNS page."
+          checked={draft.forceDns}
+          onChange={(forceDns) => update({ forceDns })}
         />
       )}
       {missing.map((u) => (
         <div key={u.name} class="flex items-center justify-between gap-3 py-2.5">
           <span class="text-muted">
-            <span class="font-medium text-fg">{u.name}</span> is an AdGuard Home login, not a netui one.
+            <span class="font-medium text-fg">{u.name}</span> can’t sign in to netui yet.
           </span>
           <Button disabled={busy} onClick={() => void run('Adding', () => agh.importUser(u.name))}>
             Add to netui
@@ -233,7 +223,7 @@ function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdgu
         </div>
       ))}
       <p class="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs text-muted">
-        <span>Filter lists, blocked services and statistics are on AdGuard Home’s own page.</span>
+        <span>Filter lists and statistics are in AdGuard Home.</span>
         <a class="text-accent hover:underline" href={adminUrl(s.web_port)} target="_blank" rel="noopener noreferrer">
           Open AdGuard Home
         </a>

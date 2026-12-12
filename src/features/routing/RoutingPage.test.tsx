@@ -86,7 +86,7 @@ describe('DNS', () => {
     renderApp('#/settings/routing');
     fireEvent.click(await screen.findByRole('tab', { name: 'DNS' }));
     await screen.findByText('DNS Settings');
-    fireEvent.click(await screen.findByRole('switch', { name: "Force all devices to use the router's DNS" }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Force devices to use router DNS' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply Changes' }));
 
     await applyReviewed();
