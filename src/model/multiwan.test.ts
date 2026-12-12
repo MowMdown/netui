@@ -61,6 +61,12 @@ describe('multi-WAN', () => {
     const zone = Object.values(next.firewall).find((z) => z.name === 'wan')!;
     expect(zone.network).toContain('wanb');
     expect(next.mwan3.https!.use_policy).toBe('wan_wanb');
+    // Connections on a WAN that goes down start again on the other one.
+    expect(next.mwan3.wan!.flush_conntrack).toEqual(['ifdown', 'disconnected']);
+    expect(next.mwan3.wanb!.flush_conntrack).toEqual(['ifdown', 'disconnected']);
+    // IPv6 stays on WAN1's normal routing: mwan3's IPv6 members are off.
+    expect(next.mwan3.https!.family).toBe('ipv4');
+    if (b.configs.mwan3!.default_rule_v6) expect(next.mwan3.default_rule_v6!.use_policy).toBe('default');
     const sw = normalizeSwitch(next.network, next.firewall, b.f.deviceStatus(), b.f.board());
     expect(sw.ports.find((p) => p.name === 'lan4')).toMatchObject({ role: 'wan', wanLabel: 'WAN2' });
     expect(sw.ports.find((p) => p.name === 'wan')).toMatchObject({ role: 'wan', wanLabel: 'WAN' });

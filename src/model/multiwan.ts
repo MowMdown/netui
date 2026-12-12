@@ -35,8 +35,33 @@ export type StaSecurity = 'none' | 'owe' | 'psk2' | 'sae' | 'sae-mixed';
 export type MultiWanMode = 'failover' | 'balance';
 
 export const POLICY: Record<MultiWanMode, string> = { failover: 'wan_wanb', balance: 'balanced' };
-/** The rules netui points at the chosen policy. */
-export const RULES = ['default_rule_v4', 'https'];
+/**
+ * When a WAN goes down, mwan3 forgets the connections that were using it, so
+ * they start again on the other WAN. Without it, a connection kept open (a
+ * DNS server's DNS-over-HTTPS to its upstream, seen on the Flint 2) stays on
+ * the dead WAN, and DNS is down until it times out.
+ */
+export const FLUSH_CONNTRACK = ['ifdown', 'disconnected'];
+
+/** The rules netui points at the chosen policy (https through ipv6RuleOps). */
+export const RULES = ['default_rule_v4'];
+
+/**
+ * IPv6 runs over WAN1 only, with the normal routing. mwan3's stock IPv6
+ * interfaces (wan6, wanb6) are off, and a policy without a working member
+ * marks traffic unreachable: the stock default_rule_v6 (and https, which has
+ * no family) would cut off every device's IPv6 (seen on the Flint 2: !N from
+ * the router). So default_rule_v6 uses mwan3's "default" (the main table) and
+ * https is IPv4 only. Left alone when wan6 is on in mwan3 (set up in LuCI).
+ */
+export function ipv6RuleOps(mwan3: UciConfig, policy?: string): UciOp[] {
+  const v6 = str(mwan3.wan6?.enabled) === '1';
+  const https: Record<string, string> = { ...(policy ? { use_policy: policy } : {}), ...(v6 ? {} : { family: 'ipv4' }) };
+  return [
+    ...(mwan3.https && Object.keys(https).length ? diffSection('mwan3', 'https', mwan3.https, https) : []),
+    ...(!v6 && mwan3.default_rule_v6 ? diffSection('mwan3', 'default_rule_v6', mwan3.default_rule_v6, { use_policy: 'default' }) : []),
+  ];
+}
 
 export interface MultiWan {
   /** mwan3's stock interfaces, policies and default rule are all there. */
@@ -160,6 +185,8 @@ export function removeMultiWanOps(ctx: {
     ops.push({ op: 'set', config: 'firewall', section: zone['.name'], values: { network: list(zone.network).filter((n) => n !== WAN2) } });
   }
   ops.push(...diffSection('mwan3', WAN2, mwan3[WAN2], { enabled: '0' }));
+  // mwan3 keeps running for WAN1: its IPv6 rules stay on the normal routing.
+  ops.push(...ipv6RuleOps(mwan3));
   // Devices pinned to a WAN (model/wanChoice.ts) go back to automatic: a
   // "WAN2 only" device would otherwise have no internet at all.
   for (const r of sectionsOfType(mwan3, 'rule')) if (isDeviceRule(r['.name'])) ops.push({ op: 'delete', config: 'mwan3', section: r['.name'] });

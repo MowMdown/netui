@@ -6,7 +6,7 @@ import { diffSection, list, str, type UciOp } from '../api/uci';
 import { isIPv4, inSubnet } from '../lib/ip';
 import { currentPlan, switchOps, vlanOf, type Switch } from './ports';
 import { tailnetRuleOps } from './wanRules';
-import { POLICY, RULES, STA, STA_DEVICE, USB_DEVICE, WAN1, WAN2, wanZone, type MultiWan, type MultiWanMode, type StaSecurity, type Wan2Source } from './multiwan';
+import { FLUSH_CONNTRACK, ipv6RuleOps, POLICY, RULES, STA, STA_DEVICE, USB_DEVICE, WAN1, WAN2, wanZone, type MultiWan, type MultiWanMode, type StaSecurity, type Wan2Source } from './multiwan';
 
 export interface MultiWanDraft {
   source: Wan2Source;
@@ -134,12 +134,14 @@ export function multiWanOps(
     ops.push({ op: 'set', config: 'firewall', section: zone['.name'], values: { network: [...list(zone.network), WAN2] } });
   }
 
-  ops.push(...diffSection('mwan3', WAN2, mwan3[WAN2], { enabled: '1' }));
+  ops.push(...diffSection('mwan3', WAN2, mwan3[WAN2], { enabled: '1', flush_conntrack: FLUSH_CONNTRACK }));
+  if (mwan3[WAN1]) ops.push(...diffSection('mwan3', WAN1, mwan3[WAN1], { flush_conntrack: FLUSH_CONNTRACK }));
   // Traffic to tailnet addresses (Tailscale) keeps the normal routing, which
   // holds Tailscale's own table, instead of going out a WAN. First: moving the
   // other rules behind them re-adds them with their current values.
   ops.push(...tailnetRuleOps(mwan3));
   for (const r of RULES) if (mwan3[r]) ops.push(...diffSection('mwan3', r, mwan3[r], { use_policy: POLICY[d.mode] }));
+  ops.push(...ipv6RuleOps(mwan3, POLICY[d.mode]));
   return ops;
 }
 

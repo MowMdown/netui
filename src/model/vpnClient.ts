@@ -15,7 +15,7 @@
 //   firewall.netui_vpnclient_lan   forwarding lan -> vpnclient
 //
 // Routing is by policy in both modes, as wg-quick does it. The tunnel's
-// default route lives in table 51 (netui_vpnclient_route), so the main table
+// default route lives in table CLIENT_TABLE (netui_vpnclient_route), so the main table
 // keeps the WAN's and "skip the VPN" is just "use main":
 //
 //   5300 skip rules: dest <address> lookup main (netui_vpnclient_skip<n>), and
@@ -61,7 +61,10 @@ import { wanZoneName } from './network';
 import { normalizePeerLive, restartOps, type PeerLive } from './vpn';
 
 export const CLIENT_IFACE = 'vpnclient';
-export const CLIENT_TABLE = '51';
+// Past mwan3's own tables: stopping or restarting mwan3 flushes every table
+// up to its iface_max (60 with the stock mark mask), which wiped the
+// tunnel's routes when the table was 51.
+export const CLIENT_TABLE = '1051';
 // After Tailscale's rules (5210-5270: its table 52 holds the tailnet's
 // routes, which would otherwise go into the tunnel), well before main (32766).
 // mwan3's (1001+, 2001+) still come first: traffic for the tunnel also gets
