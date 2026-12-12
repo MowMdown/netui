@@ -8,10 +8,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 export const NETUI_VERSION = __NETUI_VERSION__;
-export const RELEASES_PAGE = 'https://github.com/msjonker/netui/releases';
-const LATEST_API = 'https://api.github.com/repos/msjonker/netui/releases/latest';
+// Releases come from a GitHub repository, "owner/repo": the build's default
+// (NETUI_UPDATE_REPO) or the one chosen in System > About (UpdateSource.tsx).
+export const DEFAULT_SOURCE = __NETUI_UPDATE_REPO__;
+export const SOURCE_KEY = 'netui.updateSource';
+export const getSource = () => localStorage.getItem(SOURCE_KEY) || DEFAULT_SOURCE;
 
-const CACHE_KEY = 'netui.update';
+/** OpenWrt's wget hangs on github.com downloads, so routers use the Pages mirror (host names ignore case). */
+export const downloadUrl = (source: string) => `https://${source.replace('/', '.github.io/')}/download`;
+
+export const CACHE_KEY = 'netui.update';
 const AUTO_KEY = 'netui.updateCheck';
 const DAY_MS = 24 * 3600_000;
 /** After a failed check (no internet, rate limit) the next automatic one waits this long. */
@@ -43,10 +49,10 @@ export interface UpdateCheck {
   error?: string;
 }
 
-/** "v0.4.6", "0.4.6-r1" -> [0, 4, 6]; null for anything else. */
+/** "v0.4.6", "0.4.6-r1" -> [0, 4, 6]; "0.5.1.12" -> [0, 5, 1, 12]; null for anything else. */
 export function parseVersion(v: string): number[] | null {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v.trim());
-  return m ? m.slice(1).map(Number) : null;
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?/.exec(v.trim());
+  return m ? m.slice(1).filter(Boolean).map(Number) : null;
 }
 
 /** True if `latest` is a newer release than `current`. Unreadable versions are never newer. */
@@ -54,12 +60,13 @@ export function isNewer(latest: string, current: string): boolean {
   const a = parseVersion(latest);
   const b = parseVersion(current);
   if (!a || !b) return false;
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  // A missing fourth part counts as 0: 0.5.1 = 0.5.1.0.
+  for (let i = 0; i < 4; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
   return false;
 }
 
 export async function fetchLatestRelease(fetchFn: typeof fetch = fetch): Promise<Release> {
-  const res = await fetchFn(LATEST_API, {
+  const res = await fetchFn(`https://api.github.com/repos/${getSource()}/releases/latest`, {
     headers: { Accept: 'application/vnd.github+json' },
     credentials: 'omit',
     // GitHub does not need to know the router's address.
@@ -121,6 +128,7 @@ export function useNetuiUpdate() {
     check: q.data,
     /** The newer release, if there is one. */
     available: latest && isNewer(latest.version, NETUI_VERSION) ? latest : undefined,
+    source: getSource(),
     checkNow: async () => qc.setQueryData(KEY, await checkForUpdate(true)),
     setAuto: async (on: boolean) => {
       if (on) localStorage.removeItem(AUTO_KEY);

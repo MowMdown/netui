@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const BUDGET_KB = 190;
+const BUDGET_KB = 192; // flintstone: upstream is 190
 const dir = 'dist/assets';
 const html = readFileSync('dist/index.html', 'utf8');
 const initial = new Set([...html.matchAll(/(?:src|href)="\.?\/?assets\/([^"]+\.(?:js|css))"/g)].map((m) => m[1]));

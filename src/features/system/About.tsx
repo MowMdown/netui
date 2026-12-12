@@ -1,11 +1,14 @@
 import { useState } from 'preact/hooks';
 import { useSystemBoard } from '../../api/queries';
-import { NETUI_VERSION, RELEASES_PAGE, useNetuiUpdate } from '../../api/update';
+import { lazy, Suspense } from 'preact/compat';
+import { DEFAULT_SOURCE, NETUI_VERSION, downloadUrl, useNetuiUpdate } from '../../api/update';
 import { formatDuration } from '../../lib/format';
 import { Banner, Button, Card, Detail, Pill, ToggleRow } from '../../components/ui';
 
+// Lazy: the initial load carries this card.
+const UpdateSource = lazy(() => import('./UpdateSource').then((m) => ({ default: m.UpdateSource })));
+
 const REPO = 'https://github.com/msjonker/netui';
-const DOWNLOAD = 'https://msjonker.github.io/netui/download';
 
 function Link({ href, children }: { href: string; children: string }) {
   return (
@@ -19,7 +22,8 @@ function Link({ href, children }: { href: string; children: string }) {
 const usesOpkg = (openwrtVersion: string | undefined) => !!openwrtVersion && /^(2[0-4]|1\d)\./.test(openwrtVersion);
 
 /** What to run on the router. */
-export function updateCommands(openwrtVersion: string | undefined): string {
+export function updateCommands(openwrtVersion: string | undefined, source = DEFAULT_SOURCE): string {
+  const DOWNLOAD = downloadUrl(source);
   if (usesOpkg(openwrtVersion))
     return `cd /tmp\nwget -O netui.ipk ${DOWNLOAD}/netui.ipk\nopkg install netui.ipk`;
   return `cd /tmp\nwget -O netui.apk ${DOWNLOAD}/netui.apk\napk add --allow-untrusted netui.apk`;
@@ -27,7 +31,7 @@ export function updateCommands(openwrtVersion: string | undefined): string {
 
 function UpdateStatus() {
   const board = useSystemBoard();
-  const { check, available, checkNow, setAuto } = useNetuiUpdate();
+  const { check, available, checkNow, setAuto, source } = useNetuiUpdate();
   const [busy, setBusy] = useState(false);
   const ago = check?.checked ? Math.max(0, Math.round((Date.now() - check.checked) / 1000)) : undefined;
 
@@ -42,7 +46,7 @@ function UpdateStatus() {
               are kept; open pages reload into the new version.
             </p>
             <pre class="mt-2 overflow-x-auto rounded-md bg-subtle px-3 py-2 font-mono text-xs whitespace-pre select-all">
-              {updateCommands(board.data?.release.version)}
+              {updateCommands(board.data?.release.version, source)}
             </pre>
             {usesOpkg(board.data?.release.version) && (
               // Measured on an 8 MB router: opkg wants 1010 KB free, the install took 165 KB.
@@ -93,12 +97,16 @@ function UpdateStatus() {
         checked={check?.auto ?? true}
         onChange={(on) => void setAuto(on)}
       />
+      <Suspense fallback={null}>
+        <UpdateSource source={source} recheck={checkNow} />
+      </Suspense>
     </>
   );
 }
 
 /** Version and updates, author, license and where to report problems. */
 export function AboutCard() {
+  const RELEASES_PAGE = `https://github.com/${useNetuiUpdate().source}/releases`;
   return (
     <Card title="About netui">
       <UpdateStatus />

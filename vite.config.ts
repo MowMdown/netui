@@ -53,7 +53,11 @@ export default defineConfig(({ mode }) => {
     // whatever path uhttpd exposes it under.
     base: './',
     plugins: [preact(), tailwindcss(), csp()],
-    define: { __NETUI_VERSION__: JSON.stringify(version) },
+    define: {
+      __NETUI_VERSION__: JSON.stringify(version),
+      // Where System > About looks for updates by default (a fork's builds use the fork).
+      __NETUI_UPDATE_REPO__: JSON.stringify(env.NETUI_UPDATE_REPO || 'msjonker/netui'),
+    },
     server: {
       proxy: {
         '/ubus': { target: routerUrl, changeOrigin: true, secure: false },
