@@ -24,6 +24,12 @@ isolated `iot` network on VLAN 10 tagged on lan1-lan4, created through netui.
 Record with
 `NETUI_DEVICE=dl-wrx36/<scenario> ROUTER_HOST=192.168.1.1 npm run record-fixtures`.
 
+`flint2/` holds single replies recorded by hand (`ubus call`) on a GL.iNet
+Flint 2 (GL-MT6000, OpenWrt 25.12, mediatek/filogic, country US), in use.
+Its 5 GHz freqlist lists channels 169-177, which the kernel marks no-IR (no
+access point may start there), and its per-channel flags are out of step with
+the channels, as on other current builds.
+
 An empty object reply is recorded as `{}` (what `ubus call` prints), but over
 HTTP rpcd sends a bare `[0]` with no data at all: hooks for replies that can be
 empty (`luci.wireguard getWgInstances`, `luci.ddns get_services_status`) must

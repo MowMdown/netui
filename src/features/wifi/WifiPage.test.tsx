@@ -271,7 +271,9 @@ describe('WiFi', () => {
     const drawer = await screen.findByRole('complementary', { name: '5 GHz radio' });
     await within(drawer).findByRole('option', { name: '100 (5500 MHz) · DFS' });
     const values = within(drawer).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
-    expect(values).toContain('177');
+    expect(values).toContain('161');
+    // Listed by the driver, but no access point may use them.
+    expect(values).not.toContain('177');
     expect(values).not.toContain('13');
     expect(within(drawer).getByRole('option', { name: 'United States (US)' })).toBeTruthy();
     pick(drawer, 'Channel', '149');

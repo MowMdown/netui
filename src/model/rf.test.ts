@@ -4,6 +4,7 @@ import scan5Json from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.scan.phy0-
 import scan2Json from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.scan.phy1-ap0.json';
 import survey5Json from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.survey.phy0-ap0.json';
 import survey2Json from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.survey.phy1-ap0.json';
+import flintSurvey from '../../test/fixtures/ubus/flint2/iwinfo.survey.phy1-ap0.json';
 import { channelLoad } from './radio';
 import { bandSlots, channelOccupancy, normalizeScan, recommendChannel, scanSecurity, scanWidth } from './rf';
 
@@ -53,6 +54,8 @@ describe('channel occupancy and recommendation', () => {
   it('lists the channels the survey covers', () => {
     expect(bandSlots('2g', survey2.results).map((s) => s.channel)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(bandSlots('5g', survey5.results)[0]).toEqual({ channel: 36, mhz: 5180 });
+    // Not the channels no access point may use (Flint 2, US: the survey has 169-177).
+    expect(bandSlots('5g', (flintSurvey as IwinfoSurvey).results).map((s) => s.channel).slice(-2)).toEqual([161, 165]);
   });
 
   it('counts overlapping networks per channel', () => {

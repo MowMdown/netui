@@ -8,7 +8,9 @@ import info5 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy0-ap0.
 import info2 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.info.phy1-ap0.json';
 import survey5 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.survey.phy0-ap0.json';
 import survey2 from '../../test/fixtures/ubus/dl-wrx36/plain/iwinfo.survey.phy1-ap0.json';
+import flint5 from '../../test/fixtures/ubus/flint2/iwinfo.freqlist.phy1-ap0.json';
 import {
+  widthsForChannel,
   channelLoad,
   channelOptions,
   countryOptions,
@@ -30,10 +32,42 @@ const s5: IwinfoSurvey = survey5;
 const s2: IwinfoSurvey = survey2;
 
 describe('channels', () => {
+  // Flint 2, US: the driver lists 169-177, which no access point may use.
+  const fl: IwinfoFreqList = flint5;
+  const values = (o: { value: string }[]) => o.map((x) => x.value);
+
+  it('leaves out 169-177, and 165 at more than 20 MHz', () => {
+    expect(fl.results.map((f) => f.channel)).toContain(177);
+    const at20 = values(channelOptions(fl.results, '5g', '36', 'HE20'));
+    expect(at20).toContain('165');
+    expect(at20.filter((v) => Number(v) > 165)).toEqual([]);
+    const at80 = values(channelOptions(fl.results, '5g', '36', 'HE80'));
+    expect(at80.slice(-4)).toEqual(['149', '153', '157', '161']);
+    expect(at80).not.toContain('165');
+    // 160 MHz: 36-64 and 100-128 only.
+    expect(values(channelOptions(fl.results, '5g', '36', 'HE160')).slice(1)).toEqual(
+      ['36', '40', '44', '48', '52', '56', '60', '64', '100', '104', '108', '112', '116', '120', '124', '128'],
+    );
+    expect(channelOptions(fl.results, '5g', '165', 'HE80').at(-1)).toEqual({ value: '165', label: '165 (not at 80 MHz)' });
+    expect(channelOptions(fl.results, '5g', '173', 'HE20').at(-1)).toEqual({ value: '173', label: '173 (not allowed here)' });
+  });
+
+  it('offers the widths the chosen channel allows', () => {
+    const all = widthChoices('5g', i5.htmodes, 'HE80');
+    const widths = (ch: string, cur = 'HE20') => values(widthsForChannel(all, fl.results, '5g', ch, cur));
+    expect(widths('165')).toEqual(['HE20']);
+    expect(widths('149')).toEqual(['HE20', 'HE40', 'HE80']);
+    expect(widths('36')).toEqual(['HE20', 'HE40', 'HE80', 'HE160']);
+    expect(widths('auto')).toEqual(['HE20', 'HE40', 'HE80', 'HE160']);
+    // The current width stays, marked.
+    expect(widthsForChannel(all, fl.results, '5g', '165', 'HE80').find((w) => w.value === 'HE80')?.label).toBe('80 MHz (not on channel 165)');
+  });
+
   it('lists the regulatory channels of the band, marking DFS', () => {
     const opts = channelOptions(f5.results, '5g', '36');
     expect(opts[0]).toEqual({ value: 'auto', label: 'Auto' });
-    expect(opts.slice(1).map((o) => o.value)).toEqual(f5.results.map((f) => String(f.channel)));
+    // All but 169-177, which no access point may use.
+    expect(opts.slice(1).map((o) => o.value)).toEqual(f5.results.filter((f) => f.channel <= 165).map((f) => String(f.channel)));
     expect(opts.find((o) => o.value === '36')).toEqual({ value: '36', label: '36 (5180 MHz)', dfs: false });
     expect(opts.find((o) => o.value === '100')).toEqual({ value: '100', label: '100 (5500 MHz) · DFS', dfs: true });
     expect(opts.filter((o) => o.dfs).map((o) => o.value)).toEqual(

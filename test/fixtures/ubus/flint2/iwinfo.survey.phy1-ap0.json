@@ -1,0 +1,256 @@
+{
+	"results": [
+		{
+			"mhz": 5180,
+			"noise": 164,
+			"active_time": 115,
+			"busy_time": 29,
+			"busy_time_ext": 0,
+			"rx_time": 29,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5200,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 25,
+			"busy_time_ext": 0,
+			"rx_time": 24,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5220,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 26,
+			"busy_time_ext": 0,
+			"rx_time": 26,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5240,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 58,
+			"busy_time_ext": 0,
+			"rx_time": 57,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5260,
+			"noise": 164,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5280,
+			"noise": 164,
+			"active_time": 113,
+			"busy_time": 1,
+			"busy_time_ext": 0,
+			"rx_time": 1,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5300,
+			"noise": 164,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5320,
+			"noise": 165,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5500,
+			"noise": 165,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5520,
+			"noise": 164,
+			"active_time": 131,
+			"busy_time": 1,
+			"busy_time_ext": 0,
+			"rx_time": 1,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5540,
+			"noise": 166,
+			"active_time": 113,
+			"busy_time": 1,
+			"busy_time_ext": 0,
+			"rx_time": 1,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5560,
+			"noise": 164,
+			"active_time": 113,
+			"busy_time": 20,
+			"busy_time_ext": 0,
+			"rx_time": 20,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5580,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 5,
+			"busy_time_ext": 0,
+			"rx_time": 5,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5600,
+			"noise": 164,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5620,
+			"noise": 165,
+			"active_time": 111,
+			"busy_time": 1,
+			"busy_time_ext": 0,
+			"rx_time": 1,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5640,
+			"noise": 165,
+			"active_time": 112,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5660,
+			"noise": 164,
+			"active_time": 113,
+			"busy_time": 7,
+			"busy_time_ext": 0,
+			"rx_time": 7,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5680,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5700,
+			"noise": 165,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5720,
+			"noise": 165,
+			"active_time": 113,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5745,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 35,
+			"busy_time_ext": 0,
+			"rx_time": 35,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5765,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 60,
+			"busy_time_ext": 0,
+			"rx_time": 59,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5785,
+			"noise": 164,
+			"active_time": 217230,
+			"busy_time": 16951,
+			"busy_time_ext": 0,
+			"rx_time": 15796,
+			"tx_time": 949
+		},
+		{
+			"mhz": 5805,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 13,
+			"busy_time_ext": 0,
+			"rx_time": 13,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5825,
+			"noise": 165,
+			"active_time": 112,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5845,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5865,
+			"noise": 164,
+			"active_time": 112,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		},
+		{
+			"mhz": 5885,
+			"noise": 164,
+			"active_time": 152,
+			"busy_time": 0,
+			"busy_time_ext": 0,
+			"rx_time": 0,
+			"tx_time": 0
+		}
+	]
+}

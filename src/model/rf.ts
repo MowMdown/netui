@@ -1,5 +1,5 @@
 import type { IwinfoScanEntry, IwinfoSurveyEntry } from '../api/types';
-import { isDfs } from './radio';
+import { apAllowed, blockStart, isDfs } from './radio';
 import type { Band } from './wifi';
 
 // WiFi environment: neighboring networks from
@@ -118,7 +118,8 @@ export function channelOccupancy(neighbors: Neighbor[], slots: { channel: number
 /** 20 MHz channels to chart, from the survey (allowed channels) or a default plan. */
 export function bandSlots(band: Band, survey?: IwinfoSurveyEntry[]): { channel: number; mhz: number }[] {
   const toCh = (mhz: number) => (band === '2g' ? (mhz === 2484 ? 14 : (mhz - 2407) / 5) : (mhz - (band === '6g' ? 5950 : 5000)) / 5);
-  const inBand = (mhz: number) => (band === '2g' ? mhz < 2500 : band === '5g' ? mhz > 5000 && mhz < 5925 : mhz >= 5925);
+  // 5 GHz: only channels an access point may use (not 169-177, see apAllowed).
+  const inBand = (mhz: number) => (band === '2g' ? mhz < 2500 : band === '5g' ? mhz > 5000 && mhz < 5925 && apAllowed(mhz) : mhz >= 5925);
   const freqs = survey?.map((s) => s.mhz).filter(inBand) ?? [];
   const list = freqs.length
     ? freqs
@@ -136,12 +137,7 @@ export interface Recommendation {
   reason: string;
 }
 
-/** First channel of the `width` MHz block a 5 GHz channel belongs to (36-48, 52-64, ..., 149-161 for 80). */
-export function blockStart(channel: number, width: number): number {
-  const span = 4 * Math.max(1, width / 20);
-  const base = channel >= 149 ? 149 : 36;
-  return base + Math.floor((channel - base) / span) * span;
-}
+export { blockStart };
 
 /**
  * A clearly quieter channel than the current one, if any. Candidates are

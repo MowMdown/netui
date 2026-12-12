@@ -12,6 +12,7 @@ import {
   txLevels,
   txPowerFor,
   widthChoices,
+  widthsForChannel,
   type ChannelLoad,
   type TxLevel,
 } from '../../model/radio';
@@ -68,9 +69,9 @@ export function RadioForm({
   // Without iwinfo (older ACL, no driver support) fall back to the fixed tables.
   const channels = freqs.error
     ? (radio.band ? CHANNELS[radio.band] : ['auto']).map((c) => ({ value: c, label: c === 'auto' ? 'Auto' : c, dfs: false }))
-    : channelOptions(freqs.data, radio.band, draft.channel);
+    : channelOptions(freqs.data, radio.band, draft.channel, draft.htmode || radio.htmode);
   const selected = channels.find((c) => c.value === draft.channel);
-  const widths = widthChoices(radio.band, info.data?.htmodes, radio.htmode);
+  const widths = widthsForChannel(widthChoices(radio.band, info.data?.htmodes, radio.htmode), freqs.data, radio.band, draft.channel, draft.htmode);
   const levels = txLevels(txList.data);
   const level = txLevelOf(draft.txpower, txList.data);
   const countryChoices = countryOptions(countries.data, draft.country);
