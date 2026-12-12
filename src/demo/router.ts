@@ -1388,6 +1388,7 @@ export class DemoRouter {
       'netui.packages.status': () => this.packagesStatus(this.gw),
       'netui.packages.install': (a) => this.packagesChange(this.gw, 'install', a.addon as AddonKey),
       'netui.packages.remove': (a) => this.packagesChange(this.gw, 'remove', a.addon as AddonKey),
+      'netui.packages.update': () => ({ error: 'The demo router cannot install updates.' }),
       'netui.ssh.keys': () => ({ keys: [...this.sshKeys] }),
       'netui.ssh.set_keys': (a) => {
         this.sshKeys = [...((a as { keys?: string[] }).keys ?? [])];
@@ -1578,6 +1579,7 @@ const WRITES = new Set([
   'netui.devices.credentials',
   'netui.packages.install',
   'netui.packages.remove',
+  'netui.packages.update',
   'netui.history.begin',
   'netui.history.record',
   'netui.history.get',

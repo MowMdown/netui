@@ -32,6 +32,12 @@ export async function addonJob(action: 'install' | 'remove', addon: AddonKey, ma
   if (r?.error) throw new DeviceError(r.error);
 }
 
+/** Start installing the newest netui from `source`'s project site (owner/repo); follow it with usePackages. */
+export async function updateNetui(source: string): Promise<void> {
+  const r = await call<{ error?: string }>('netui.packages', 'update', { source });
+  if (r?.error) throw new DeviceError(r.error);
+}
+
 /** The router (or access point) has no netui.packages: its netui (agent) predates add-ons. */
 export function packagesUnsupported(e: unknown): boolean {
   return (
