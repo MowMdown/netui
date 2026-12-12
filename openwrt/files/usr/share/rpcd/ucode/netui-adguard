@@ -1,18 +1,27 @@
 // netui.adguard: AdGuard Home (OpenWrt's adguardhome package) in front of the
-// router's DNS. AdGuard answers on port 3053 and asks the router's dnsmasq
-// (127.0.0.1:53); the netui-adguard service (/usr/libexec/netui/adguard)
-// redirects devices' DNS to it while it is on and answers.
+// router's DNS. AdGuard answers on port 3053; the netui-adguard service
+// (/usr/libexec/netui/adguard) redirects devices' DNS to it while it is on and
+// answers. Set up by netui, it asks the router's dnsmasq (127.0.0.1:53) for
+// everything. With other upstream servers chosen in AdGuard (DNS over HTTPS,
+// say), netui adds one rule that still sends what only dnsmasq can answer to
+// it: local names, DNS records, per-domain DNS servers (a VPN's DNS for its
+// sites) and the VPN's chosen sites (dnsmasq fills their routing sets).
 //
 //   status    installed, configured, running, enabled; its admin page's port,
-//             where it answers DNS, whether it is ready for netui (port 3053,
-//             asking the router), the redirect's state, and its users (each
-//             with whether netui has the same login)
+//             where it answers DNS, whether it is ready for netui (port
+//             3053), the redirect's state, and its users (each with whether
+//             netui has the same login)
 //   setup     {username, password}: first-time setup through AdGuard's own
 //             setup API (/control/install/configure, which hashes the password
 //             itself): admin page on port 3000, DNS on port 3053, then the
 //             router as its upstream. The login becomes a read-only netui user.
 //   service   {on}: start and enable it and the redirect, or stop and disable both
-//   adopt     an AdGuard set up elsewhere: DNS on port 3053, the router as upstream
+//   adopt     an AdGuard set up elsewhere: DNS on port 3053, keeping its own
+//             upstream servers, plus the router rule
+//   sync      the router rule after a change in the router's DNS settings
+//             (netui-adguard's reload trigger on dhcp, and about once a minute
+//             from the service, in case it was edited in AdGuard); restarts
+//             AdGuard only when it changes
 //   import    {username}: AdGuard's user as a read-only netui login with the
 //             same password. AdGuard keeps a bcrypt hash, which rpcd checks
 //             with crypt(3) (musl knows bcrypt), so the hash is copied as is.
@@ -33,15 +42,20 @@ const USERNAME = /^[a-z][a-z0-9_]{0,31}$/;
 const VIEWER = ['netui-viewer'];
 
 // What netui sets in AdGuard's dns section: every address on port 3053 (the
-// redirect keeps the router's address as the destination), dnsmasq upstream
-// for everything, and for device names (reverse lookups of local addresses).
+// redirect keeps the router's address as the destination), and dnsmasq for
+// device names (reverse lookups of local addresses). upstream_dns: upstreams().
 const DNS_KEYS = {
 	bind_hosts: ['0.0.0.0'],
 	port: `${PORT}`,
-	upstream_dns: [ROUTER],
 	local_ptr_upstreams: [ROUTER],
 	use_private_ptr_resolvers: 'true',
 };
+
+// The router rule: AdGuard's per-domain upstream syntax, "[/a/b/]server";
+// "[//]" is names without a dot. Any entry for the router in this form is
+// netui's and is rewritten.
+const RULE = /^\[\/.*\/\]127\.0\.0\.1:53$/;
+const DOMAIN = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
 
 // The service's checks (every 10 s), left out of the query log and statistics
 // (their ignored lists only apply with ignored_enabled on).
@@ -61,6 +75,69 @@ function sh(cmd) {
 // The few YAML values netui reads: top-level sections, two-space keys, their
 // lists, and the users list (`- name:` / `password:`). AdGuard writes this
 // layout itself.
+function unquote(v) {
+	let m = match(v, /^'(.*)'$/);
+	if (m)
+		return replace(m[1], "''", "'");
+	m = match(v, /^"(.*)"$/);
+	return m ? m[1] : v;
+}
+
+// A YAML list item: quoted when it starts with what YAML reads as syntax.
+function quote(v) {
+	// POSIX brackets: "]" first, no escapes.
+	return match(v, /^[][{}#&*!|>'"%@`,?:-]/) ? `'${replace(v, "'", "''")}'` : v;
+}
+
+const list = (v) => type(v) == 'array' ? v : v != null ? [v] : [];
+
+// What only dnsmasq answers, from the router's DNS settings (uci dhcp).
+function router_domains() {
+	const seen = {};
+	const add = (d) => {
+		d = lc(trim(d ?? ''));
+		if (match(d, DOMAIN))
+			seen[d] = true;
+	};
+	const slashed = (v) => {
+		// "/a/b/server" or "/a/": the domains between the slashes.
+		const parts = split(v, '/');
+		if (length(parts) >= 3 && parts[0] == '')
+			for (let i = 1; i < length(parts) - 1; i++)
+				add(parts[i]);
+	};
+	const all = cursor().get_all('dhcp') ?? {};
+	for (let name, sec in all) {
+		const t = sec['.type'];
+		if (t == 'dnsmasq') {
+			for (let v in [...list(sec.server), ...list(sec.address), ...list(sec.local)])
+				slashed(v);
+			add(sec.domain);
+		}
+		else if (t == 'domain')
+			add(sec.name);
+		else if (t == 'cname')
+			add(sec.cname);
+		else if (t == 'ipset' || t == 'nftset')
+			for (let d in list(sec.domain))
+				add(d);
+	}
+	return sort(keys(seen));
+}
+
+// AdGuard's upstream servers with the router rule: its own (netui's old rule
+// left out), then the rule, unless they are all the router already.
+function upstreams(current) {
+	const own = filter(current ?? [], (x) => !match(x, RULE));
+	const servers = filter(own, (x) => !match(x, /^(#|\[)/));
+	if (!length(servers))
+		return [ROUTER];
+	if (length(filter(servers, (x) => x != ROUTER)) == 0)
+		return own;
+	const d = router_domains();
+	return [...own, '[//]' + ROUTER, ...(length(d) ? [`[/${join('/', d)}/]${ROUTER}`] : [])];
+}
+
 function read_conf() {
 	const text = readfile(conf_file());
 	if (text == null)
@@ -91,21 +168,21 @@ function read_conf() {
 			continue;
 		}
 		if (section == 'dns' && key && type(out.dns[key]) == 'array' && (m = match(l, /^ +- *(.+)$/)))
-			push(out.dns[key], trim(m[1]));
+			push(out.dns[key], unquote(trim(m[1])));
 	}
 	return out;
 }
 
 function ready(c) {
 	const d = c?.dns ?? {};
-	return join(',', d.bind_hosts ?? []) == '0.0.0.0' && d.port == `${PORT}` &&
-		join(',', d.upstream_dns ?? []) == ROUTER;
+	return join(',', d.bind_hosts ?? []) == '0.0.0.0' && d.port == `${PORT}`;
 }
 
-// DNS_KEYS into the dns section: a scalar replaces its line; a list replaces
-// the key's line (inline [] or not) and the "    - " lines under it. IGNORED
-// joins the query log's and statistics' ignored lists, keeping what is there.
-function set_dns(text) {
+// `set` (DNS_KEYS and upstream_dns) into the dns section: a scalar replaces
+// its line; a list replaces the key's line (inline [] or not) and the "    - "
+// lines under it. IGNORED joins the query log's and statistics' ignored lists,
+// keeping what is there.
+function set_dns(text, set) {
 	const out = [];
 	let section = null, skipping = false, merging = null;
 	const flush = () => {
@@ -146,10 +223,10 @@ function set_dns(text) {
 			push(out, '  ignored_enabled: true');
 			continue;
 		}
-		if (section == 'dns' && k && exists(DNS_KEYS, k[1])) {
-			const v = DNS_KEYS[k[1]];
+		if (section == 'dns' && k && exists(set, k[1])) {
+			const v = set[k[1]];
 			if (type(v) == 'array') {
-				push(out, `  ${k[1]}:`, ...map(v, (x) => `    - ${x}`));
+				push(out, `  ${k[1]}:`, ...map(v, (x) => `    - ${quote(x)}`));
 				skipping = true;
 			}
 			else
@@ -163,21 +240,38 @@ function set_dns(text) {
 }
 
 // Rewrites AdGuard's settings for netui, checked by AdGuard before they replace
-// the old ones; then restarts it.
-function adopt() {
+// the old ones; then restarts it (not when nothing changed). `router`: the
+// router as its only upstream (first setup); otherwise its own plus the rule.
+function adopt(router) {
 	const file = conf_file();
 	const text = readfile(file);
-	if (text == null)
+	const c = read_conf();
+	if (text == null || !c)
 		return { error: 'AdGuard Home is not set up' };
+	const next = set_dns(text, { ...DNS_KEYS, upstream_dns: router ? [ROUTER] : upstreams(c.dns.upstream_dns) });
+	if (next == text)
+		return { result: true, changed: false };
 	const tmp = `${file}.netui`;
-	writefile(tmp, set_dns(text));
+	writefile(tmp, next);
 	sh(`chmod 600 ${tmp}; chown adguardhome:adguardhome ${tmp} 2>/dev/null`);
 	if (system(`${BIN} --check-config -c ${tmp} >/dev/null 2>&1`) != 0) {
 		unlink(tmp);
 		return { error: 'AdGuard Home did not accept the new settings' };
 	}
 	sh(`mv ${tmp} ${file}; ${INIT} restart`);
-	return { result: true };
+	return { result: true, changed: true };
+}
+
+// Only the router rule, and only for an AdGuard netui set up (or fixed).
+function sync() {
+	const c = access(BIN) ? read_conf() : null;
+	if (!c || !length(c.users) || !ready(c))
+		return { result: true, changed: false };
+	const now = c.dns.upstream_dns ?? [];
+	const next = upstreams(now);
+	if (join('\n', next) == join('\n', now))
+		return { result: true, changed: false };
+	return adopt(false);
 }
 
 function running() {
@@ -259,7 +353,7 @@ function setup(username, password) {
 	// It writes its settings and starts DNS; then the router becomes its upstream.
 	for (let i = 0; i < 10 && !length(read_conf()?.users ?? []); i++)
 		sh('sleep 1');
-	const adopted = adopt();
+	const adopted = adopt(true);
 	const imported = import_user(username);
 	sh(`${WATCH} enable; ${WATCH} restart`);
 	const warning = adopted.error ?? imported.error;
@@ -310,7 +404,11 @@ const methods = {
 	},
 
 	adopt: {
-		call: () => adopt(),
+		call: () => adopt(false),
+	},
+
+	sync: {
+		call: () => sync(),
 	},
 
 	import: {
