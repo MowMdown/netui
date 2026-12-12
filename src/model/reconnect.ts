@@ -190,22 +190,38 @@ const restartKey = (s: UciSection) =>
       .sort(([a], [b]) => a.localeCompare(b)),
   );
 
-/** Radios that restart on a channel needing a radar check. */
+/** A radio's WiFi uplink (client) sections, as restart keys; standby is applied live. */
+const uplinks = (cfg: UciConfig, radio: string) =>
+  sectionsOfType(cfg, 'wifi-iface')
+    .filter((s) => str(s.device) === radio && str(s.mode) === 'sta' && !bool(s.disabled, false))
+    .map((s) => restartKey(Object.fromEntries(Object.entries(s).filter(([k]) => k !== 'netui_standby')) as UciSection))
+    .join('|');
+
+/**
+ * Radios that restart on a channel needing a radar check. A 5 GHz radio that
+ * also joins a network (a WiFi uplink, e.g. WAN2) runs on that network's
+ * channel, not its own: it may need one whatever channel is set (on a Flint 2,
+ * set to 157 behind an uplink on 116, the WiFi came back after about 75 s).
+ */
 function radarHints(before: UciConfig, after: UciConfig): string[] {
   const out: string[] = [];
   for (const r of sectionsOfType(after, 'wifi-device')) {
     const name = r['.name'];
     const old = before[name];
-    if (bool(r.disabled, false) || (old && restartKey(old) === restartKey(r))) continue;
+    const uplink = uplinks(after, name);
+    if (bool(r.disabled, false) || (old && restartKey(old) === restartKey(r) && uplinks(before, name) === uplink)) continue;
     if (!sectionsOfType(after, 'wifi-iface').some((s) => str(s.device) === name && onAir(s, after))) continue;
     const channel = str(r.channel) ?? 'auto';
-    const radar = needsRadarCheck(radioBand(r), channel, str(r.htmode));
+    const follows = !!uplink && radioBand(r) === '5g';
+    const radar = follows ? 'uplink' : needsRadarCheck(radioBand(r), channel, str(r.htmode));
     if (!radar) continue;
     const band = BAND_LABEL[radioBand(r)!];
     out.push(
-      (radar === 'maybe'
-        ? `The ${band} radio picks its channel by itself and may choose one that needs a radar check`
-        : `Channel ${channel} needs a radar check`) +
+      (radar === 'uplink'
+        ? `The ${band} radio follows the channel of the network it joins for internet, which may need a radar check`
+        : radar === 'maybe'
+          ? `The ${band} radio picks its channel by itself and may choose one that needs a radar check`
+          : `Channel ${channel} needs a radar check`) +
         `: the ${band} WiFi stays off the air for about a minute${weather(channel) ? ' (up to 10 minutes in some countries)' : ''}. ` +
         `If this device uses it, it reconnects afterwards; netui waits up to ${RADAR_TIMEOUT_S / 60} minutes to confirm.`,
     );
