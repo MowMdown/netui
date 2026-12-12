@@ -6,6 +6,7 @@
 //   adblock-fast  ignores being switched off and reuses cached lists on reload;
 //                 netui.services adblock_apply downloads/starts or stops it
 //   opennds       no reload trigger; netui.services portal_apply restarts or stops it
+//   network       netui.services usbwan renames a phone already plugged in (WAN2 on USB)
 //   https-dns-proxy  no on/off option: switchDoh() below, run after the apply
 //                 (model/doh explains why not as a hook here). Its reload
 //                 trigger handles resolver changes.
@@ -30,6 +31,8 @@ const HOOKS: Record<string, [command: string, params: string[]][]> = {
 const PLUGIN_HOOKS: [pkg: string, method: string, label: string][] = [
   ['adblock-fast', 'adblock_apply', 'ad blocking'],
   ['opennds', 'portal_apply', 'guest portal'],
+  // A phone already plugged in when WAN2 is switched to USB tethering.
+  ['network', 'usbwan', 'USB tethering'],
 ];
 
 const SYNC_ATTEMPTS = 7;
