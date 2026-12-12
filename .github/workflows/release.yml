@@ -97,9 +97,9 @@ jobs:
           On a router with internet access, download it on the router itself (OpenWrt's
           \`wget\` hangs on the links below, so the packages are mirrored on the project site):
 
-          - OpenWrt 25.x / snapshots: \`cd /tmp && wget https://msjonker.github.io/netui/download/netui.apk\`,
+          - OpenWrt 25.x / snapshots: \`cd /tmp && wget https://mowmdown.github.io/netui/download/netui.apk\`,
             then \`apk update && apk add --allow-untrusted netui.apk\`
-          - OpenWrt 24.10: \`cd /tmp && wget https://msjonker.github.io/netui/download/netui.ipk\`,
+          - OpenWrt 24.10: \`cd /tmp && wget https://mowmdown.github.io/netui/download/netui.ipk\`,
             then \`opkg update && opkg install netui.ipk\`
 
           Or copy the package for your OpenWrt release from below to the router, then:
@@ -128,4 +128,4 @@ jobs:
       - name: Mirror the packages on the project site
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref flintstone
