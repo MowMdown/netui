@@ -1404,7 +1404,7 @@ export class DemoRouter {
         return { installed: true, busy: false, running: on, clients: [] };
       },
       'netui.services.portal_apply': () => ({}),
-      'netui.services.usbwan': () => ({ result: true }),
+      'netui.services.wan2': () => ({ result: true }),
       'netui.services.portal_auth': () => ({}),
       'netui.services.portal_deauth': () => ({}),
       // Any well-formed token connects: the demo has no tunnel service to ask.
@@ -1552,7 +1552,7 @@ const WRITES = new Set([
   'netui.speedtest.start',
   'netui.services.adblock_apply',
   'netui.services.portal_apply',
-  'netui.services.usbwan',
+  'netui.services.wan2',
   'netui.services.portal_auth',
   'netui.services.portal_deauth',
   'netui.tailscale.login',
