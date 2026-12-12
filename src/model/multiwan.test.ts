@@ -139,7 +139,7 @@ describe('multi-WAN', () => {
     const b = bench('plain');
     const on = apply(b.configs, multiWanOps({ ...repeater, standby: true }, b.ctx));
     expect(on.wireless.wanb_sta).toMatchObject({ netui_standby: '1' });
-    // The router idles it at runtime: the config keeps it on.
+    // Set up on: the router idles it (disabled=1) once it reaches the internet.
     expect(on.wireless.wanb_sta!.disabled).toBeUndefined();
     const ctx = { ...b.ctx, network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless };
     const m = readMultiWan(on.network, on.mwan3, on.wireless);
@@ -152,11 +152,10 @@ describe('multi-WAN', () => {
     expect(wan2State(m, false, false, true, false)).toBe('standby');
     expect(wan2State(m, false, false, false, true)).toBe('waking');
     expect(wan2State(m, true, false, true, true)).toBe('online');
-    // A repeater switched off in the config is switched back on: standby needs it on.
+    // Idled by the router (disabled=1): an edit leaves that to the router.
     on.wireless.wanb_sta!.disabled = '1';
     const again = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, standby: true, ssid: 'Cafe 2' }, ctx));
-    expect(again.wireless.wanb_sta).toMatchObject({ netui_standby: '1', ssid: 'Cafe 2' });
-    expect(again.wireless.wanb_sta!.disabled).toBeUndefined();
+    expect(again.wireless.wanb_sta).toMatchObject({ netui_standby: '1', ssid: 'Cafe 2', disabled: '1' });
     // Off (or load balancing): connected all the time.
     const off = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, mode: 'balance', standby: true }, ctx));
     expect(off.wireless.wanb_sta!.disabled).toBeUndefined();

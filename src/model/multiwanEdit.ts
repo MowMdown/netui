@@ -161,9 +161,9 @@ function staOps(d: MultiWanDraft, wireless: UciConfig | undefined): UciOp[] {
     ssid: d.ssid,
     encryption: d.security,
     key: needsKey(d.security) ? d.key : '',
-    // On standby the router takes its link down and up at runtime (iface hotplug script); the config stays on.
+    // On standby the router owns `disabled` (iface hotplug script: set while WAN1 works); off, it is on.
     netui_standby: standbyOn(d) ? '1' : '',
-    disabled: '',
+    ...(standbyOn(d) ? {} : { disabled: '' }),
   };
   if (sta) return diffSection('wireless', STA, sta, values);
   return [

@@ -170,8 +170,8 @@ methods.wan2 = {
 		    match(sta, /^[A-Za-z0-9_.-]+$/) && access(`/sys/class/net/${sta}`)) {
 			const up = !!(+readfile(`/sys/class/net/${sta}/flags`) & 1);
 			if (c.get('wireless', 'wanb_sta', 'netui_standby') != '1') {
-				// Standby idles it by disabling wpa_supplicant's networks (older
-				// netui: the link taken down); undo both.
+				// Standby off: netui's save already cleared `disabled`; undo what
+				// older netui's standby left at runtime (link down, networks off).
 				if (!up)
 					system(`ip link set ${sta} up`);
 				system(`ubus call wpa_supplicant.${sta} control '{"command":"ENABLE_NETWORK all"}' >/dev/null 2>&1`);
