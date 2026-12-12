@@ -25,6 +25,7 @@ export type UciPackage =
   | 'nlbwmon'
   | 'mwan3'
   | 'adblock-fast'
+  | 'adguardhome'
   | 'opennds'
   | 'https-dns-proxy'
   | 'cloudflared'

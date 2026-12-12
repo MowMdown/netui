@@ -1,0 +1,319 @@
+// netui.adguard: AdGuard Home (OpenWrt's adguardhome package) in front of the
+// router's DNS. AdGuard answers on port 3053 and asks the router's dnsmasq
+// (127.0.0.1:53); the netui-adguard service (/usr/libexec/netui/adguard)
+// redirects devices' DNS to it while it answers. That switch is uci
+// (adguardhome.config.netui_dns, netui_force), through netui's apply flow.
+//
+//   status    installed, configured, running, enabled; its admin page's port,
+//             where it answers DNS, whether it is ready for netui (port 3053,
+//             asking the router), the redirect's state, and its users (each
+//             with whether netui has the same login)
+//   setup     {username, password}: first-time setup through AdGuard's own
+//             setup API (/control/install/configure, which hashes the password
+//             itself): admin page on port 3000, DNS on port 3053, then the
+//             router as its upstream. The login becomes a read-only netui user.
+//   service   {on}: start and enable, or stop and disable
+//   adopt     an AdGuard set up elsewhere: DNS on port 3053, the router as upstream
+//   import    {username}: AdGuard's user as a read-only netui login with the
+//             same password. AdGuard keeps a bcrypt hash, which rpcd checks
+//             with crypt(3) (musl knows bcrypt), so the hash is copied as is.
+
+'use strict';
+
+import { readfile, writefile, unlink, access, popen, mkdir } from 'fs';
+import { cursor } from 'uci';
+
+const BIN = '/usr/bin/AdGuardHome';
+const INIT = '/etc/init.d/adguardhome';
+const PORT = 3053;
+const WEB = 3000;
+const ROUTER = '127.0.0.1:53';
+const STATE = '/var/run/netui-adguard.state';
+const USERNAME = /^[a-z][a-z0-9_]{0,31}$/;
+const VIEWER = ['netui-viewer'];
+
+// What netui sets in AdGuard's dns section: every address on port 3053 (the
+// redirect keeps the router's address as the destination), dnsmasq upstream
+// for everything, and for device names (reverse lookups of local addresses).
+const DNS_KEYS = {
+	bind_hosts: ['0.0.0.0'],
+	port: `${PORT}`,
+	upstream_dns: [ROUTER],
+	local_ptr_upstreams: [ROUTER],
+	use_private_ptr_resolvers: 'true',
+};
+
+// The service's checks (every 10 s), left out of the query log and statistics
+// (their ignored lists only apply with ignored_enabled on).
+const IGNORED = '\'||netui-check.example.com^\'';
+
+function conf_file() {
+	return cursor().get('adguardhome', 'config', 'config_file') ?? '/etc/adguardhome/adguardhome.yaml';
+}
+
+function sh(cmd) {
+	const p = popen(cmd);
+	const out = p?.read('all') ?? '';
+	p?.close();
+	return out;
+}
+
+// The few YAML values netui reads: top-level sections, two-space keys, their
+// lists, and the users list (`- name:` / `password:`). AdGuard writes this
+// layout itself.
+function read_conf() {
+	const text = readfile(conf_file());
+	if (text == null)
+		return null;
+	const out = { users: [], http: null, dns: {} };
+	let section = null, key = null, user = null;
+	for (let l in split(text, '\n')) {
+		let m = match(l, /^([a-z_]+):/);
+		if (m) {
+			section = m[1];
+			key = null;
+			continue;
+		}
+		if (section == 'users') {
+			if ((m = match(l, /^ *- name: *"?([^"]*)"?$/)))
+				push(out.users, user = { name: m[1] });
+			else if (user && (m = match(l, /^ +password: *"?([^"]*)"?$/)))
+				user.hash = m[1];
+			continue;
+		}
+		if ((m = match(l, /^  ([a-z_]+):(.*)$/))) {
+			key = m[1];
+			const v = trim(m[2]);
+			if (section == 'http' && key == 'address')
+				out.http = v;
+			if (section == 'dns')
+				out.dns[key] = v == '' ? [] : v == '[]' ? [] : v;
+			continue;
+		}
+		if (section == 'dns' && key && type(out.dns[key]) == 'array' && (m = match(l, /^ +- *(.+)$/)))
+			push(out.dns[key], trim(m[1]));
+	}
+	return out;
+}
+
+function ready(c) {
+	const d = c?.dns ?? {};
+	return join(',', d.bind_hosts ?? []) == '0.0.0.0' && d.port == `${PORT}` &&
+		join(',', d.upstream_dns ?? []) == ROUTER;
+}
+
+// DNS_KEYS into the dns section: a scalar replaces its line; a list replaces
+// the key's line (inline [] or not) and the "    - " lines under it. IGNORED
+// joins the query log's and statistics' ignored lists, keeping what is there.
+function set_dns(text) {
+	const out = [];
+	let section = null, skipping = false, merging = null;
+	const flush = () => {
+		if (merging) {
+			if (index(merging, IGNORED) < 0)
+				push(merging, IGNORED);
+			push(out, '  ignored:', ...map(merging, (x) => `    - ${x}`));
+			merging = null;
+		}
+	};
+	for (let l in split(text, '\n')) {
+		const top = match(l, /^([a-z_]+):/);
+		const k = match(l, /^  ([a-z_]+):/);
+		if (merging && (top || k))
+			flush();
+		if (top) {
+			section = top[1];
+			skipping = false;
+			push(out, l);
+			continue;
+		}
+		if (k)
+			skipping = false;
+		if (merging) {
+			const item = match(l, /^ +- (.+)$/);
+			if (item) {
+				push(merging, trim(item[1]));
+				continue;
+			}
+		}
+		if (skipping && match(l, /^ +- /))
+			continue;
+		if ((section == 'querylog' || section == 'statistics') && k && k[1] == 'ignored') {
+			merging = [];
+			continue;
+		}
+		if ((section == 'querylog' || section == 'statistics') && k && k[1] == 'ignored_enabled') {
+			push(out, '  ignored_enabled: true');
+			continue;
+		}
+		if (section == 'dns' && k && exists(DNS_KEYS, k[1])) {
+			const v = DNS_KEYS[k[1]];
+			if (type(v) == 'array') {
+				push(out, `  ${k[1]}:`, ...map(v, (x) => `    - ${x}`));
+				skipping = true;
+			}
+			else
+				push(out, `  ${k[1]}: ${v}`);
+			continue;
+		}
+		push(out, l);
+	}
+	flush();
+	return join('\n', out);
+}
+
+// Rewrites AdGuard's settings for netui, checked by AdGuard before they replace
+// the old ones; then restarts it.
+function adopt() {
+	const file = conf_file();
+	const text = readfile(file);
+	if (text == null)
+		return { error: 'AdGuard Home is not set up' };
+	const tmp = `${file}.netui`;
+	writefile(tmp, set_dns(text));
+	sh(`chmod 600 ${tmp}; chown adguardhome:adguardhome ${tmp} 2>/dev/null`);
+	if (system(`${BIN} --check-config -c ${tmp} >/dev/null 2>&1`) != 0) {
+		unlink(tmp);
+		return { error: 'AdGuard Home did not accept the new settings' };
+	}
+	sh(`mv ${tmp} ${file}; ${INIT} restart`);
+	return { result: true };
+}
+
+function running() {
+	return trim(sh('pidof AdGuardHome 2>/dev/null')) != '';
+}
+
+function login_of(username) {
+	let found = null;
+	cursor().foreach('rpcd', 'login', (s) => {
+		if (s.username == username)
+			found = s;
+	});
+	return found;
+}
+
+function is_viewer(s) {
+	const r = type(s.read) == 'array' ? s.read : s.read ? [s.read] : [];
+	return join(' ', r) == join(' ', VIEWER) && !s.write;
+}
+
+function import_user(username) {
+	const c = read_conf();
+	const u = filter(c?.users ?? [], (x) => x.name == username)[0];
+	if (!u?.hash || !match(u.hash, /^\$2[aby]\$/))
+		return { error: `AdGuard Home has no user ${username}` };
+	if (!match(username, USERNAME) || username == 'root')
+		return { error: 'netui logins use lowercase letters, digits and _, starting with a letter.' };
+	const s = login_of(username);
+	if (s && !is_viewer(s))
+		return { error: `${username} is already a netui admin; netui leaves it as it is.` };
+	const uci = cursor();
+	const section = s?.['.name'] ?? username;
+	if (!s && uci.get('rpcd', section))
+		return { error: `${username} is already taken on this router.` };
+	uci.set('rpcd', section, 'login');
+	uci.set('rpcd', section, 'username', username);
+	uci.set('rpcd', section, 'password', u.hash);
+	uci.set('rpcd', section, 'read', VIEWER);
+	uci.delete('rpcd', section, 'write');
+	return uci.commit('rpcd') ? { result: true } : { error: 'could not save the login' };
+}
+
+// AdGuard's setup API answers on its admin port until it is set up.
+function wait_setup_api() {
+	for (let i = 0; i < 30; i++) {
+		if (index(sh(`uclient-fetch -q -T 2 -O - http://127.0.0.1:${WEB}/control/install/get_addresses 2>/dev/null`), '"interfaces"') >= 0)
+			return true;
+		sh('sleep 1');
+	}
+	return false;
+}
+
+function setup(username, password) {
+	if (!access(BIN))
+		return { error: 'AdGuard Home is not installed' };
+	if (length(read_conf()?.users ?? []))
+		return { error: 'AdGuard Home is already set up' };
+	if (!match(username ?? '', USERNAME))
+		return { error: 'Use lowercase letters, digits and _, starting with a letter.' };
+	if (type(password) != 'string' || length(password) < 8 || length(password) > 128 || match(password, /[\r\n\t]/))
+		return { error: 'Use a password of 8 to 128 characters, without line breaks or tabs.' };
+	sh(`${INIT} enable; ${INIT} restart`);
+	if (!wait_setup_api())
+		return { error: 'AdGuard Home did not start its setup' };
+	// In a directory only root can enter: not on a command line, where every process sees it.
+	const dir = '/tmp/netui-adguard';
+	system(`rm -rf ${dir}`);
+	if (!mkdir(dir, 0700))
+		return { error: 'could not write a temporary file' };
+	writefile(`${dir}/setup.json`, sprintf('%J', {
+		web: { ip: '0.0.0.0', port: WEB },
+		dns: { ip: '0.0.0.0', port: PORT },
+		username, password,
+	}));
+	const out = sh(`uclient-fetch -q -T 20 -O - --header='Content-Type: application/json' --post-file=${dir}/setup.json http://127.0.0.1:${WEB}/control/install/configure 2>&1`);
+	system(`rm -rf ${dir}`);
+	if (trim(out) != 'OK')
+		return { error: `AdGuard Home refused the setup: ${substr(trim(out), 0, 200)}` };
+	// It writes its settings and starts DNS; then the router becomes its upstream.
+	for (let i = 0; i < 10 && !length(read_conf()?.users ?? []); i++)
+		sh('sleep 1');
+	const adopted = adopt();
+	const imported = import_user(username);
+	const warning = adopted.error ?? imported.error;
+	return warning ? { result: true, warning } : { result: true };
+}
+
+const methods = {
+	status: {
+		call: function() {
+			const installed = !!access(BIN);
+			const c = installed ? read_conf() : null;
+			const port = match(c?.http ?? '', /:([0-9]+)$/);
+			const on = cursor().get('adguardhome', 'config', 'netui_dns') == '1';
+			const hosts = c?.dns?.bind_hosts ?? [];
+			return {
+				installed,
+				configured: length(c?.users ?? []) > 0,
+				running: installed && running(),
+				enabled: installed && system(`${INIT} enabled`) == 0,
+				web_port: port ? +port[1] : WEB,
+				dns: c?.dns?.port ? `${join(',', type(hosts) == 'array' ? hosts : [hosts])}:${c.dns.port}` : null,
+				ready: ready(c),
+				// active: devices' DNS goes to AdGuard; fallback: it does not answer.
+				state: on ? trim(readfile(STATE) ?? 'fallback') : 'off',
+				users: map(c?.users ?? [], (u) => {
+					const s = login_of(u.name);
+					return { name: u.name, netui: !!s && s.password == u.hash };
+				}),
+			};
+		}
+	},
+
+	setup: {
+		args: { username: 'username', password: 'password' },
+		call: (req) => setup(req.args.username, req.args.password),
+	},
+
+	service: {
+		args: { on: true },
+		call: function(req) {
+			if (!access(BIN))
+				return { error: 'AdGuard Home is not installed' };
+			sh(req.args.on ? `${INIT} enable; ${INIT} start` : `${INIT} stop; ${INIT} disable`);
+			return { result: true };
+		}
+	},
+
+	adopt: {
+		call: () => adopt(),
+	},
+
+	import: {
+		args: { username: 'username' },
+		call: (req) => import_user(req.args.username),
+	},
+};
+
+return { 'netui.adguard': methods };

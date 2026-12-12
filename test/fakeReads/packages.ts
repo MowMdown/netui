@@ -1,7 +1,7 @@
 // netui.packages for component tests: the recorded add-on states, per router
 // and per access point. An install reports "installing" once, then the add-on
-// is installed; installing ad blocking also creates its config, as the
-// package does, so the feature appears afterwards.
+// is installed; installing ad blocking or AdGuard Home also creates its config,
+// as the package does, so the feature appears afterwards.
 
 import type { FakeReadHandler, FakeRouter } from '../fakeRouter';
 import type { AddonKey, PackagesStatus, UciGet } from '../../src/api/types';
@@ -9,6 +9,7 @@ import idle from '../fixtures/ubus/bench-v2/netui.packages.status.idle.json';
 import installing from '../fixtures/ubus/bench-v2/netui.packages.status.installing.json';
 import installed from '../fixtures/ubus/bench-v2/netui.packages.status.installed.json';
 import adblockConfig from '../fixtures/ubus/bench-v2/gateway.uci.get.adblock-fast.json';
+import adguardConfig from '../fixtures/ubus/flint2/uci.get.adguardhome.json';
 
 interface State {
   status: PackagesStatus;
@@ -23,8 +24,13 @@ function stateOf(r: FakeRouter, mac: string): State {
   if (!m) states.set(r, (m = new Map()));
   let s = m.get(mac);
   if (!s) m.set(mac, (s = { status: structuredClone(idle) as PackagesStatus }));
+  // Newer than the recordings: offered, not installed.
+  s.status.addons.adguard ??= { installed: false };
   return s;
 }
+
+/** Whether the gateway has the add-on (installs finish on the next status read). */
+export const hasAddon = (r: FakeRouter, addon: AddonKey) => !!stateOf(r, '').status.addons[addon]?.installed;
 
 export function seedPackages(r: FakeRouter, mac: string, addons: Partial<Record<AddonKey, boolean>>): void {
   const s = stateOf(r, mac);
@@ -63,6 +69,7 @@ export function packagesCall(router: FakeRouter, mac: string, method: string, ar
     s.status.job = { ...done, addon, action, started: s.status.job!.started };
     s.status.addons[addon] = { installed: action === 'install' };
     if (addon === 'adblock' && action === 'install' && !mac) router.configs['adblock-fast'] = structuredClone((adblockConfig as UciGet).values);
+    if (addon === 'adguard' && action === 'install' && !mac) router.configs.adguardhome = structuredClone((adguardConfig as UciGet).values);
   }
   return out;
 }

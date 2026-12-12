@@ -40,6 +40,9 @@ const TLS_LIBS = ['libustream-mbedtls', 'libustream-openssl', 'libustream-wolfss
 
 const ADDONS = {
 	adblock: { packages: ['adblock-fast'] },
+	// AdGuard Home starts on install (its setup page on port 3000); netui sets it
+	// up from its card (netui.adguard), so it stays off until then.
+	adguard: { packages: ['adguardhome'], after: '/etc/init.d/adguardhome stop; /etc/init.d/adguardhome disable' },
 	portal: { packages: ['opennds'], before: 'portal-off', after: 'rm -f /etc/config/opennds-opkg /etc/config/opennds.apk-new' },
 	multiwan: { packages: ['mwan3'] },
 	usage: { packages: ['nlbwmon'] },

@@ -20,6 +20,12 @@ export interface AddonInfo {
 
 export const ADDONS: Record<AddonKey, AddonInfo> = {
   adblock: { label: 'Ad blocking', description: 'Blocks ads and trackers for every device on the network.', mb: 1 },
+  adguard: {
+    label: 'AdGuard Home',
+    description: 'Blocks ads and trackers for every device, with its own filter lists and settings page.',
+    mb: 32,
+    note: 'Set it up afterwards in Firewall & Security, Ad Blocking & Filtering. Installed switched off.',
+  },
   portal: { label: 'Guest portal', description: 'A sign-in page for a guest network. Installed switched off.', mb: 0.6 },
   multiwan: { label: 'Multi-WAN', description: 'A second internet connection for failover or load balancing.', mb: 1.7 },
   usage: { label: 'Usage history', description: 'Monthly usage per device and per application.', mb: 0.1 },

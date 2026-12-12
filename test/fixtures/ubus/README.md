@@ -14,6 +14,9 @@ It is real OpenWrt output but not the target device: no radios, host memory
 figures, Docker hostnames. Fixtures from the actual router go at the top level
 and take precedence once recorded.
 
+`flint2/` is a GL.iNet Flint 2 (GL-MT6000) on OpenWrt 25.12, for the
+AdGuard Home plugin (netui.adguard).
+
 `dl-wrx36/` is a factory-reset Dynalink DL-WRX36 used as a hardware test
 router (OpenWrt SNAPSHOT, qualcommax/ipq807x, DSA ports `lan1`-`lan4` + `wan`,
 radios disabled as shipped). `plain/` is the factory config; `vlan/` adds an
