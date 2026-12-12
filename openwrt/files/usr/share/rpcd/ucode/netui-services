@@ -18,8 +18,10 @@
 //                  when WAN2 is set to USB tethering, pick up a phone that was
 //                  plugged in before (hotplug.d/net/30-netui-usbwan only sees
 //                  new ones); a WiFi repeater taken off standby gets its link
-//                  back (the standby script left it down, and netifd does not
-//                  reload WiFi for netui's own option).
+//                  back (the standby script left it down), and one put on
+//                  standby is checked and idled by that script as if it had
+//                  just come up. netifd does not reload WiFi for netui's own
+//                  option, so neither happens by itself.
 //   tunnel         cloudflared (Cloudflare Tunnel): whether it is set up and
 //                  running, its connections to the edge (the metrics server's
 //                  /ready), and the last error since it started (its log file).
@@ -42,6 +44,7 @@ const NDSCTL = '/usr/bin/ndsctl';
 const CLOUDFLARED = '/usr/bin/cloudflared';
 const LOG_TAIL = 32768;
 const USBWAN = '/etc/hotplug.d/net/30-netui-usbwan';
+const STANDBY = '/etc/hotplug.d/iface/30-netui-standby';
 
 function sh(cmd) {
 	const p = popen(cmd);
@@ -163,10 +166,17 @@ methods.wan2 = {
 				if (match(dev, /^[A-Za-z0-9_.-]+$/))
 					system(`ACTION=add INTERFACE=${dev} /bin/sh ${USBWAN} </dev/null >/dev/null 2>&1`);
 		const sta = c.get('wireless', 'wanb_sta', 'ifname') ?? 'wanb-sta';
-		if (c.get('wireless', 'wanb_sta', 'mode') == 'sta' && c.get('wireless', 'wanb_sta', 'netui_standby') != '1' &&
-		    c.get('wireless', 'wanb_sta', 'disabled') != '1' && match(sta, /^[A-Za-z0-9_.-]+$/) &&
-		    access(`/sys/class/net/${sta}`) && !(+readfile(`/sys/class/net/${sta}/flags`) & 1))
-			system(`ip link set ${sta} up`);
+		if (c.get('wireless', 'wanb_sta', 'mode') == 'sta' && c.get('wireless', 'wanb_sta', 'disabled') != '1' &&
+		    match(sta, /^[A-Za-z0-9_.-]+$/) && access(`/sys/class/net/${sta}`)) {
+			const up = !!(+readfile(`/sys/class/net/${sta}/flags`) & 1);
+			if (c.get('wireless', 'wanb_sta', 'netui_standby') != '1') {
+				if (!up)
+					system(`ip link set ${sta} up`);
+			}
+			// The script checks the rest (failover, WAN1 online) and backgrounds the ping.
+			else if (up && access(STANDBY))
+				system(`ACTION=ifup INTERFACE=wanb /bin/sh ${STANDBY} </dev/null >/dev/null 2>&1`);
+		}
 		return { result: true };
 	}
 };
