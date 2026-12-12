@@ -7,6 +7,7 @@ import type { UciOp } from '../api/uci';
 import { normalizeVpn } from './vpn';
 import {
   SKIP_MARK,
+  MWAN3_DEFAULT,
   clientDraft,
   createClientOps,
   deleteClientOps,
@@ -448,6 +449,38 @@ describe('the demo router', () => {
     expect(v).toMatchObject({ mode: 'all', killSwitch: true, skip: ['203.0.113.0/24', 'bank.example.com'] });
     // Nothing to change: the demo's sections are the model's.
     expect(editClientOps(v, clientDraft(v, () => undefined), ctx)).toEqual([]);
+  });
+});
+
+describe('past multi-WAN', () => {
+  it('lets mwan3 leave tunnel traffic to the VPN, but not what skips it', () => {
+    const c = wrx();
+    const out = staged(c, createClientOps(conf(), { ...ALL, skip: ['203.0.113.0/24', '2001:db8::1', 'bank.example.com'] }, c));
+    expect(out.firewall.netui_vpnclient_mwan4).toMatchObject({
+      src: 'lan',
+      dest: '*',
+      family: 'ipv4',
+      ipset: '!netui_vpnskip4',
+      dest_ip: ['!203.0.113.0/24'],
+      target: 'MARK',
+      set_mark: MWAN3_DEFAULT,
+    });
+    expect(out.firewall.netui_vpnclient_mwan6).toMatchObject({ family: 'ipv6', ipset: '!netui_vpnskip6', dest_ip: ['!2001:db8::1/128'] });
+    // The router's lookups to the provider's DNS: no src (mangle_output).
+    expect(out.firewall.netui_vpnclient_dnsmark).toMatchObject({ target: 'MARK', set_mark: MWAN3_DEFAULT });
+    expect(out.firewall.netui_vpnclient_dnsmark!.src).toBeUndefined();
+
+    // Chosen devices: only theirs, no IPv6 and no DNS (theirs is the router's).
+    const some: ClientDraft = { ...ALL, mode: 'some', devices: [{ ip: '192.168.1.201', mac: '02:42:c0:a8:01:c9' }] };
+    const s = staged(c, createClientOps(conf(), some, c));
+    expect(s.firewall.netui_vpnclient_mwan4).toMatchObject({ src_mac: ['02:42:c0:a8:01:c9'], set_mark: MWAN3_DEFAULT });
+    expect(s.firewall.netui_vpnclient_mwan4!.ipset).toBeUndefined();
+    expect(s.firewall.netui_vpnclient_mwan6).toBeUndefined();
+    expect(s.firewall.netui_vpnclient_dnsmark).toBeUndefined();
+
+    // Off: the rules stay, switched off, so mwan3 has everything back.
+    const off = staged(c, createClientOps(conf(), { ...ALL, enabled: false }, c));
+    expect(off.firewall.netui_vpnclient_mwan4).toMatchObject({ enabled: '0' });
   });
 });
 

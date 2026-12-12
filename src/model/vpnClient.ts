@@ -64,12 +64,23 @@ export const CLIENT_IFACE = 'vpnclient';
 export const CLIENT_TABLE = '51';
 // After Tailscale's rules (5210-5270: its table 52 holds the tailnet's
 // routes, which would otherwise go into the tunnel), well before main (32766).
-// mwan3's (1001+, 2001+) still come first, as with the layout before v0.5.
+// mwan3's (1001+, 2001+) still come first: traffic for the tunnel also gets
+// MWAN3_DEFAULT (netui_vpnclient_mwan4/6, minus what skips the VPN, and
+// netui_vpnclient_dnsmark for the router's lookups to the provider's DNS), so
+// with multi-WAN mwan3 leaves it to these. The tunnel itself stays mwan3's:
+// it fails over with the WANs.
 const PRIO_SKIP = '5300';
 const PRIO_MAIN = '5310';
 const PRIO_VPN = '5320';
 /** Marks traffic to a skipped site. Clear of mwan3's 0x3f00 and Tailscale's 0xff0000. */
 export const SKIP_MARK = '0x1000000/0x1000000';
+/**
+ * mwan3's "use the main routing table" mark (its default mmx_mask, all bits).
+ * With multi-WAN, mwan3 marks every connection for a WAN, and its rules come
+ * before the VPN's: traffic for the tunnel carries this too, so mwan3 leaves
+ * it to them. Unused without mwan3.
+ */
+export const MWAN3_DEFAULT = '0x3f00/0x3f00';
 export const SKIP_SET4 = 'netui_vpnskip4';
 export const SKIP_SET6 = 'netui_vpnskip6';
 /** More would make a long firewall and routing table for little gain. */
@@ -408,7 +419,7 @@ interface Want {
 type Wanted = Record<string, Want>;
 
 /** Routing, skip and kill switch sections for the draft (everything but the interface, peer, zone and forwarding). */
-function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wanted {
+function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: string[]): Wanted {
   const out: Wanted = {};
   const net = (name: string, type: string, values: Record<string, UciValue>) => {
     out[name] = { config: 'network', type, values };
@@ -540,6 +551,36 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig): Wante
     if (!d.enabled) values.enabled = '0';
     out[clientSection.kill] = { config: 'firewall', type: 'rule', values, after: pass };
   }
+
+  // Multi-WAN: past mwan3, except what skips the VPN (that keeps its failover).
+  const off: Record<string, UciValue> = d.enabled ? {} : { enabled: '0' };
+  const past = (name: string, family: 'ipv4' | 'ipv6', set: string) => {
+    const skipped = addrs.filter((e) => (e.kind === 'ip6') === (family === 'ipv6')).map((e) => `!${withPrefix(e)}`);
+    fw(name, 'rule', {
+      name: 'netui: VPN past multi-WAN',
+      ...chosen({ src: lan, dest: '*' }),
+      family,
+      proto: 'all',
+      ...(sites.length ? { ipset: `!${set}` } : {}),
+      ...(skipped.length ? { dest_ip: skipped } : {}),
+      target: 'MARK',
+      set_mark: MWAN3_DEFAULT,
+      ...off,
+    });
+  };
+  past('netui_vpnclient_mwan4', 'ipv4', SKIP_SET4);
+  if (v6) past('netui_vpnclient_mwan6', 'ipv6', SKIP_SET6);
+  // The router's lookups to the provider's DNS (all devices: its DNS then). No src, no dest: mangle_output.
+  const vpnDns = dns.filter((ip) => isIPv4(ip) || (v6 && isIPv6(ip)));
+  if (all && vpnDns.length)
+    fw('netui_vpnclient_dnsmark', 'rule', {
+      name: 'netui: VPN DNS past multi-WAN',
+      dest_ip: vpnDns,
+      proto: 'all',
+      target: 'MARK',
+      set_mark: MWAN3_DEFAULT,
+      ...off,
+    });
   return out;
 }
 
@@ -622,7 +663,7 @@ export function createClientOps(conf: WgConf, d: ClientDraft, ctx: Ctx): UciOp[]
       mtu_fix: '1',
     }),
     add('firewall', clientSection.lan, 'forwarding', { src: lanZone(ctx.firewall), dest: CLIENT_IFACE }),
-    ...Object.entries(modeSections(d, conf.ipv6, ctx.firewall)).map(([name, w]) =>
+    ...Object.entries(modeSections(d, conf.ipv6, ctx.firewall, conf.dns)).map(([name, w]) =>
       add(w.config, name, w.type, w.values),
     ),
   ];
@@ -630,7 +671,7 @@ export function createClientOps(conf: WgConf, d: ClientDraft, ctx: Ctx): UciOp[]
 
 /** Mode, devices, skip list, kill switch and on/off for an existing setup. */
 export function editClientOps(c: VpnClient, d: ClientDraft, ctx: Ctx): UciOp[] {
-  const ops = sync(modeSections(d, c.ipv6, ctx.firewall), currentModeSections(ctx), ctx);
+  const ops = sync(modeSections(d, c.ipv6, ctx.firewall, list(ctx.network[CLIENT_IFACE]?.netui_dns)), currentModeSections(ctx), ctx);
   const s = ctx.network[CLIENT_IFACE];
   const peer = ctx.network[clientSection.peer];
   // Set up by an earlier version without IPv6 masquerading: LAN devices' IPv6 would be dropped.
