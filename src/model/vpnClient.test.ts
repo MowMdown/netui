@@ -454,11 +454,11 @@ describe('chosen sites', () => {
     const out = staged(c, createClientOps(conf(), { ...SITES, skip: ['ignored.example.com'] }, c));
     expect(out.network.netui_vpnclient_all).toBeUndefined();
     expect(out.network.vpnclient!.dns).toBeUndefined();
-    expect(out.network.netui_vpnclient_site0).toMatchObject({ '.type': 'rule', in: 'lan', dest: '203.0.113.0/24', lookup: '51', priority: '5320' });
-    expect(out.network.netui_vpnclient_site1).toMatchObject({ '.type': 'rule6', dest: '2001:db8::1/128', lookup: '51' });
-    expect(out.network.netui_vpnclient_sitemark).toMatchObject({ mark: VPN_MARK, lookup: '51', priority: '5320' });
+    expect(out.network.netui_vpnclient_site0).toMatchObject({ '.type': 'rule', in: 'lan', dest: '203.0.113.0/24', lookup: '1051', priority: '5320' });
+    expect(out.network.netui_vpnclient_site1).toMatchObject({ '.type': 'rule6', dest: '2001:db8::1/128', lookup: '1051' });
+    expect(out.network.netui_vpnclient_sitemark).toMatchObject({ mark: VPN_MARK, lookup: '1051', priority: '5320' });
     expect(out.network.netui_vpnclient_sitemark6).toMatchObject({ '.type': 'rule6', mark: VPN_MARK });
-    expect(out.network.netui_vpnclient_route6).toMatchObject({ target: '::/0', table: '51' });
+    expect(out.network.netui_vpnclient_route6).toMatchObject({ target: '::/0', table: '1051' });
     // VPN_MARK, plus mwan3's "main table" bits so multi-WAN leaves it to the VPN's rules.
     expect(out.firewall.netui_vpnclient_vmark4).toMatchObject({ src: 'lan', dest: '*', ipset: 'netui_vpnsites4', set_mark: '0x10003f00/0x10003f00' });
     expect(out.firewall.netui_vpnclient_vmarka).toMatchObject({ src: 'lan', dest: '*', dest_ip: ['203.0.113.0/24', '2001:db8::1/128'], set_mark: MWAN3_DEFAULT });
@@ -469,7 +469,7 @@ describe('chosen sites', () => {
     // The skip list belongs to the other modes.
     expect(out.dhcp.netui_vpnclient_skip).toBeUndefined();
     // The sites' lookups go to the provider's DNS, routed into the tunnel.
-    expect(out.network.netui_vpnclient_dns0).toMatchObject({ dest: '10.66.0.1/32', lookup: '51' });
+    expect(out.network.netui_vpnclient_dns0).toMatchObject({ dest: '10.66.0.1/32', lookup: '1051' });
     const dnsmasq = Object.values(out.dhcp).find((x) => x['.type'] === 'dnsmasq')!;
     expect(dnsmasq.server).toContain('/video.example.org/10.66.0.1');
     // An IPv6 tunnel carries their IPv6: nothing refused.
