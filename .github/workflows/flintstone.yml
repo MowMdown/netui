@@ -1,7 +1,7 @@
 name: FlintStone build
 
-# Every push to the flintstone branch builds netui and publishes it as this
-# repository's latest release, mirrored on its Pages site, so routers pointed
+# Every pull request merged into the flintstone branch builds netui and
+# publishes it as this repository's latest release, mirrored on its Pages site, so routers pointed
 # at it (System > About > Update source) see it as an update.
 # Version: package.json's version plus the branch's commit count, e.g.
 # 0.5.1.512, so it is always newer than the last build and than upstream's
@@ -10,8 +10,9 @@ name: FlintStone build
 # "GitHub Actions".
 
 on:
-  push:
+  pull_request:
     branches: [flintstone]
+    types: [closed]
   workflow_dispatch:
 
 permissions:
@@ -23,19 +24,24 @@ concurrency:
 
 jobs:
   web:
-    if: github.repository != 'msjonker/netui'
+    # Merged, not just closed; or run by hand (Actions tab) on flintstone.
+    if: github.repository != 'msjonker/netui' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The merge commit on flintstone, not the pull request's own head.
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
           fetch-depth: 0
       - name: Version
         id: version
         run: |
           base=$(node -p "require('./package.json').version")
           echo "version=$base.$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24
@@ -63,6 +69,8 @@ jobs:
           - x86-64-openwrt-24.10 # .ipk, OpenWrt 24.10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.web.outputs.sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: dist
@@ -89,16 +97,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.web.outputs.version }}
+          SHA: ${{ needs.web.outputs.sha }}
+          PR: ${{ github.event.pull_request.html_url }}
         run: |
           (cd packages && sha256sum -- * > SHA256SUMS)
           cat > notes.md <<EOF
-          FlintStone build of \`${GITHUB_SHA::7}\` on ${GITHUB_REF_NAME}.
+          FlintStone build of \`${SHA::7}\` on flintstone. ${PR}
 
           On the router: \`cd /tmp && wget -O netui.apk https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/download/netui.apk && apk add --allow-untrusted netui.apk\`
           EOF
           gh release create "v$VERSION" packages/* --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "netui $VERSION" --notes-file notes.md --latest
+            --target "$SHA" --title "netui $VERSION" --notes-file notes.md --latest
       - name: Mirror the packages on the Pages site
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref flintstone
