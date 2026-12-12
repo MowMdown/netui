@@ -126,7 +126,24 @@ const methods = {
 		}
 	},
 
-	up: { call: () => cli('up --timeout=20s') },
+	// A bare `up` is refused once a setting differs from the default
+	// (netui's own --accept-dns=false, routes, exit node); Tailscale then
+	// prints the full `tailscale up ...` that keeps them all. Run that, each
+	// part checked to be a --flag or --flag=value: nothing else reaches the
+	// shell, and anything unexpected keeps the original error.
+	up: {
+		call: function() {
+			const r = cli('up --timeout=20s');
+			const m = r.error && match(r.error, /tailscale up (--[^\n]+)/);
+			if (!m)
+				return r;
+			const flags = filter(split(trim(m[1]), ' '), (f) => length(f) > 0);
+			for (let f in flags)
+				if (!match(f, /^--[a-z0-9-]+(=[A-Za-z0-9.,:\/_@+-]*)?$/))
+					return r;
+			return cli(`up ${join(' ', flags)}`);
+		}
+	},
 	down: { call: () => cli('down') },
 	logout: { call: () => cli('logout') },
 
