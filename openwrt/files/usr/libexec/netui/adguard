@@ -123,8 +123,12 @@ state() { # active | fallback
 
 case "$1" in
 watch)
-	fails=0 up=0
+	fails=0 up=0 tick=0
 	while on; do
+		# About once a minute: the router rule in AdGuard's upstream servers
+		# (netui.adguard sync), in case it was edited there.
+		[ $((tick % 6)) = 0 ] && ubus -t 60 call netui.adguard sync >/dev/null 2>&1
+		tick=$((tick + 1))
 		if check; then
 			fails=0
 			up=1
