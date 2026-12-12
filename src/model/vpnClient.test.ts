@@ -8,6 +8,7 @@ import { normalizeVpn } from './vpn';
 import {
   SKIP_MARK,
   VPN_MARK,
+  MWAN3_DEFAULT,
   clientDraft,
   createClientOps,
   deleteClientOps,
@@ -458,7 +459,12 @@ describe('chosen sites', () => {
     expect(out.network.netui_vpnclient_sitemark).toMatchObject({ mark: VPN_MARK, lookup: '51', priority: '5320' });
     expect(out.network.netui_vpnclient_sitemark6).toMatchObject({ '.type': 'rule6', mark: VPN_MARK });
     expect(out.network.netui_vpnclient_route6).toMatchObject({ target: '::/0', table: '51' });
-    expect(out.firewall.netui_vpnclient_vmark4).toMatchObject({ src: 'lan', dest: '*', ipset: 'netui_vpnsites4', set_mark: VPN_MARK });
+    // VPN_MARK, plus mwan3's "main table" bits so multi-WAN leaves it to the VPN's rules.
+    expect(out.firewall.netui_vpnclient_vmark4).toMatchObject({ src: 'lan', dest: '*', ipset: 'netui_vpnsites4', set_mark: '0x10003f00/0x10003f00' });
+    expect(out.firewall.netui_vpnclient_vmarka).toMatchObject({ src: 'lan', dest: '*', dest_ip: ['203.0.113.0/24', '2001:db8::1/128'], set_mark: MWAN3_DEFAULT });
+    // The router's own lookups to the provider's DNS too (no src: mangle_output).
+    expect(out.firewall.netui_vpnclient_dnsmark).toMatchObject({ dest_ip: ['10.66.0.1'], target: 'MARK', set_mark: MWAN3_DEFAULT });
+    expect(out.firewall.netui_vpnclient_dnsmark!.src).toBeUndefined();
     expect(out.dhcp.netui_vpnclient_sites).toMatchObject({ name: ['netui_vpnsites4', 'netui_vpnsites6'], domain: ['video.example.org'] });
     // The skip list belongs to the other modes.
     expect(out.dhcp.netui_vpnclient_skip).toBeUndefined();
