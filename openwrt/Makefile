@@ -68,7 +68,7 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/netui-passwd $(1)/usr/sbin/
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
-	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-netboot ./files/usr/share/rpcd/ucode/netui-ssh ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
+	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-ssh ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/netui
 	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh $(1)/usr/share/netui/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
@@ -114,8 +114,6 @@ define Package/netui/postrm
 # does not): the limits stay, and the new postinst restarts rpcd.
 [ "$$1" = upgrade ] && exit 0
 # opkg leaves the emptied directories behind; apk removes them itself.
-# netboot.xyz's loaders were downloaded, not installed.
-rm -rf "$${IPKG_INSTROOT}/usr/share/netui/netboot"
 rmdir "$${IPKG_INSTROOT}/www/netui/assets" "$${IPKG_INSTROOT}/www/netui" "$${IPKG_INSTROOT}/usr/share/netui" 2>/dev/null
 # Speed limits, pauses and bedtimes end with the script that sets them (the
 # firewall then skips its include).

@@ -1,19 +1,19 @@
-// Network boot (PXE) into netboot.xyz for LAN computers.
+// Network boot (PXE) from a self-hosted netboot.xyz (its Docker image, say,
+// with your own ISOs). The router serves nothing: dnsmasq hands each PXE
+// client the server's address and the loader for its CPU (DHCP option 93,
+// client-arch), and the client fetches it from that server over TFTP, then
+// gets the server's menu. Named sections, so they are easy to find and remove:
 //
-// dnsmasq serves the loaders over TFTP and hands each PXE client the one for
-// its CPU (DHCP option 93, client-arch): named sections, so they are easy to
-// find and remove.
-//
-//   @dnsmasq[0]       enable_tftp 1, tftp_root <dir>
 //   netui_pxe_<arch>  match: networkid netui_<kind>, match option:client-arch,<n>
-//   netui_boot_<kind> boot:  networkid netui_<kind>, filename <loader>
-//
-// The loaders then fetch netboot.xyz's menu from the internet.
+//   netui_boot_<kind> boot:  networkid netui_<kind>, filename <loader>,
+//                     servername, serveraddress <server> (servername too: the
+//                     init script reads the address as the name otherwise)
 
 import type { UciConfig } from '../api/types';
-import { bool, diffSection, sectionsOfType, str, type UciOp } from '../api/uci';
+import { sectionsOfType, str, type UciOp } from '../api/uci';
+import { isIPv4 } from '../lib/ip';
 
-/** Loader per kind of client, and the client-arch values that mean it. */
+/** Loader per kind of client (netboot.xyz's names), and the client-arch values that mean it. */
 export const LOADERS = [
   { kind: 'bios', file: 'netboot.xyz.kpxe', arches: [0], label: 'BIOS (legacy)' },
   { kind: 'efi64', file: 'netboot.xyz.efi', arches: [7, 9], label: 'UEFI' },
@@ -24,38 +24,42 @@ const OURS = /^netui_(pxe|boot)_/;
 
 export interface Netboot {
   on: boolean;
-  /** TFTP is on for another folder: turning this on would take it over. */
-  otherTftp?: string;
-  dnsmasq?: string;
+  server?: string;
 }
 
-export function readNetboot(dhcp: UciConfig, dir: string): Netboot {
-  const d = sectionsOfType(dhcp, 'dnsmasq')[0];
-  const tftp = !!d && bool(d.enable_tftp, false);
-  const root = str(d?.tftp_root);
-  const boots = sectionsOfType(dhcp, 'boot').some((s) => s['.name'].startsWith('netui_boot_'));
-  return {
-    on: tftp && root === dir && boots,
-    otherTftp: tftp && root && root !== dir ? root : undefined,
-    dnsmasq: d?.['.name'],
-  };
+export function readNetboot(dhcp: UciConfig): Netboot {
+  const server = sectionsOfType(dhcp, 'boot')
+    .filter((s) => s['.name'].startsWith('netui_boot_'))
+    .map((s) => str(s.serveraddress))
+    .find(Boolean);
+  return server ? { on: true, server } : { on: false };
 }
 
-export function netbootOps(dhcp: UciConfig, on: boolean, dir: string, files: string[]): UciOp[] {
-  const ops: UciOp[] = [];
-  for (const s of Object.values(dhcp)) if (OURS.test(s['.name'])) ops.push({ op: 'delete', config: 'dhcp', section: s['.name'] });
-  const d = sectionsOfType(dhcp, 'dnsmasq')[0];
-  if (!d) return ops;
-  if (!on) {
-    if (str(d.tftp_root) === dir) ops.push(...diffSection('dhcp', d['.name'], d, { enable_tftp: '', tftp_root: '' }));
-    return ops;
-  }
-  ops.push(...diffSection('dhcp', d['.name'], d, { enable_tftp: '1', tftp_root: dir }));
+export function netbootOps(dhcp: UciConfig, on: boolean, server: string): UciOp[] {
+  const ops: UciOp[] = Object.values(dhcp)
+    .filter((s) => OURS.test(s['.name']))
+    .map((s): UciOp => ({ op: 'delete', config: 'dhcp', section: s['.name'] }));
+  if (!on) return ops;
   for (const l of LOADERS) {
-    if (!files.includes(l.file)) continue;
     for (const a of l.arches)
-      ops.push({ op: 'add', config: 'dhcp', type: 'match', name: `netui_pxe_${l.kind}${l.arches.length > 1 ? `_${a}` : ''}`, values: { networkid: `netui_${l.kind}`, match: `option:client-arch,${a}` } });
-    ops.push({ op: 'add', config: 'dhcp', type: 'boot', name: `netui_boot_${l.kind}`, values: { networkid: `netui_${l.kind}`, filename: l.file } });
+      ops.push({
+        op: 'add',
+        config: 'dhcp',
+        type: 'match',
+        name: `netui_pxe_${l.kind}${l.arches.length > 1 ? `_${a}` : ''}`,
+        values: { networkid: `netui_${l.kind}`, match: `option:client-arch,${a}` },
+      });
+    ops.push({
+      op: 'add',
+      config: 'dhcp',
+      type: 'boot',
+      name: `netui_boot_${l.kind}`,
+      values: { networkid: `netui_${l.kind}`, filename: l.file, servername: 'netboot.xyz', serveraddress: server },
+    });
   }
   return ops;
+}
+
+export function validateServer(v: string): string | undefined {
+  return isIPv4(v) ? undefined : 'Enter the server’s IPv4 address, e.g. 10.0.0.20.';
 }

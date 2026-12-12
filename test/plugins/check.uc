@@ -49,7 +49,7 @@ check(pid != null, 'rpcd is running');
 // A plugin that fails to compile is silently missing from ubus.
 
 for (let o in ['netui.devices', 'netui.traffic', 'netui.config', 'netui.history', 'netui.users', 'netui.packages',
-	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.netboot', 'netui.ssh', 'netui.tailscale', 'netui.agent'])
+	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.ssh', 'netui.tailscale', 'netui.agent'])
 	check(conn.list(o) != null, `${o} is registered`);
 
 // --- Connection table --------------------------------------------------------
@@ -302,13 +302,6 @@ check(cfg() == rpcd_before, 'and removes the login again');
 
 const clock = call('netui.services', 'clock').r;
 check(type(clock?.running) == 'array', 'clock lists the running time services', sprintf('%J', clock));
-
-// --- Network boot ----------------------------------------------------------
-// No download here: status lists no loaders, and remove has nothing to do.
-
-const nb = call('netui.netboot', 'status').r;
-check(type(nb?.files) == 'array' && nb.downloading === false, 'netboot status', sprintf('%J', nb));
-check(call('netui.netboot', 'remove').r?.result === true, 'netboot remove with nothing downloaded');
 
 // --- rpcd survived all of it -------------------------------------------------
 
