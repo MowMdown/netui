@@ -3,7 +3,7 @@ import { wrxFixtures } from '../../test/fixtures';
 import { FakeRouter, stageOn } from '../../test/fakeRouter';
 import type { UciConfig, UciGet } from '../api/types';
 import mwan3Recorded from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
-import { readMultiWan, removeMultiWanOps, standbyIdle } from './multiwan';
+import { readMultiWan, removeMultiWanOps, standbyIdle, wan2State } from './multiwan';
 import { multiWanOps, staSecurityFor, validateMultiWan, wan2Ports, type MultiWanDraft } from './multiwanEdit';
 import { normalizeSwitch } from './ports';
 
@@ -140,6 +140,12 @@ describe('multi-WAN', () => {
     expect(m.standby).toBe(true);
     expect(standbyIdle(m, false, true)).toBe(true);
     expect(standbyIdle(m, false, false)).toBe(false);
+    // Link still up while WAN1 works: being checked before it goes idle.
+    expect(standbyIdle(m, false, true, true)).toBe(false);
+    expect(wan2State(m, false, false, true, true)).toBe('checking');
+    expect(wan2State(m, false, false, true, false)).toBe('standby');
+    expect(wan2State(m, false, false, false, true)).toBe('waking');
+    expect(wan2State(m, true, false, true, true)).toBe('online');
     // A repeater switched off in the config is switched back on: standby needs it on.
     on.wireless.wanb_sta!.disabled = '1';
     const again = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, standby: true, ssid: 'Cafe 2' }, ctx));

@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { keys, useThroughput } from '../../api/queries';
 import { read } from '../../api/ubus';
 import type { AssocList, DeviceStatusMap, InterfaceStatus, IwinfoInfo, UciConfig } from '../../api/types';
-import { wan2State, WAN2_STATE, type MultiWan, standbyIdle } from '../../model/multiwan';
+import { wan2State, WAN2_STATE, type MultiWan, standbyIdle, STA_DEVICE } from '../../model/multiwan';
 import { formatBitrate, formatBytes, formatDuration } from '../../lib/format';
 import { IconChevronRight, IconGlobe } from '../../components/icons';
 import { Button, Card, Detail, Dot, Pill, Stat } from '../../components/ui';
@@ -110,8 +110,10 @@ export function Wan2StatusCard({
   // rx: what WAN2 receives, i.e. downloads.
   const now = useThroughput(ifname).latest;
   const online = !!live?.up && !!defaultRoute(live) && dev?.carrier !== false;
-  const state = wan2State(m, online, live?.pending, wan1Online);
-  const idle = standbyIdle(m, online, wan1Online);
+  // The repeater's own link: the router takes it down to idle.
+  const linkUp = m.source === 'wifi' ? devices?.[live?.device ?? STA_DEVICE]?.up : undefined;
+  const state = wan2State(m, online, live?.pending, wan1Online, linkUp);
+  const idle = standbyIdle(m, online, wan1Online, linkUp);
   const v4 = live?.['ipv4-address']?.[0];
   const v6 = live6?.['ipv6-address']?.[0] ?? live?.['ipv6-address']?.[0];
   const { label, tone } = WAN2_STATE[state];
@@ -123,7 +125,9 @@ export function Wan2StatusCard({
       ? `On standby: disconnected while WAN1 works. It joins ${ssid} as soon as WAN1 goes down.`
       : online
         ? undefined
-        : `WAN1 is down: joining ${ssid}.`;
+        : wan1Online
+          ? `Checking ${ssid} reaches the internet before standby. If this stays, check its name and password.`
+          : `WAN1 is down: joining ${ssid}.`;
   const via =
     m.source === 'wifi' ? (
       `WiFi “${m.ssid ?? ''}”`

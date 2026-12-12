@@ -61,11 +61,12 @@ export interface MultiWan {
 }
 
 /** WAN2 right now, standby included. */
-export type Wan2State = 'online' | 'standby' | 'waking' | 'connecting' | 'offline';
+export type Wan2State = 'online' | 'standby' | 'checking' | 'waking' | 'connecting' | 'offline';
 
 export const WAN2_STATE: Record<Wan2State, { label: string; tone: 'ok' | 'warn' | 'neutral' | 'bad' }> = {
   online: { label: 'Online', tone: 'ok' },
   standby: { label: 'Standby', tone: 'neutral' },
+  checking: { label: 'Checking', tone: 'warn' },
   waking: { label: 'Waking up', tone: 'warn' },
   connecting: { label: 'Connecting', tone: 'warn' },
   offline: { label: 'Offline', tone: 'bad' },
@@ -74,12 +75,24 @@ export const WAN2_STATE: Record<Wan2State, { label: string; tone: 'ok' | 'warn' 
 /**
  * A standby repeater is idle while WAN1 works (the router takes its link down
  * then, without a config change), `waking` while it joins its network
- * because WAN1 went down.
+ * because WAN1 went down. `linkUp` (the repeater's link, when known): up while
+ * WAN1 works means it is still being checked, or failed the check, before
+ * going idle.
  */
-export const standbyIdle = (m: Pick<MultiWan, 'standby'>, online: boolean, wan1Online: boolean) => m.standby && wan1Online && !online;
+export const standbyIdle = (m: Pick<MultiWan, 'standby'>, online: boolean, wan1Online: boolean, linkUp?: boolean) =>
+  m.standby && wan1Online && !online && linkUp !== true;
 
-export function wan2State(m: Pick<MultiWan, 'standby'>, online: boolean, pending: boolean | undefined, wan1Online: boolean): Wan2State {
-  return online ? 'online' : standbyIdle(m, online, wan1Online) ? 'standby' : m.standby ? 'waking' : pending ? 'connecting' : 'offline';
+export function wan2State(
+  m: Pick<MultiWan, 'standby'>,
+  online: boolean,
+  pending: boolean | undefined,
+  wan1Online: boolean,
+  linkUp?: boolean,
+): Wan2State {
+  if (online) return 'online';
+  if (standbyIdle(m, online, wan1Online, linkUp)) return 'standby';
+  if (m.standby) return wan1Online ? 'checking' : 'waking';
+  return pending ? 'connecting' : 'offline';
 }
 
 function wan2Source(network: UciConfig, wireless: UciConfig | undefined): Wan2Source {
