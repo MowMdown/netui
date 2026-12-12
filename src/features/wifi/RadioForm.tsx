@@ -2,7 +2,7 @@ import { useMemo } from 'preact/hooks';
 import type { IwinfoSurveyEntry, UciConfig } from '../../api/types';
 import { useCountryList, useFreqList, useRadioInfo, useSurvey, useTxPowerList } from '../../api/queries';
 import { useApply } from '../../api/useApply';
-import { CHANNELS, placeholdersOn, radioDraft, radioOps, validateRadio, type Radio } from '../../model/wifi';
+import { CHANNELS, placeholdersOn, radioDraft, radioOps, runningNote, validateRadio, type Radio } from '../../model/wifi';
 import {
   TX_LABEL,
   channelLoad,
@@ -71,6 +71,7 @@ export function RadioForm({
     ? (radio.band ? CHANNELS[radio.band] : ['auto']).map((c) => ({ value: c, label: c === 'auto' ? 'Auto' : c, dfs: false }))
     : channelOptions(freqs.data, radio.band, draft.channel, draft.htmode || radio.htmode);
   const selected = channels.find((c) => c.value === draft.channel);
+  const running = runningNote(radio);
   const widths = widthChoices(radio.band, info.data?.htmodes, radio.htmode);
   const levels = txLevels(txList.data);
   const level = txLevelOf(draft.txpower, txList.data);
@@ -135,9 +136,10 @@ export function RadioForm({
             label="Channel"
             stacked
             hint={
-              selected?.dfs
+              running ??
+              (selected?.dfs
                 ? 'DFS channel: the radio listens for radar for at least a minute before broadcasting, and moves if it hears any.'
-                : 'Only channels allowed in the selected country are listed.'
+                : 'Only channels allowed in the selected country are listed.')
             }
           >
             {(id) => (
