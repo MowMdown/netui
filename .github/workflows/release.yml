@@ -66,6 +66,9 @@ jobs:
           name: dist
           path: dist/
       - run: scripts/build-package.sh ${{ matrix.sdk }} ${{ needs.web.outputs.version }}
+        env:
+          # Signs the .apk (scripts/build-package.sh); unset in forks without it.
+          NETUI_APK_SIGN_KEY: ${{ secrets.NETUI_APK_SIGN_KEY }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-${{ matrix.sdk }}

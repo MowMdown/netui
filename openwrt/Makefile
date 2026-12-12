@@ -61,6 +61,8 @@ define Build/Compile
 endef
 
 define Package/netui/install
+	$(INSTALL_DIR) $(1)/etc/apk/keys
+	$(INSTALL_DATA) ./files/etc/apk/keys/mowmdown-netui.pem $(1)/etc/apk/keys/
 	$(INSTALL_DIR) $(1)/www/netui
 	$(CP) $(PKG_BUILD_DIR)/dist/. $(1)/www/netui/
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
