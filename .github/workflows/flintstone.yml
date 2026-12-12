@@ -24,8 +24,8 @@ concurrency:
 
 jobs:
   web:
-    # Merged, not just closed; or run by hand (Actions tab) on flintstone.
-    if: github.repository != 'msjonker/netui' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.merged)
+    # Merged, not just closed; or Actions > FlintStone build > Run workflow, on flintstone only.
+    if: github.repository != 'msjonker/netui' && (github.event.pull_request.merged || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/flintstone'))
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
