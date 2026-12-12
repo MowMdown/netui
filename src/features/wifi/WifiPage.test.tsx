@@ -263,6 +263,24 @@ describe('WiFi', () => {
     expect(within(dialog).getByRole('button', { name: 'Copy password' })).toBeTruthy();
   });
 
+  it('greys out a channel the chosen width does not allow, and says why', async () => {
+    resetRouter({ wireless: wrx() });
+    renderApp('#/settings/wifi');
+    await screen.findByText('netui-test');
+    fireEvent.click(screen.getAllByRole('row').find((r) => r.textContent!.startsWith('5 GHz'))!);
+    const drawer = await screen.findByRole('complementary', { name: '5 GHz radio' });
+    await within(drawer).findByRole('option', { name: '100 (5500 MHz) · DFS' });
+    pick(drawer, 'Channel width', 'HE20');
+    pick(drawer, 'Channel', '165');
+    expect(within(drawer).queryByText(/does not work at/)).toBeNull();
+    pick(drawer, 'Channel width', 'HE80');
+    expect(within(drawer).getByText('Channel 165 does not work at 80 MHz. Pick a narrower width or another channel.')).toBeTruthy();
+    expect((within(drawer).getByRole('option', { name: '165 (5825 MHz) · not at 80 MHz' }) as HTMLOptionElement).disabled).toBe(true);
+    expect((within(drawer).getByRole('button', { name: 'Apply Changes' }) as HTMLButtonElement).disabled).toBe(true);
+    // Every width stays offered.
+    expect(within(drawer).getByRole('option', { name: '160 MHz' })).toBeTruthy();
+  });
+
   it('lists the regulatory channels from iwinfo, marking DFS', async () => {
     resetRouter({ wireless: wrx() });
     renderApp('#/settings/wifi');
@@ -272,8 +290,8 @@ describe('WiFi', () => {
     await within(drawer).findByRole('option', { name: '100 (5500 MHz) · DFS' });
     const values = within(drawer).getAllByRole('option').map((o) => (o as HTMLOptionElement).value);
     expect(values).toContain('161');
-    // Listed by the driver, but no access point may use them.
-    expect(values).not.toContain('177');
+    // Listed by the driver, but no WiFi network may use it: greyed out.
+    expect((within(drawer).getByRole('option', { name: /^177 / }) as HTMLOptionElement).disabled).toBe(true);
     expect(values).not.toContain('13');
     expect(within(drawer).getByRole('option', { name: 'United States (US)' })).toBeTruthy();
     pick(drawer, 'Channel', '149');
