@@ -118,8 +118,7 @@ export function channelOccupancy(neighbors: Neighbor[], slots: { channel: number
 /** 20 MHz channels to chart, from the survey (allowed channels) or a default plan. */
 export function bandSlots(band: Band, survey?: IwinfoSurveyEntry[]): { channel: number; mhz: number }[] {
   const toCh = (mhz: number) => (band === '2g' ? (mhz === 2484 ? 14 : (mhz - 2407) / 5) : (mhz - (band === '6g' ? 5950 : 5000)) / 5);
-  // 5 GHz: only channels an access point may use (not 169-177, see apAllowed).
-  const inBand = (mhz: number) => (band === '2g' ? mhz < 2500 : band === '5g' ? mhz > 5000 && mhz < 5925 && apAllowed(mhz) : mhz >= 5925);
+  const inBand = (mhz: number) => (band === '2g' ? mhz < 2500 : band === '5g' ? mhz > 5000 && mhz < 5925 : mhz >= 5925);
   const freqs = survey?.map((s) => s.mhz).filter(inBand) ?? [];
   const list = freqs.length
     ? freqs
@@ -179,7 +178,7 @@ export function recommendChannel(
       k !== cur &&
       (band === '2g'
         ? [1, 6, 11].includes(k)
-        : blocks.get(k)!.length === w / 20 && !blocks.get(k)!.some((o) => o.mhz > 5835)),
+        : blocks.get(k)!.length === w / 20 && blocks.get(k)!.every((o) => apAllowed(o.mhz))),
   );
   const dfs = (k: number) => blocks.get(k)!.some((o) => isDfs(o.mhz));
   const quietest = (ks: number[]) => ks.sort((a, b) => score(a) - score(b)).find(better);

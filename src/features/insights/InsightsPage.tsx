@@ -4,7 +4,7 @@ import type { IwinfoSurveyEntry } from '../../api/types';
 import { formatBitrate, formatBytes, formatPercent } from '../../lib/format';
 import { clientAddresses, displayName, type Client } from '../../model/clients';
 import { clientRate, useClientDetails } from '../../model/hooks';
-import { channelLoad } from '../../model/radio';
+import { apAllowed, channelLoad } from '../../model/radio';
 import {
   bandSlots,
   blockStart,
@@ -171,11 +171,17 @@ function OccupancyChart({ slots, current, width, band, empty }: { slots: Channel
   const curSlot = slots.find((s) => s.channel === current);
   const ours = (s: ChannelSlot) =>
     curSlot && (band === '2g' ? s.channel === current : blockStart(s.channel, width) === blockStart(current!, width));
+  // 5 GHz 169-177: listed, but no WiFi network may use them (greyed out).
+  const off = (s: ChannelSlot) => band === '5g' && !apAllowed(s.mhz);
   return (
     <div class="mt-4">
       <div class="flex h-24 items-end gap-px" role="img" aria-label="Channel occupancy">
         {slots.map((s) => (
-          <div key={s.channel} class="flex h-full min-w-0 flex-1 flex-col justify-end" title={`Channel ${s.channel}: ${s.count} network${s.count === 1 ? '' : 's'}`}>
+          <div
+            key={s.channel}
+            class={cx('flex h-full min-w-0 flex-1 flex-col justify-end', off(s) && 'opacity-40')}
+            title={`Channel ${s.channel}: ${s.count} network${s.count === 1 ? '' : 's'}${off(s) ? ' (not allowed for WiFi networks)' : ''}`}
+          >
             <div
               class={cx('rounded-t-sm', ours(s) ? 'bg-accent' : 'bg-line-strong')}
               style={{ height: `${empty ? 2 : Math.max(2, (s.load / max) * 100)}%` }}
@@ -186,7 +192,7 @@ function OccupancyChart({ slots, current, width, band, empty }: { slots: Channel
       <div class="mt-1 flex gap-px text-[10px] text-muted tabular-nums">
         {/* On a phone every other channel number, or they run together. */}
         {slots.map((s, i) => (
-          <div key={s.channel} class={cx('min-w-0 flex-1 text-center', i % 2 === 1 && slots.length > 12 && 'max-sm:invisible')}>
+          <div key={s.channel} class={cx('min-w-0 flex-1 text-center', i % 2 === 1 && slots.length > 12 && 'max-sm:invisible', off(s) && 'opacity-40')}>
             {s.channel}
           </div>
         ))}

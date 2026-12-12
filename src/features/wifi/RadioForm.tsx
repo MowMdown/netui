@@ -12,7 +12,7 @@ import {
   txLevels,
   txPowerFor,
   widthChoices,
-  widthsForChannel,
+  type ChannelOption,
   type ChannelLoad,
   type TxLevel,
 } from '../../model/radio';
@@ -67,12 +67,12 @@ export function RadioForm({
 
   const error = validateRadio(draft);
   // Without iwinfo (older ACL, no driver support) fall back to the fixed tables.
-  const channels = freqs.error
+  const channels: ChannelOption[] = freqs.error
     ? (radio.band ? CHANNELS[radio.band] : ['auto']).map((c) => ({ value: c, label: c === 'auto' ? 'Auto' : c, dfs: false }))
     : channelOptions(freqs.data, radio.band, draft.channel, draft.htmode || radio.htmode);
   const selected = channels.find((c) => c.value === draft.channel);
   const running = runningNote(radio);
-  const widths = widthsForChannel(widthChoices(radio.band, info.data?.htmodes, radio.htmode), freqs.data, radio.band, draft.channel, draft.htmode);
+  const widths = widthChoices(radio.band, info.data?.htmodes, radio.htmode);
   const levels = txLevels(txList.data);
   const level = txLevelOf(draft.txpower, txList.data);
   const countryChoices = countryOptions(countries.data, draft.country);
@@ -92,7 +92,7 @@ export function RadioForm({
           </Button>
           <Button
             variant="primary"
-            disabled={!dirty || !!error || apply.busy}
+            disabled={!dirty || !!error || !!selected?.disabled || apply.busy}
             onClick={() => apply.start(radioOps(draft, radio, wireless), { ...WIFI_PLAN, onConfirmed: onClose })}
           >
             Apply Changes
@@ -132,6 +132,7 @@ export function RadioForm({
             <p class="pb-2 text-xs text-muted">The open "OpenWrt" network from the fresh install stays off.</p>
           )}
           <Field
+            error={selected?.reason}
             label="Channel"
             stacked
             hint={
@@ -144,7 +145,7 @@ export function RadioForm({
             {(id) => (
               <select id={id} class="input" value={draft.channel} onChange={(e) => update({ channel: e.currentTarget.value })}>
                 {channels.map((c) => (
-                  <option key={c.value} value={c.value}>
+                  <option key={c.value} value={c.value} disabled={c.disabled}>
                     {c.label}
                   </option>
                 ))}

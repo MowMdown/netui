@@ -54,8 +54,8 @@ describe('channel occupancy and recommendation', () => {
   it('lists the channels the survey covers', () => {
     expect(bandSlots('2g', survey2.results).map((s) => s.channel)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     expect(bandSlots('5g', survey5.results)[0]).toEqual({ channel: 36, mhz: 5180 });
-    // Not the channels no access point may use (Flint 2, US: the survey has 169-177).
-    expect(bandSlots('5g', (flintSurvey as IwinfoSurvey).results).map((s) => s.channel).slice(-2)).toEqual([161, 165]);
+    // 169-177 stay on the chart (greyed out there), but are never recommended.
+    expect(bandSlots('5g', (flintSurvey as IwinfoSurvey).results).map((s) => s.channel).slice(-2)).toEqual([173, 177]);
   });
 
   it('counts overlapping networks per channel', () => {
