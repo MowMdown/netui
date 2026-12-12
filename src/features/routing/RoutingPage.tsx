@@ -5,6 +5,7 @@ import { sectionsOfType, type UciOp } from '../../api/uci';
 import { useApply } from '../../api/useApply';
 import {
   dnsRecordOps,
+  removeDnsRecordOps,
   dnsSettingsOps,
   normalizeDnsRecords,
   normalizeDnsSettings,
@@ -418,7 +419,7 @@ function RecordForm({
       isNew={!record}
       {...{ dirty, stale, valid, reset, onClose }}
       onSubmit={submit}
-      onRemove={() => void apply.start([{ op: 'delete', config: 'dhcp', section: record!.section! }], PLAN)}
+      onRemove={() => void apply.start(removeDnsRecordOps(record!, dhcp), PLAN)}
     >
       <FormSection title="Record">
         <div class="py-2">
@@ -436,7 +437,7 @@ function RecordForm({
           label="Host name"
           stacked
           error={show('name')}
-          hint="Resolved by the router for every device on your networks."
+          hint="Resolved by the router for every device on your networks. *.home.lan covers home.lan and every name under it."
         >
           {(id) => (
             <input
