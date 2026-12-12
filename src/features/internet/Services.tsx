@@ -26,7 +26,7 @@ import { Banner, Button, Card, Dot, Empty, Field, FormSection, Pill, Spinner, To
 import { PLAN, Secret } from './Wan';
 
 /** Reset / Apply for an inline card form, shown once it is edited. */
-function SaveRow({ dirty, valid, onReset, onApply }: { dirty: boolean; valid: boolean; onReset: () => void; onApply: () => void }) {
+export function SaveRow({ dirty, valid, onReset, onApply }: { dirty: boolean; valid: boolean; onReset: () => void; onApply: () => void }) {
   const apply = useApply();
   if (!dirty) return null;
   return (
