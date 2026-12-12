@@ -1,7 +1,13 @@
 #!/bin/sh
 # netui: a WiFi repeater as WAN2 on standby (wireless.wanb_sta.netui_standby=1,
-# failover; see src/model/multiwan.ts) stays off while WAN1 works. Its link is
-# taken down or up at runtime; the config is never changed.
+# failover; see src/model/multiwan.ts) stays off while WAN1 works. It is idled
+# or woken at runtime; the config is never changed.
+#
+# Idle = wpa_supplicant's networks disabled (state INACTIVE), not the link
+# taken down: while the client is DISCONNECTED or SCANNING, wpa_supplicant has
+# hostapd stop every AP on that radio (apsta_state up=false), and a link taken
+# down mid-way left the AP off for good ("Failed to set beacon parameters").
+# INACTIVE has hostapd start the APs again, on their own channel.
 #
 #   connected / disconnected  mwan3's tracking of WAN1 (INTERFACE wan)
 #   ifup                      WAN2 came up (WiFi reloaded, standby just set)
@@ -16,19 +22,30 @@ dev=$(uci -q get wireless.wanb_sta.ifname)
 dev=${dev:-wanb-sta}
 [ -e "/sys/class/net/$dev" ] || exit 0
 
+# A wpa_supplicant control command; fails without its ubus object (older builds).
+wpa() {
+	ubus call "wpa_supplicant.$dev" control "{\"command\":\"$1\"}" 2>/dev/null
+}
+
 idle() {
 	logger -t netui "WAN1 is online: the WiFi repeater goes idle"
-	ip link set "$dev" down
+	wpa 'DISABLE_NETWORK all' >/dev/null || ip link set "$dev" down
+}
+
+wake() {
+	logger -t netui "WAN1 is offline: the WiFi repeater connects"
+	# Up too: older netui idled it by taking the link down.
+	ip link set "$dev" up
+	wpa 'ENABLE_NETWORK all' >/dev/null
 }
 
 case "$ACTION:$INTERFACE" in
 connected:wan) idle ;;
-disconnected:wan)
-	logger -t netui "WAN1 is offline: the WiFi repeater connects"
-	ip link set "$dev" up
-	;;
+disconnected:wan) wake ;;
 ifup:wanb)
 	mwan3 interfaces 2>/dev/null | grep -q '^ *interface wan is online' || exit 0
+	# Already idle (or not joined): nothing to check.
+	status=$(wpa STATUS) && { echo "$status" | grep -q 'wpa_state=COMPLETED' || exit 0; }
 	target=$(uci -q get mwan3.wanb.track_ip | cut -d' ' -f1)
 	(
 		i=0
