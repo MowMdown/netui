@@ -46,6 +46,7 @@ import {
 } from '../../components/ui';
 
 import { DohCard } from './Doh';
+import { forceDnsOps, readForceDns } from '../../model/forceDns';
 
 const PLAN = { returnTo: '/settings/routing' };
 
@@ -474,11 +475,13 @@ type SettingsDraft = Omit<DnsSettings, 'servers' | 'rebindAllowed'> & {
   custom: boolean;
   servers: string;
   rebindAllowed: string;
+  forceDns: boolean;
 };
 
-function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
+function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
   const apply = useApply();
   const settings = useMemo(() => normalizeDnsSettings(dhcp), [dhcp]);
+  const force = useMemo(() => (fw ? readForceDns(fw) : undefined), [fw]);
   const source = useMemo<SettingsDraft | undefined>(
     () =>
       settings && {
@@ -486,8 +489,9 @@ function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
         custom: settings.servers.length > 0,
         servers: settings.servers.join(' '),
         rebindAllowed: settings.rebindAllowed.join(' '),
+        forceDns: !!force?.on,
       },
-    [settings],
+    [settings, force],
   );
   const { draft, dirty, stale, reset, update } = useDraft(source);
   if (!settings || !draft) {
@@ -497,7 +501,7 @@ function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
       </Card>
     );
   }
-  const { custom, ...rest } = draft;
+  const { custom, forceDns, ...rest } = draft;
   const next: DnsSettings = {
     ...rest,
     servers: custom ? splitList(draft.servers) : [],
@@ -505,7 +509,8 @@ function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
   };
   const errors = validateDnsSettings(next);
   if (custom && next.servers.length === 0) errors.servers = 'Enter at least one server, or use your ISP’s.';
-  const ops: UciOp[] = dirty ? dnsSettingsOps(next, dhcp) : [];
+  // The redirects also follow networks added since (missing), without a change here.
+  const ops: UciOp[] = [...(dirty ? dnsSettingsOps(next, dhcp) : []), ...(fw ? forceDnsOps(fw, forceDns) : [])];
   const valid = Object.keys(errors).length === 0;
 
   return (
@@ -577,6 +582,18 @@ function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
           />
         )}
       </Field>
+      {fw && (
+        <ToggleRow
+          label="Force all devices to use the router's DNS"
+          hint={
+            force?.on && force.missing.length && forceDns
+              ? `Not on ${force.missing.join(', ')} yet: apply to cover it.`
+              : 'DNS sent to any other server is answered by the router. Not caught: encrypted DNS (DoT, DoH) and VPNs. Networks with Content Filtering keep theirs.'
+          }
+          checked={forceDns}
+          onChange={(v) => update({ forceDns: v })}
+        />
+      )}
       <ToggleRow
         label="DNS rebind protection"
         hint="Block upstream answers that point at private addresses."
@@ -603,7 +620,7 @@ function DnsSettingsCard({ dhcp }: { dhcp: UciConfig }) {
   );
 }
 
-function DnsTab({ dhcp }: { dhcp: UciConfig | undefined }) {
+function DnsTab({ dhcp, fw }: { dhcp: UciConfig | undefined; fw?: UciConfig }) {
   const [sel, setSel] = useState<string | null>(null);
   const records = useMemo(() => (dhcp ? normalizeDnsRecords(dhcp) : undefined), [dhcp]);
   const current = records?.find((r) => r.section === sel);
@@ -639,7 +656,7 @@ function DnsTab({ dhcp }: { dhcp: UciConfig | undefined }) {
         </div>
       </TableCard>
       {dhcp && <DohCard dhcp={dhcp} />}
-      {dhcp && <DnsSettingsCard dhcp={dhcp} />}
+      {dhcp && <DnsSettingsCard dhcp={dhcp} fw={fw} />}
       {dhcp && sel === 'new' && <RecordForm records={records ?? []} dhcp={dhcp} onClose={() => setSel(null)} />}
       {dhcp && current && (
         <RecordForm
@@ -657,6 +674,7 @@ function DnsTab({ dhcp }: { dhcp: UciConfig | undefined }) {
 export function RoutingPage() {
   const network = useUci('network');
   const dhcp = useUci('dhcp');
+  const firewall = useUci('firewall');
   const [tab, setTab] = useState<'routes' | 'dns'>('routes');
   return (
     <Page
@@ -675,7 +693,7 @@ export function RoutingPage() {
       }
     >
       <LoadError error={firstError(network, dhcp)} />
-      {tab === 'routes' ? <RoutesTab network={network.data} /> : <DnsTab dhcp={dhcp.data} />}
+      {tab === 'routes' ? <RoutesTab network={network.data} /> : <DnsTab dhcp={dhcp.data} fw={firewall.data} />}
     </Page>
   );
 }
