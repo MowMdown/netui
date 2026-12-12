@@ -8,7 +8,7 @@ const HIDDEN = '********';
 
 export const CONFIG_PACKAGES = [
   'network', 'wireless', 'dhcp', 'firewall', 'system', 'sqm', 'upnpd', 'ddns', 'wifi_schedule',
-  'usteer', 'nlbwmon', 'mwan3', 'adblock-fast', 'opennds', 'https-dns-proxy', 'adguardhome',
+  'usteer', 'nlbwmon', 'mwan3', 'adblock-fast', 'opennds', 'https-dns-proxy',
 ];
 
 export function isSecretOption(name: string): boolean {

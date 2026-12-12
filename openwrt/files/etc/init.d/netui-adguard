@@ -1,13 +1,13 @@
 #!/bin/sh /etc/rc.common
 # Sends devices' DNS to AdGuard Home while it answers, and straight to the
 # router's DNS when it does not (/usr/libexec/netui/adguard). Runs while
-# adguardhome.config.netui_dns is on; follows changes to that config.
+# AdGuard Home is enabled; netui.adguard service starts and stops it with it.
 
 START=95
 USE_PROCD=1
 
 start_service() {
-	if [ "$(uci -q get adguardhome.config.netui_dns)" != 1 ]; then
+	if [ ! -x /usr/bin/AdGuardHome ] || ! /etc/init.d/adguardhome enabled; then
 		/usr/libexec/netui/adguard off
 		return 0
 	fi
@@ -19,8 +19,4 @@ start_service() {
 
 stop_service() {
 	/usr/libexec/netui/adguard off
-}
-
-service_triggers() {
-	procd_add_reload_trigger adguardhome
 }

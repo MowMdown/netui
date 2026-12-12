@@ -994,7 +994,6 @@ export class DemoRouter {
   private adguardStatus() {
     const a = this.adguard;
     const installed = this.installed.adguard;
-    const on = this.uci.committed('adguardhome')?.config?.netui_dns === '1';
     return {
       installed,
       configured: installed && a.configured,
@@ -1003,7 +1002,7 @@ export class DemoRouter {
       web_port: 3000,
       dns: a.configured ? '0.0.0.0:3053' : null,
       ready: true,
-      state: on ? (a.running ? 'active' : 'fallback') : 'off',
+      state: a.enabled ? (a.running ? 'active' : 'fallback') : 'off',
       users: a.users.map((name) => ({ name, netui: true })),
     };
   }
