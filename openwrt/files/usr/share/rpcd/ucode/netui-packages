@@ -11,9 +11,12 @@
 //   update {source}       netui itself, the newest package of a GitHub
 //                         repository "owner/repo", from its project site
 //                         (https://owner.github.io/repo/download/), where the
-//                         release workflow mirrors it. Unsigned, like every
-//                         netui release (apk --allow-untrusted); admins only
-//                         (the ACL), who could install it over ssh as well.
+//                         release workflow mirrors it. Admins only (the ACL).
+//                         apk: once netui's signing key is installed
+//                         (/etc/apk/keys, from a signed netui), only packages
+//                         signed with it; before that (the update that brings
+//                         the key) unsigned ones too, as over ssh. opkg does
+//                         not check a package file's signature.
 //                         Installing restarts rpcd: open pages sign in again
 //                         and reload into the new build (lib/build.ts).
 //
@@ -243,6 +246,7 @@ function script(mgr, action, addon, a, pkgs) {
 
 // owner/repo as GitHub allows them, lowercase (GitHub Pages hostnames are);
 // nothing that means anything to the shell or in a URL.
+const SIGN_KEY = '/etc/apk/keys/mowmdown-netui.pem';
 const SOURCE = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_][a-z0-9._-]{0,99}$/;
 
 function update_script(mgr, url, file) {
@@ -252,7 +256,7 @@ function update_script(mgr, url, file) {
 	s += `wget -q -T 30 -O '${file}' '${url}' && [ -s '${file}' ] || { echo "The download failed."; return 1; }\n`;
 	s += `echo "Installing"\n`;
 	if (mgr == 'apk')
-		s += `apk add --allow-untrusted '${file}' || return 1\n`;
+		s += access(SIGN_KEY) ? `apk add '${file}' || return 1\n` : `apk add --allow-untrusted '${file}' || return 1\n`;
 	else {
 		// opkg counts netui unpacked (about 1 MB) but stores it compressed
 		// (about 200 KB): with 300 KB free, skip its own space check.
