@@ -18,7 +18,7 @@ netui_upgrade_files() {
 		/etc/hotplug.d/net/30-netui-usbwan /etc/hotplug.d/iface/30-netui-standby \
 		/usr/share/rpcd/ucode/netui-ssh \
 		/usr/share/rpcd/ucode/netui-adguard /usr/libexec/netui/ /etc/init.d/netui-adguard \
-		/usr/sbin/netui-passwd /lib/upgrade/keep.d/netui /lib/upgrade/netui.sh \
+		/usr/sbin/netui-passwd /lib/upgrade/keep.d/netui /lib/upgrade/netui.sh /etc/apk/keys/mowmdown-netui.pem \
 		\( -type f -o -type l \) 2>/dev/null >>"$1"
 	return 0
 }
