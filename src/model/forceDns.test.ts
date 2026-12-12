@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { UciConfig } from '../api/types';
 import { FILTER_PREFIX } from './contentFilter';
-import { forceDnsOps, forceDnsZones, readForceDns } from './forceDns';
+import { forceDnsOps, forceDnsZones, localServers, readForceDns } from './forceDns';
 
 const zone = (name: string, extra: Record<string, string> = {}, section = name) => ({
   '.name': section,
@@ -61,5 +61,20 @@ describe('force the router’s DNS', () => {
       { op: 'delete', config: 'firewall', section: 'netui_dns_guest' },
       expect.objectContaining({ op: 'add', name: 'netui_dns_iot' }),
     ]);
+  });
+
+  it('leaves out the router’s own upstream servers on a local network', () => {
+    expect(localServers(['10.0.0.10', '9.9.9.9', '192.168.1.5#5353', '/lan.example/10.0.0.2', 'fd00::53'])).toEqual({ v4: ['10.0.0.10', '192.168.1.5'], v6: ['fd00::53'] });
+    const on = apply(fw(), forceDnsOps(fw(), true, ['10.0.0.10', '1.1.1.1']));
+    expect(on.netui_dns_lan).toMatchObject({ family: 'ipv4', src_ip: ['!10.0.0.10'] });
+    // IPv6 keeps its own redirect, without the IPv4 exception.
+    expect(on.netui_dns_lan_6).toMatchObject({ family: 'ipv6', src_dport: '53', target: 'DNAT' });
+    expect(on.netui_dns_lan_6!.src_ip).toBeUndefined();
+    expect(readForceDns(on)).toEqual({ on: true, missing: [] });
+    // Back to public servers only: one redirect for both again.
+    const ops = forceDnsOps(on, true, ['1.1.1.1']);
+    expect(ops).toContainEqual({ op: 'delete', config: 'firewall', section: 'netui_dns_lan_6' });
+    expect(ops).toContainEqual(expect.objectContaining({ op: 'set', section: 'netui_dns_lan', values: expect.objectContaining({ family: 'any' }) }));
+    expect(ops).toContainEqual({ op: 'unset', config: 'firewall', section: 'netui_dns_lan', options: ['src_ip'] });
   });
 });
