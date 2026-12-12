@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>netui: the user-friendly interface for OpenWrt</title>
 <meta name="description" content="netui gives an OpenWrt router a clean, friendly web interface: dashboard, WiFi, clients, access points and wireless mesh, ad blocking, VPN and more. Every change has a safety timer. Runs alongside LuCI.">
-<link rel="canonical" href="https://msjonker.github.io/netui/">
+<link rel="canonical" href="https://mowmdown.github.io/netui/">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://msjonker.github.io/netui/">
+<meta property="og:url" content="https://mowmdown.github.io/netui/">
 <meta property="og:title" content="netui: the user-friendly interface for OpenWrt">
 <meta property="og:description" content="A friendly web interface for OpenWrt routers, access points and mesh WiFi. Free, open source, no cloud.">
-<meta property="og:image" content="https://msjonker.github.io/netui/assets/og.png">
+<meta property="og:image" content="https://mowmdown.github.io/netui/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://msjonker.github.io/netui/assets/og.png">
+<meta name="twitter:image" content="https://mowmdown.github.io/netui/assets/og.png">
 <style>
   /* The app's own palette: neutral, one brand hue from the logo (blue for
      actions and download, its cyan end for things in motion), and green /
@@ -277,8 +277,8 @@
       <li class="opt"><a href="#tour">Tour</a></li>
       <li><a href="demo/">Demo</a></li>
       <li><a href="#install">Install</a></li>
-      <li class="opt"><a href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md">Guide</a></li>
-      <li><a class="btn btn-ghost btn-sm" href="https://github.com/msjonker/netui">GitHub</a></li>
+      <li class="opt"><a href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md">Guide</a></li>
+      <li><a class="btn btn-ghost btn-sm" href="https://github.com/mowmdown/netui">GitHub</a></li>
     </ul>
   </div>
 </nav>
@@ -286,7 +286,7 @@
 <header class="hero" id="top">
   <div class="wrap">
     <div>
-      <a class="badge" href="https://github.com/msjonker/netui/releases/latest"><span class="dot pulse"></span>Latest release <span class="ver">v0.6.1</span><span class="arrow">→</span></a>
+      <a class="badge" href="https://github.com/mowmdown/netui/releases/latest"><span class="dot pulse"></span>Latest release <span class="ver">v0.6.1</span><span class="arrow">→</span></a>
       <h1>The <span class="nb">user-friendly</span> interface <span class="soft">for OpenWrt.</span></h1>
       <p class="lead">netui is a modern web interface for OpenWrt. Manage the router, WiFi, guests, extra access points and wireless mesh from one place, in plain language. No cloud, no account, and every change can be undone.</p>
       <div class="cta">
@@ -406,7 +406,7 @@
   <div class="wrap">
     <p class="kicker">Install</p>
     <h2>Up and running in a few minutes</h2>
-    <p class="sub">Sign in to the router, download the package for your OpenWrt version and install it. The router needs internet access; without it, download the file from the <a href="https://github.com/msjonker/netui/releases/latest">latest release</a> and copy it over with <code>scp -O</code>. Not sure which version you have? Run <code>grep DISTRIB_RELEASE /etc/openwrt_release</code> on the router.</p>
+    <p class="sub">Sign in to the router, download the package for your OpenWrt version and install it. The router needs internet access; without it, download the file from the <a href="https://github.com/mowmdown/netui/releases/latest">latest release</a> and copy it over with <code>scp -O</code>. Not sure which version you have? Run <code>grep DISTRIB_RELEASE /etc/openwrt_release</code> on the router.</p>
     <div class="steps">
       <div class="term">
         <header><h3>OpenWrt 25.x and snapshots</h3><small>apk package</small></header>
@@ -414,7 +414,7 @@
 <pre><span class="p">$ </span>ssh root@192.168.1.1</pre>
         <div class="cmd"><span class="lbl">Then, on the router</span><button class="copy" type="button">Copy</button></div>
 <pre><span class="p"># </span>cd /tmp
-<span class="p"># </span>wget https://msjonker.github.io/netui/download/netui.apk
+<span class="p"># </span>wget https://mowmdown.github.io/netui/download/netui.apk
 <span class="p"># </span>apk update &amp;&amp; apk add --allow-untrusted netui.apk
 <span class="p"># </span>netui-passwd</pre>
       </div>
@@ -424,7 +424,7 @@
 <pre><span class="p">$ </span>ssh root@192.168.1.1</pre>
         <div class="cmd"><span class="lbl">Then, on the router</span><button class="copy" type="button">Copy</button></div>
 <pre><span class="p"># </span>cd /tmp
-<span class="p"># </span>wget https://msjonker.github.io/netui/download/netui.ipk
+<span class="p"># </span>wget https://mowmdown.github.io/netui/download/netui.ipk
 <span class="p"># </span>opkg update &amp;&amp; opkg install netui.ipk
 <span class="p"># </span>netui-passwd</pre>
       </div>
@@ -434,7 +434,7 @@
       <li>Open <a href="http://192.168.1.1/netui/">http://192.168.1.1/netui/</a> (or <code>https://</code> if your router has a certificate) and sign in as <code>netui</code>.</li>
       <li>Adding an access point? Install <code>netui-agent</code> on it, run <code>netui-agent prepare</code>, plug it in and click <b>Adopt</b>.</li>
     </ol>
-    <p class="note">Never used a terminal? The <a href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md#2-install-netui">user guide</a> walks through every step on Windows, macOS and Linux. Upgrading works the same way and keeps your settings.</p>
+    <p class="note">Never used a terminal? The <a href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md#2-install-netui">user guide</a> walks through every step on Windows, macOS and Linux. Upgrading works the same way and keeps your settings.</p>
   </div>
 </section>
 
@@ -512,10 +512,10 @@
     <h2>The <span class="nb">user-friendly</span> interface for OpenWrt.</h2>
     <p class="sub" style="margin:0 auto">Free, open source and built on OpenWrt. Bug reports and ideas are welcome.</p>
     <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/msjonker/netui/releases/latest">Download <span class="ver">v0.6.1</span></a>
+      <a class="btn btn-primary" href="https://github.com/mowmdown/netui/releases/latest">Download <span class="ver">v0.6.1</span></a>
       <a class="btn btn-ghost" href="demo/">Try the live demo <span class="arrow">→</span></a>
-      <a class="btn btn-ghost" href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md">Read the user guide</a>
-      <a class="btn btn-ghost" href="https://github.com/msjonker/netui/issues">Report an issue</a>
+      <a class="btn btn-ghost" href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md">Read the user guide</a>
+      <a class="btn btn-ghost" href="https://github.com/mowmdown/netui/issues">Report an issue</a>
     </div>
   </div>
 </section>
@@ -527,9 +527,9 @@
       <p>netui is an independent open-source project. It is not affiliated with, endorsed by or sponsored by <a href="https://openwrt.org/">OpenWrt</a> or any router or network equipment maker. <i>OpenWrt</i> is a registered trademark owned by Software Freedom Conservancy (SFC); its logo appears here only as a link to <a href="https://openwrt.org/">openwrt.org</a>. All other product names are trademarks of their respective owners and are used only to describe compatibility.</p>
     </div>
     <ul>
-      <li><a href="https://github.com/msjonker/netui">Source</a></li>
-      <li><a href="https://github.com/msjonker/netui/releases">Releases</a></li>
-      <li><a href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md">User guide</a></li>
+      <li><a href="https://github.com/mowmdown/netui">Source</a></li>
+      <li><a href="https://github.com/mowmdown/netui/releases">Releases</a></li>
+      <li><a href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md">User guide</a></li>
       <li><a href="https://openwrt.org/">OpenWrt</a></li>
     </ul>
   </div>
@@ -539,7 +539,7 @@
 
 <script>
   // Show the latest release in the badge and download button.
-  fetch('https://api.github.com/repos/msjonker/netui/releases/latest')
+  fetch('https://api.github.com/repos/mowmdown/netui/releases/latest')
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(rel => {
       const v = String(rel.tag_name || '').replace(/^v/, '');

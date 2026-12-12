@@ -84,8 +84,8 @@ first.
    ```sh
    ssh root@192.168.1.1
    cd /tmp
-   wget https://msjonker.github.io/netui/download/netui.apk    # 25.12 or SNAPSHOT
-   wget https://msjonker.github.io/netui/download/netui.ipk    # 24.10
+   wget https://mowmdown.github.io/netui/download/netui.apk    # 25.12 or SNAPSHOT
+   wget https://mowmdown.github.io/netui/download/netui.ipk    # 24.10
    ```
 
    This is always the latest version of netui.
