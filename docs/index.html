@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>netui: a friendly web interface for OpenWrt</title>
 <meta name="description" content="netui gives an OpenWrt router a clean, friendly web interface: dashboard, WiFi, clients, access points and wireless mesh, ad blocking, VPN and more. Every change has a safety timer. Runs alongside LuCI.">
-<link rel="canonical" href="https://msjonker.github.io/netui/">
+<link rel="canonical" href="https://mowmdown.github.io/netui/">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <meta name="theme-color" content="#06090f">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://msjonker.github.io/netui/">
+<meta property="og:url" content="https://mowmdown.github.io/netui/">
 <meta property="og:title" content="netui: your whole network, one friendly page">
 <meta property="og:description" content="A friendly web interface for OpenWrt routers, access points and mesh WiFi. Free, open source, no cloud.">
-<meta property="og:image" content="https://msjonker.github.io/netui/assets/og.png">
+<meta property="og:image" content="https://mowmdown.github.io/netui/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://msjonker.github.io/netui/assets/og.png">
+<meta name="twitter:image" content="https://mowmdown.github.io/netui/assets/og.png">
 <style>
   :root{
     --bg:#06090f; --bg2:#0b111c; --card:#101826; --line:#1d2a3d; --ink:#eef3fa; --ink-dim:#b3c0d1; --muted:#7d8ca1;
@@ -129,8 +129,8 @@
       <li class="opt"><a href="#tour">Tour</a></li>
       <li><a href="demo/">Demo</a></li>
       <li><a href="#install">Install</a></li>
-      <li class="opt"><a href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md">Guide</a></li>
-      <li><a class="btn btn-ghost btn-sm" href="https://github.com/msjonker/netui">GitHub</a></li>
+      <li class="opt"><a href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md">Guide</a></li>
+      <li><a class="btn btn-ghost btn-sm" href="https://github.com/mowmdown/netui">GitHub</a></li>
     </ul>
   </div>
 </nav>
@@ -144,7 +144,7 @@
       <div class="cta">
         <a class="btn btn-primary" href="#install">Install in a few minutes</a>
         <a class="btn btn-ghost" href="demo/">Try the live demo</a>
-        <a class="btn btn-ghost" href="https://github.com/msjonker/netui/releases/latest">Download <span class="ver">v0.5.1</span></a>
+        <a class="btn btn-ghost" href="https://github.com/mowmdown/netui/releases/latest">Download <span class="ver">v0.5.1</span></a>
       </div>
       <div class="facts">
         <span>Free and open source (MIT)</span>
@@ -214,7 +214,7 @@
 <section class="alt" id="install">
   <div class="wrap">
     <h2>Install in a few minutes</h2>
-    <p class="sub">Sign in to the router, download the package for your OpenWrt version and install it. The router needs internet access; without it, download the file from the <a href="https://github.com/msjonker/netui/releases/latest">latest release</a> and copy it over with <code>scp -O</code>. Not sure which version you have? Run <code>grep DISTRIB_RELEASE /etc/openwrt_release</code> on the router.</p>
+    <p class="sub">Sign in to the router, download the package for your OpenWrt version and install it. The router needs internet access; without it, download the file from the <a href="https://github.com/mowmdown/netui/releases/latest">latest release</a> and copy it over with <code>scp -O</code>. Not sure which version you have? Run <code>grep DISTRIB_RELEASE /etc/openwrt_release</code> on the router.</p>
     <div class="steps">
       <div class="term">
         <header><h3>OpenWrt 25.x and snapshots</h3><small>apk package</small></header>
@@ -222,7 +222,7 @@
 <pre><span class="p">$ </span>ssh root@192.168.1.1</pre>
         <div class="cmd"><span class="lbl">Then, on the router</span><button class="copy" type="button">Copy</button></div>
 <pre><span class="p"># </span>cd /tmp
-<span class="p"># </span>wget https://msjonker.github.io/netui/download/netui.apk
+<span class="p"># </span>wget https://mowmdown.github.io/netui/download/netui.apk
 <span class="p"># </span>apk update &amp;&amp; apk add --allow-untrusted netui.apk
 <span class="p"># </span>netui-passwd</pre>
       </div>
@@ -232,7 +232,7 @@
 <pre><span class="p">$ </span>ssh root@192.168.1.1</pre>
         <div class="cmd"><span class="lbl">Then, on the router</span><button class="copy" type="button">Copy</button></div>
 <pre><span class="p"># </span>cd /tmp
-<span class="p"># </span>wget https://msjonker.github.io/netui/download/netui.ipk
+<span class="p"># </span>wget https://mowmdown.github.io/netui/download/netui.ipk
 <span class="p"># </span>opkg update &amp;&amp; opkg install netui.ipk
 <span class="p"># </span>netui-passwd</pre>
       </div>
@@ -242,7 +242,7 @@
       <div class="card"><p><b>2.</b> Open <a href="http://192.168.1.1/netui/">http://192.168.1.1/netui/</a> (or <code>https://</code> if your router has a certificate) and sign in as <code>netui</code>.</p></div>
       <div class="card"><p><b>3.</b> Adding an access point? Install <code>netui-agent</code> on it, run <code>netui-agent prepare</code>, plug it in and click <b>Adopt</b>.</p></div>
     </div>
-    <p class="note">Never used a terminal? The <a href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md#2-install-netui">user guide</a> walks through every step on Windows, macOS and Linux. Upgrading works the same way and keeps your settings.</p>
+    <p class="note">Never used a terminal? The <a href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md#2-install-netui">user guide</a> walks through every step on Windows, macOS and Linux. Upgrading works the same way and keeps your settings.</p>
   </div>
 </section>
 
@@ -318,10 +318,10 @@
     <h2>Give your router a friendlier face</h2>
     <p class="sub" style="margin:0 auto">Free, open source and built on OpenWrt. Bug reports and ideas are welcome.</p>
     <div class="cta">
-      <a class="btn btn-primary" href="https://github.com/msjonker/netui/releases/latest">Download <span class="ver">v0.5.1</span></a>
+      <a class="btn btn-primary" href="https://github.com/mowmdown/netui/releases/latest">Download <span class="ver">v0.5.1</span></a>
       <a class="btn btn-ghost" href="demo/">Try the live demo</a>
-      <a class="btn btn-ghost" href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md">Read the user guide</a>
-      <a class="btn btn-ghost" href="https://github.com/msjonker/netui/issues">Report an issue</a>
+      <a class="btn btn-ghost" href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md">Read the user guide</a>
+      <a class="btn btn-ghost" href="https://github.com/mowmdown/netui/issues">Report an issue</a>
     </div>
   </div>
 </section>
@@ -333,9 +333,9 @@
       <p>netui is an independent open-source project. It is not affiliated with, endorsed by or sponsored by any router or network equipment maker. OpenWrt and all other product names are trademarks of their respective owners and are used only to describe compatibility.</p>
     </div>
     <ul>
-      <li><a href="https://github.com/msjonker/netui">Source</a></li>
-      <li><a href="https://github.com/msjonker/netui/releases">Releases</a></li>
-      <li><a href="https://github.com/msjonker/netui/blob/main/docs/user-guide.md">User guide</a></li>
+      <li><a href="https://github.com/mowmdown/netui">Source</a></li>
+      <li><a href="https://github.com/mowmdown/netui/releases">Releases</a></li>
+      <li><a href="https://github.com/mowmdown/netui/blob/HEAD/docs/user-guide.md">User guide</a></li>
       <li><a href="https://openwrt.org/">OpenWrt</a></li>
     </ul>
   </div>
@@ -345,7 +345,7 @@
 
 <script>
   // Show the latest release in the download buttons.
-  fetch('https://api.github.com/repos/msjonker/netui/releases/latest')
+  fetch('https://api.github.com/repos/mowmdown/netui/releases/latest')
     .then(r => r.ok ? r.json() : Promise.reject())
     .then(rel => {
       const v = String(rel.tag_name || '').replace(/^v/, '');

@@ -10,7 +10,7 @@
 A friendly web UI for OpenWrt: manage your router, WiFi, extra access points
 and mesh from one place.
 
-**[Try the live demo](https://msjonker.github.io/netui/demo/)**: the real UI in
+**[Try the live demo](https://mowmdown.github.io/netui/demo/)**: the real UI in
 your browser, against a simulated router. Change anything; a reload starts over.
 
 New to this? The **[user guide](docs/user-guide.md)** walks through
@@ -22,7 +22,7 @@ access points and more, step by step.
 On a router running OpenWrt 25.12 with internet access, over ssh:
 
 ```sh
-cd /tmp && wget https://msjonker.github.io/netui/download/netui.apk
+cd /tmp && wget https://mowmdown.github.io/netui/download/netui.apk
 apk update && apk add --allow-untrusted netui.apk
 netui-passwd
 ```
@@ -102,7 +102,7 @@ OpenWrt 24.10, a router without internet access or adding access points, see
 | ![Diagnostics](docs/screenshots/diagnostics.png) **Diagnostics**: a one-click connection check that says what to fix, plus ping, traceroute and DNS lookup from the router | ![System](docs/screenshots/system.png) **System**: firmware updates built with your add-ons, backup and restore |
 | ![Add-ons](docs/screenshots/addons.png) **Add-ons**: optional features installed from netui after a check that there is room; admins and read-only users | <img src="docs/screenshots/mobile.png" alt="On a phone" height="300"> <img src="docs/screenshots/setup.png" alt="First-run setup on a phone" height="300"> **On a phone**: the same UI with a bottom tab bar. On a new router, **Set Up** turns the WiFi on and ends with a QR code to join it |
 
-Captured from the [live demo](https://msjonker.github.io/netui/demo/), which
+Captured from the [live demo](https://mowmdown.github.io/netui/demo/), which
 simulates a gateway and an adopted access point running OpenWrt 25.12.
 
 ## Install on a router
@@ -110,7 +110,7 @@ simulates a gateway and an adopted access point running OpenWrt 25.12.
 netui runs on OpenWrt **24.10** and **25.x / snapshots**, on any router hardware
 (the package contains no compiled code). LuCI stays installed and keeps working
 alongside it. The examples use version `0.5.1` and the router at `192.168.1.1`;
-substitute the latest version from [Releases](https://github.com/msjonker/netui/releases)
+substitute the latest version from [Releases](https://github.com/mowmdown/netui/releases)
 and your router's address.
 
 ### 1. Find out which package you need
@@ -145,7 +145,7 @@ Every release also runs scenario tests on the official OpenWrt 24.10 and 25.12
 x86 images in a virtual machine (the VPN service with real traffic through a
 WireGuard tunnel, add-ons, the router-side plugins), and port, VLAN and
 firewall changes are tested on x86 virtual machines too. netui contains no compiled code, so other routers on 24.10 or 25.x
-should work too; please [open an issue](https://github.com/msjonker/netui/issues)
+should work too; please [open an issue](https://github.com/mowmdown/netui/issues)
 with your router's model and OpenWrt version, whether it works or not.
 
 ### 2. Download the package to the router
@@ -154,15 +154,15 @@ If the router has internet access, download it on the router itself:
 
 ```sh
 cd /tmp
-wget https://msjonker.github.io/netui/download/netui.apk    # OpenWrt 25.x / snapshots
-wget https://msjonker.github.io/netui/download/netui.ipk    # OpenWrt 24.10
+wget https://mowmdown.github.io/netui/download/netui.apk    # OpenWrt 25.x / snapshots
+wget https://mowmdown.github.io/netui/download/netui.ipk    # OpenWrt 24.10
 ```
 
 These links always serve the latest release, with checksums in
-[SHA256SUMS](https://msjonker.github.io/netui/download/SHA256SUMS). They are on
+[SHA256SUMS](https://mowmdown.github.io/netui/download/SHA256SUMS). They are on
 the project site because OpenWrt's `wget` hangs on GitHub's own download links.
 
-Otherwise, download the file from the [latest release](https://github.com/msjonker/netui/releases/latest)
+Otherwise, download the file from the [latest release](https://github.com/mowmdown/netui/releases/latest)
 on your computer and copy it to the router's `/tmp` under the short name
 (on Windows, use PowerShell):
 

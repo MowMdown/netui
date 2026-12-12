@@ -13,7 +13,7 @@ let github: ReturnType<typeof vi.fn<typeof fetch>>;
 
 /** GitHub answers with `tag` as the latest release. */
 function latestIs(tag: string) {
-  github = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ...release, tag_name: tag, html_url: `https://github.com/msjonker/netui/releases/tag/${tag}` })));
+  github = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ ...release, tag_name: tag, html_url: `https://github.com/mowmdown/netui/releases/tag/${tag}` })));
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) =>
     String(input).startsWith('https://api.github.com/') ? github(input, init) : realFetch(input, init),
   );
@@ -54,7 +54,7 @@ describe('About netui', () => {
     const card = await about();
     await within(card).findByText('netui 99.0.0 is available');
     expect(within(card).getByRole('link', { name: 'What’s new' }).getAttribute('href')).toBe(
-      'https://github.com/msjonker/netui/releases/tag/v99.0.0',
+      'https://github.com/mowmdown/netui/releases/tag/v99.0.0',
     );
     // The dev container runs 25.x: the .apk.
     expect(within(card).getByText(/apk add --allow-untrusted netui\.apk/)).toBeTruthy();

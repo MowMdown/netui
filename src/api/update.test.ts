@@ -86,7 +86,7 @@ describe('update source', () => {
   it('reads owner/repo or a github.com link', () => {
     expect(parseSource('MowMdown/netui')).toBe('mowmdown/netui');
     expect(parseSource('https://github.com/MowMdown/netui/releases')).toBe('mowmdown/netui');
-    expect(parseSource('https://github.com/msjonker/netui.git')).toBe('msjonker/netui');
+    expect(parseSource('https://github.com/mowmdown/netui.git')).toBe('mowmdown/netui');
     expect(parseSource('netui')).toBeNull();
     expect(parseSource('https://example.com/a/b')).toBeNull();
   });
