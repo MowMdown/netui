@@ -4,7 +4,7 @@ import { applyOnDevice } from '../../api/devices';
 import { deviceKeys, useDeviceRadioCaps, useDeviceRadios, useDeviceWireless } from '../../api/queries';
 import type { UciConfig } from '../../api/types';
 import { apRadios, ROLE_LABEL, type ApRadio } from '../../model/devices';
-import { channelOptions, needsRadarCheck, TX_LABEL, txLevelOf, txPowerFor, widthChoices, type TxLevel } from '../../model/radio';
+import { channelOptions, needsRadarCheck, TX_LABEL, txLevelOf, txPowerFor, widthChoices, widthsForChannel, type TxLevel } from '../../model/radio';
 import { radioDraft, radioOps, type RadioDraft } from '../../model/wifi';
 import { RADAR_TIMEOUT_S } from '../../api/apply';
 import { Modal } from '../../components/overlay';
@@ -27,8 +27,8 @@ function EditRadio({ mac, radio, wireless, onClose }: { mac: string; radio: ApRa
   const locked = radio.role === 'mesh' || radio.role === 'both';
 
   const levelNow = caps.data ? txLevelOf(draft.txpower, caps.data.power) : 'auto';
-  const channels = channelOptions(caps.data?.freqs, radio.band, draft.channel);
-  const widths = widthChoices(radio.band, caps.data?.info.htmodes, draft.htmode);
+  const channels = channelOptions(caps.data?.freqs, radio.band, draft.channel, draft.htmode || radio.htmode);
+  const widths = widthsForChannel(widthChoices(radio.band, caps.data?.info.htmodes, draft.htmode), caps.data?.freqs, radio.band, draft.channel, draft.htmode);
   // Only channel, width and power are per device; enable and country follow the gateway.
   const ops = useMemo(() => radioOps({ ...radioDraft(radio), channel: draft.channel, htmode: draft.htmode, txpower: draft.txpower }, radio, wireless), [draft, radio, wireless]);
 

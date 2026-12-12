@@ -22,6 +22,25 @@ export function isDfs(mhz: number): boolean {
 }
 
 /**
+ * 5 GHz channels 169-177 (U-NII-4, 5845-5885 MHz): drivers list them, but the
+ * regulatory database marks them no-IR, so no access point may start there
+ * (the radio would stay down). Derived from the frequency, like isDfs.
+ */
+export function apAllowed(mhz: number): boolean {
+  return !(mhz > 5835 && mhz < 5925);
+}
+
+/** First channel of the `width` MHz block a 5 GHz channel belongs to (36-48, 52-64, ..., 149-161 for 80). */
+export function blockStart(channel: number, width: number): number {
+  const span = 4 * Math.max(1, width / 20);
+  const base = channel >= 149 ? 149 : 36;
+  return base + Math.floor((channel - base) / span) * span;
+}
+
+/** The width in an htmode ("HE80" -> 80); 20 without one. */
+export const htmodeWidth = (htmode: string | undefined) => Math.max(20, Number(/\d+/.exec(htmode ?? '')?.[0] ?? 20));
+
+/**
  * Whether a 5 GHz radio on `channel` at the width in `htmode` (e.g. HE80)
  * spans a channel that needs radar detection: it then stays off the air for
  * 60-70 s whenever it starts (measured on the DL-WRX36, channel 52, US).
@@ -33,28 +52,46 @@ export function needsRadarCheck(band: string | undefined, channel: string, htmod
   if (channel === 'auto' || channel === '') return 'maybe';
   const ch = Number(channel);
   if (!Number.isInteger(ch)) return false;
-  const width = Math.max(20, Number(/\d+/.exec(htmode ?? '')?.[0] ?? 20));
-  const span = width / 5;
-  const base = ch >= 149 ? 149 : 36;
-  const first = base + Math.floor((ch - base) / span) * span;
-  for (let c = first; c < first + span; c += 4) if (isDfs(5000 + 5 * c)) return true;
+  const width = htmodeWidth(htmode);
+  const first = blockStart(ch, width);
+  for (let c = first; c < first + width / 5; c += 4) if (isDfs(5000 + 5 * c)) return true;
   return false;
 }
 
 /**
- * Auto plus every channel the regulatory domain allows on this band. Keeps an
- * unlisted current value; it is only flagged once the list has loaded.
+ * Auto plus every channel an access point may use on this band, at the width
+ * in `htmode`: on 5 GHz, a wider channel needs its whole block allowed (165 is
+ * 20 MHz only: 169-177 are not, see apAllowed). Keeps an unlisted current
+ * value; it is only flagged once the list has loaded.
  */
-export function channelOptions(freqs: IwinfoFreq[] | undefined, band: Band | undefined, current: string): ChannelOption[] {
+/** The band's channels an access point may use (5 GHz: not 169-177). */
+function usable(freqs: IwinfoFreq[] | undefined, band: Band | undefined): IwinfoFreq[] {
   const ghz = band && BAND_GHZ[band];
+  return (freqs ?? []).filter((f) => (!ghz || f.band === ghz) && (band !== '5g' || apAllowed(f.mhz)));
+}
+
+/** On 5 GHz, whether `width` MHz on `channel` has its whole block among `listed`; other bands: always. */
+function blockFits(listed: Set<number>, band: Band | undefined, channel: number, width: number): boolean {
+  if (band !== '5g' || width <= 20) return true;
+  const first = blockStart(channel, width);
+  for (let c = first; c < first + width / 5; c += 4) if (!listed.has(c)) return false;
+  return true;
+}
+
+export function channelOptions(freqs: IwinfoFreq[] | undefined, band: Band | undefined, current: string, htmode?: string): ChannelOption[] {
+  const width = band === '5g' ? htmodeWidth(htmode) : 20;
+  const mine = usable(freqs, band);
+  const listed = new Set(mine.map((f) => f.channel));
+  const fits = (ch: number) => blockFits(listed, band, ch, width);
   const opts: ChannelOption[] = [{ value: 'auto', label: 'Auto' }];
-  for (const f of freqs ?? []) {
-    if (ghz && f.band !== ghz) continue;
+  for (const f of mine) {
+    if (!fits(f.channel)) continue;
     const dfs = isDfs(f.mhz);
     opts.push({ value: String(f.channel), label: `${f.channel} (${f.mhz} MHz)${dfs ? ' · DFS' : ''}`, dfs });
   }
   if (!opts.some((o) => o.value === current)) {
-    opts.push({ value: current, label: freqs ? `${current} (not allowed here)` : current });
+    const narrow = listed.has(Number(current));
+    opts.push({ value: current, label: !freqs ? current : narrow ? `${current} (not at ${width} MHz)` : `${current} (not allowed here)` });
   }
   return opts;
 }
@@ -77,6 +114,26 @@ export function widthChoices(band: Band | undefined, htmodes: string[] | undefin
     .sort((a, b) => a - b);
   if (!widths.length) return widthOptions(band, current);
   return [...new Set(widths)].map((w) => ({ value: `${family}${w}`, label: `${w} MHz` }));
+}
+
+/**
+ * The widths (from widthChoices) a 5 GHz radio can use on `channel`: 165 only
+ * 20 MHz, 149 up to 80. Auto, other bands and an unloaded list: all of them.
+ * The current width stays, marked, when the channel does not allow it.
+ */
+export function widthsForChannel(
+  widths: { value: string; label: string }[],
+  freqs: IwinfoFreq[] | undefined,
+  band: Band | undefined,
+  channel: string,
+  current?: string,
+): { value: string; label: string }[] {
+  const ch = Number(channel);
+  if (band !== '5g' || !freqs || !Number.isInteger(ch)) return widths;
+  const listed = new Set(usable(freqs, band).map((f) => f.channel));
+  return widths
+    .filter((w) => w.value === current || blockFits(listed, band, ch, htmodeWidth(w.value)))
+    .map((w) => (blockFits(listed, band, ch, htmodeWidth(w.value)) ? w : { ...w, label: `${w.label} (not on channel ${ch})` }));
 }
 
 // ---------------------------------------------------------------------------
