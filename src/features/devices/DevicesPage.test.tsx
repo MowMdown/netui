@@ -504,7 +504,7 @@ describe('per-access-point radio settings', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '2.4 GHz radio' })).toBeNull(), { timeout: 5000 });
     const relayed = calls('call').filter((c) => c.object === 'uci' && c.method !== 'get').map((c) => [c.method, c.args]);
     expect(relayed).toEqual([
-      ['set', { config: 'wireless', section: 'radio2', values: { channel: '6' } }],
+      ['set', { config: 'wireless', section: 'radio2', values: { channel: '6', noscan: '1' } }],
       ['apply', { rollback: true, timeout: 30 }],
       ['confirm', {}],
     ]);

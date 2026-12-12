@@ -685,12 +685,18 @@ export function runningNote(r: Radio): string | undefined {
 
 /** Ops for one radio. A new country is written to every radio: they share one regulatory domain. */
 export function radioOps(d: RadioDraft, r: Radio, wireless: UciConfig): UciOp[] {
+  // A channel picked by hand stays put: no neighbor scan (hostapd's 20/40 MHz
+  // scan may otherwise swap the primary channel within the block, e.g. 157 to
+  // 161). Auto keeps it. Written only with a channel or width change, which
+  // restarts the radio anyway (noscan alone would too, radar check included).
+  const moved = d.channel !== r.channel || d.htmode !== (r.htmode ?? '');
   const ops = diffSection('wireless', r.section, wireless[r.section], {
     disabled: keepBool(wireless[r.section], 'disabled', !d.enabled),
     channel: d.channel,
     htmode: d.htmode,
     txpower: d.txpower,
     country: d.country,
+    ...(moved ? { noscan: d.channel === 'auto' ? '' : '1' } : {}),
   });
   if (d.enabled && !r.enabled) ops.push(...placeholderOffOps(wireless, r.section));
   if (d.country && d.country !== (r.country ?? '')) {
