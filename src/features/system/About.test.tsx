@@ -36,11 +36,11 @@ describe('About netui', () => {
     const card = await about();
     expect(within(card).getByText(__NETUI_VERSION__)).toBeTruthy();
     expect(__NETUI_VERSION__).toMatch(/^\d+(\.\d+)*$/);
-    expect(within(card).getByText('Matt Jonker')).toBeTruthy();
+    expect(within(card).getByText('mowmdown')).toBeTruthy();
     const href = (name: string) => within(card).getByRole('link', { name }).getAttribute('href');
-    expect(href('MIT License')).toBe('https://github.com/msjonker/netui/blob/main/LICENSE');
-    expect(href('github.com/msjonker/netui')).toBe('https://github.com/msjonker/netui');
-    expect(href('Report a problem')).toBe('https://github.com/msjonker/netui/issues');
+    expect(href('MIT License')).toBe('https://github.com/mowmdown/netui/blob/HEAD/LICENSE');
+    expect(href('github.com/mowmdown/netui')).toBe('https://github.com/mowmdown/netui');
+    expect(href('Report a problem')).toBe('https://github.com/mowmdown/netui/issues');
     expect(href('Third-party licenses')).toBe('licenses.txt');
     await within(card).findByText('Up to date');
   });

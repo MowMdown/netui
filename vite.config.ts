@@ -56,7 +56,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __NETUI_VERSION__: JSON.stringify(version),
       // Where System > About looks for updates by default (a fork's builds use the fork).
-      __NETUI_UPDATE_REPO__: JSON.stringify(env.NETUI_UPDATE_REPO || 'msjonker/netui'),
+      __NETUI_UPDATE_REPO__: JSON.stringify((env.NETUI_UPDATE_REPO || 'mowmdown/netui').toLowerCase()),
     },
     server: {
       proxy: {

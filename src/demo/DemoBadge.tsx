@@ -10,7 +10,8 @@ const CSS =
   '.netui-demo{position:fixed;top:.6rem;left:50%;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;align-items:center;max-width:min(24rem,calc(100vw - 1.5rem))}' +
   '.netui-demo>div{margin-top:.5rem}';
 
-const REPO = 'https://github.com/msjonker/netui';
+// The build's own repository (NETUI_UPDATE_REPO; the fork's by default).
+const REPO = `https://github.com/${__NETUI_UPDATE_REPO__}`;
 
 export function DemoBadge() {
   const [open, setOpen] = useState(() => !sessionStorage.getItem('netui.demo.seen'));
