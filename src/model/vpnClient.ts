@@ -53,6 +53,8 @@
 // the tunnel, the listed sites' IPv6 is refused (netui_vpnclient_no6a/no6s) so
 // devices use IPv4 and the VPN. The kill switch refuses the listed addresses
 // and sites towards the WAN (netui_vpnclient_kill, netui_vpnclient_kills4/6).
+// Everything bound for the tunnel also gets MWAN3_DEFAULT (vmark4/6, vmarka,
+// and dnsmark for the router's own lookups), or multi-WAN sends it to a WAN.
 //
 // Kill switch: firewall.netui_vpnclient_kill rejects lan -> wan (all devices,
 // or the chosen devices by MAC, which covers their IPv6 too): when the tunnel
@@ -88,6 +90,15 @@ export const SKIP_SET4 = 'netui_vpnskip4';
 export const SKIP_SET6 = 'netui_vpnskip6';
 /** Marks traffic to a chosen site (mode 'sites'). Clear of SKIP_MARK, mwan3's and Tailscale's. */
 export const VPN_MARK = '0x10000000/0x10000000';
+/**
+ * mwan3's "use the main routing table" mark (its default mmx_mask, all bits).
+ * With multi-WAN, mwan3 marks every connection for a WAN, and its rules come
+ * long before the VPN's: traffic for the tunnel carries this too, so mwan3
+ * leaves it to them. Unused without mwan3.
+ */
+export const MWAN3_DEFAULT = '0x3f00/0x3f00';
+/** VPN_MARK and MWAN3_DEFAULT together, for the chosen sites. */
+const SITE_MARK = '0x10003f00/0x10003f00';
 export const SITES_SET4 = 'netui_vpnsites4';
 export const SITES_SET6 = 'netui_vpnsites6';
 /** More would make a long firewall and routing table for little gain. */
@@ -616,7 +627,7 @@ function sitesSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: 
       ipset: set,
       proto: 'all',
       target: 'MARK',
-      set_mark: VPN_MARK,
+      set_mark: SITE_MARK,
     });
     fw('netui_vpnclient_vmark4', 'rule', mark(SITES_SET4));
     if (ipv6) fw('netui_vpnclient_vmark6', 'rule', mark(SITES_SET6));
@@ -629,7 +640,27 @@ function sitesSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: 
     dns.filter(isIPv4).forEach((ip, i) => {
       net(`netui_vpnclient_dns${i}`, 'rule', { dest: `${ip}/32`, lookup: CLIENT_TABLE, priority: PRIO_VPN });
     });
+    // No src and no dest: fw4 puts it in mangle_output, the router's own traffic.
+    const dns4 = dns.filter(isIPv4);
+    if (dns4.length)
+      fw('netui_vpnclient_dnsmark', 'rule', {
+        name: 'netui: VPN DNS past multi-WAN',
+        dest_ip: dns4,
+        proto: 'all',
+        target: 'MARK',
+        set_mark: MWAN3_DEFAULT,
+      });
   }
+  if (addrs.length)
+    fw('netui_vpnclient_vmarka', 'rule', {
+      name: 'netui: VPN for chosen addresses past multi-WAN',
+      src: lan,
+      dest: '*',
+      dest_ip: addrs.map(withPrefix),
+      proto: 'all',
+      target: 'MARK',
+      set_mark: MWAN3_DEFAULT,
+    });
 
   // Without IPv6 in the tunnel, the listed sites' IPv6 would go around it: refused, so devices use IPv4.
   const refuse = (name: string, values: Record<string, UciValue>) =>
