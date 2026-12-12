@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import release from '../../test/fixtures/github/releases.latest.json';
 import { parseSource, saveSource } from '../features/system/UpdateSource';
-import { checkForUpdate, fetchLatestRelease, getSource, isNewer, parseVersion, downloadUrl } from './update';
+import { DEFAULT_SOURCE, checkForUpdate, fetchLatestRelease, getSource, isNewer, parseVersion, downloadUrl } from './update';
 
 const answer = (body: unknown, status = 200) =>
   vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
@@ -84,21 +84,21 @@ describe('checkForUpdate', () => {
 
 describe('update source', () => {
   it('reads owner/repo or a github.com link', () => {
-    expect(parseSource('MowMdown/netui')).toBe('MowMdown/netui');
-    expect(parseSource('https://github.com/MowMdown/netui/releases')).toBe('MowMdown/netui');
-    expect(parseSource('https://github.com/MowMdown/netui.git')).toBe('MowMdown/netui');
+    expect(parseSource('MowMdown/netui')).toBe('mowmdown/netui');
+    expect(parseSource('https://github.com/MowMdown/netui/releases')).toBe('mowmdown/netui');
+    expect(parseSource('https://github.com/msjonker/netui.git')).toBe('msjonker/netui');
     expect(parseSource('netui')).toBeNull();
     expect(parseSource('https://example.com/a/b')).toBeNull();
   });
 
   it('asks the chosen repository and downloads from its Pages site', async () => {
-    expect(getSource()).toBe('msjonker/netui');
-    saveSource('https://github.com/MowMdown/netui');
-    expect(downloadUrl(getSource())).toBe('https://MowMdown.github.io/netui/download');
+    expect(getSource()).toBe(DEFAULT_SOURCE);
+    saveSource('https://github.com/Someone/NetUI');
+    expect(downloadUrl(getSource())).toBe('https://someone.github.io/netui/download');
     const f = answer(release);
     await fetchLatestRelease(f);
-    expect(f.mock.calls[0]![0]).toBe('https://api.github.com/repos/MowMdown/netui/releases/latest');
+    expect(f.mock.calls[0]![0]).toBe('https://api.github.com/repos/someone/netui/releases/latest');
     saveSource('');
-    expect(getSource()).toBe('msjonker/netui');
+    expect(getSource()).toBe(DEFAULT_SOURCE);
   });
 });

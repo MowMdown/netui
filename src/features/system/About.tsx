@@ -8,7 +8,7 @@ import { Banner, Button, Card, Detail, Pill, ToggleRow } from '../../components/
 // Lazy: the initial load carries this card.
 const UpdateSource = lazy(() => import('./UpdateSource').then((m) => ({ default: m.UpdateSource })));
 
-const REPO = 'https://github.com/msjonker/netui';
+const REPO = `https://github.com/${DEFAULT_SOURCE}`;
 
 function Link({ href, children }: { href: string; children: string }) {
   return (
@@ -112,9 +112,9 @@ export function AboutCard() {
       <UpdateStatus />
       <Detail
         rows={[
-          ['Made by', 'Matt Jonker'],
-          ['License', <Link href={`${REPO}/blob/main/LICENSE`}>MIT License</Link>],
-          ['Source code', <Link href={REPO}>github.com/msjonker/netui</Link>],
+          ['Made by', 'mowmdown'],
+          ['License', <Link href={`${REPO}/blob/HEAD/LICENSE`}>MIT License</Link>],
+          ['Source code', <Link href={REPO}>{`github.com/${DEFAULT_SOURCE}`}</Link>],
         ]}
       />
       <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-line pt-3 text-xs">

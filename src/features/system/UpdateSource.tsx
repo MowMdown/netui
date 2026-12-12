@@ -5,7 +5,7 @@ import { Button, Field } from '../../components/ui';
 /** "owner/repo" or a github.com link to it -> "owner/repo"; null for anything else. */
 export function parseSource(input: string): string | null {
   const m = /^(?:https?:\/\/(?:www\.)?github\.com\/)?([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?(?:\/.*)?$/.exec(input.trim());
-  return m ? `${m[1]}/${m[2]}` : null;
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
 }
 
 /** Stores the source ('' or the default: back to the default) and forgets the last answer. */
