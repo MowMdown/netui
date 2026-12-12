@@ -15,7 +15,7 @@
 //   firewall.netui_vpnclient_lan   forwarding lan -> vpnclient
 //
 // Routing is by policy in both modes, as wg-quick does it. The tunnel's
-// default route lives in table 51 (netui_vpnclient_route), so the main table
+// default route lives in table CLIENT_TABLE (netui_vpnclient_route), so the main table
 // keeps the WAN's and "skip the VPN" is just "use main":
 //
 //   5300 skip rules: dest <address> lookup main (netui_vpnclient_skip<n>), and
