@@ -1367,6 +1367,7 @@ export class DemoRouter {
       'netui.packages.status': () => this.packagesStatus(this.gw),
       'netui.packages.install': (a) => this.packagesChange(this.gw, 'install', a.addon as AddonKey),
       'netui.packages.remove': (a) => this.packagesChange(this.gw, 'remove', a.addon as AddonKey),
+      'netui.netboot.status': () => ({ dir: '/usr/share/netui/netboot', files: ['netboot.xyz.kpxe', 'netboot.xyz.efi', 'netboot.xyz-arm64.efi'], downloading: false, error: null }),
       'netui.speedtest.status': () => this.speedStatus(),
       'netui.speedtest.start': () => {
         if (this.speed.job && jobLog(this.speed.job).running) return { error: 'A test is already running.' };
