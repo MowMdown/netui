@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/preact';
+import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
@@ -36,6 +36,8 @@ describe('multi-WAN', () => {
     expect(router.configs.network!.cfg030f15!.ports).not.toContain('eth4');
     expect(router.configs.mwan3!.wanb!.enabled).toBe('1');
     expect(router.configs.mwan3!.default_rule_v4!.use_policy).toBe('wan_wanb');
+    // The WAN2 follow-up (a phone already plugged in, a standby change): once per apply.
+    await waitFor(() => expect(router.calls.filter((x) => x.object === 'netui.services' && x.method === 'wan2')).toHaveLength(1));
     const after = await findCard();
     expect(await within(after).findByText('WAN2 (eth4)')).toBeTruthy();
     expect(within(after).getByText('Failover')).toBeTruthy();
