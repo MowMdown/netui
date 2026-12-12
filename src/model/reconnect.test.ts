@@ -179,8 +179,9 @@ describe('applyImpact: radar check', () => {
   });
 
   it('transmit power and network changes on a DFS radio restart nothing (measured on the bench)', () => {
-    const { cfg, r } = radio('radio0');
+    const { cfg, r: r0 } = radio('radio0');
     cfg.radio0!.channel = '52';
+    const r = { ...r0, channel: '52' };
     expect(applyImpact(radioOps({ ...radioDraft(r), channel: '52', txpower: '17' }, r, cfg), { wireless: cfg }, HOST).timeoutS).toBeUndefined();
     const { w, draft } = wlan(cfg);
     const impact = applyImpact(wlanOps({ ...draft, maxClients: '20' }, w, cfg), { wireless: cfg }, HOST);

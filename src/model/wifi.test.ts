@@ -169,9 +169,17 @@ describe('wifi ops', () => {
     expect(radioOps(radioDraft(r0!), r0!, w)).toEqual([]);
     expect(radioOps(radioDraft(r1!), r1!, w)).toEqual([]);
     expect(radioOps({ ...radioDraft(r1!), channel: '149', txpower: '' }, r1!, w)).toEqual([
-      { op: 'set', config: 'wireless', section: 'radio1', values: { channel: '149' } },
+      { op: 'set', config: 'wireless', section: 'radio1', values: { channel: '149', noscan: '1' } },
       { op: 'unset', config: 'wireless', section: 'radio1', options: ['txpower'] },
     ]);
+    // A channel picked by hand skips the neighbor scan; Auto brings it back. Power alone leaves it.
+    const fixed = { ...w, radio1: { ...w.radio1!, channel: '149', noscan: '1' } };
+    const r149 = { ...r1!, channel: '149' };
+    expect(radioOps({ ...radioDraft(r149), channel: 'auto' }, r149, fixed)).toEqual([
+      { op: 'set', config: 'wireless', section: 'radio1', values: { channel: 'auto' } },
+      { op: 'unset', config: 'wireless', section: 'radio1', options: ['noscan'] },
+    ]);
+    expect(radioOps({ ...radioDraft(r1!), txpower: '9' }, r1!, w).flatMap((o) => ('values' in o ? Object.keys(o.values) : []))).toEqual(['txpower']);
     expect(validateRadio({ ...radioDraft(r0!), country: 'us' })).toMatch(/two-letter/);
   });
 });
