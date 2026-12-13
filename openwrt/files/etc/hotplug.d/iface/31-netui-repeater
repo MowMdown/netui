@@ -5,8 +5,10 @@
 #   ifdown:wanb  its link was lost: park it if it does not connect again
 #                within 30 s
 #   ifup:wanb    it connected: check its radio's access points followed it
+#   disconnected:wanb  mwan3 found it offline: restart its radio if it is
+#                connected but its network does not answer
 case "$ACTION:$INTERFACE" in
-ifdown:wanb | ifup:wanb) ;;
+ifdown:wanb | ifup:wanb | disconnected:wanb) ;;
 *) exit 0 ;;
 esac
 . /usr/share/netui/repeater.sh
@@ -14,5 +16,6 @@ configured || exit 0
 case "$ACTION" in
 ifdown) (check_lost) </dev/null >/dev/null 2>&1 & ;;
 ifup) (check_aps) </dev/null >/dev/null 2>&1 & ;;
+disconnected) (check_dead) </dev/null >/dev/null 2>&1 & ;;
 esac
 exit 0
