@@ -1,0 +1,18 @@
+#!/bin/sh
+# netui: keeps a WiFi repeater as WAN2 (wireless.wanb_sta) from taking its
+# radio's access points down with it. See /usr/share/netui/repeater.sh.
+#
+#   ifdown:wanb  its link was lost: park it if it does not connect again
+#                within 30 s
+#   ifup:wanb    it connected: check its radio's access points followed it
+case "$ACTION:$INTERFACE" in
+ifdown:wanb | ifup:wanb) ;;
+*) exit 0 ;;
+esac
+. /usr/share/netui/repeater.sh
+configured || exit 0
+case "$ACTION" in
+ifdown) (check_lost) </dev/null >/dev/null 2>&1 & ;;
+ifup) (check_aps) </dev/null >/dev/null 2>&1 & ;;
+esac
+exit 0

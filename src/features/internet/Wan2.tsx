@@ -114,14 +114,18 @@ export function Wan2StatusCard({
   // The repeater's connection: idle has no carrier (networks disabled; older netui took the link down).
   const sta = devices?.[live?.device ?? STA_DEVICE];
   const linkUp = m.source === 'wifi' ? (sta?.carrier ?? sta?.up) : undefined;
-  const state = wan2State(m, online, live?.pending, wan1Online, linkUp);
+  // Its client gone (devices loaded) though enabled: parked, its network not found.
+  const parked = m.source === 'wifi' && !!devices && !sta;
+  const state = wan2State(m, online, live?.pending, wan1Online, linkUp, parked);
   const idle = standbyIdle(m, online, wan1Online, linkUp);
   const v4 = live?.['ipv4-address']?.[0];
   const v6 = live6?.['ipv6-address']?.[0] ?? live?.['ipv6-address']?.[0];
   const { label, tone } = WAN2_STATE[state];
   const ssid = `“${m.ssid ?? ''}”`;
   // Standby: the repeater stays disconnected while WAN1 works.
-  const note = !m.standby
+  const note = state === 'searching'
+    ? `${ssid} is not found. Your WiFi stays on meanwhile; it reconnects when ${ssid} is back.`
+    : !m.standby
     ? undefined
     : idle
       ? `On standby: disconnected while WAN1 works. It joins ${ssid} as soon as WAN1 goes down.`
@@ -166,7 +170,7 @@ export function Wan2StatusCard({
         rows={[
           [m.source === 'port' ? 'Port' : 'Via', via],
           ...(m.standby ? [['Standby mode', idle ? 'Waiting for WAN1 to go down' : 'Awake'] as [string, string]] : []),
-          ['Link', idle ? 'Disconnected on standby' : link],
+          ['Link', idle ? 'Disconnected on standby' : state === 'searching' ? 'Looking for the network' : link],
           ['MAC address', dev?.macaddr ? <span class="font-mono text-xs">{dev.macaddr}</span> : undefined],
           ['Traffic now', online && now && now.rx != null && now.tx != null ? `↓ ${formatBitrate(now.rx)} · ↑ ${formatBitrate(now.tx)}` : undefined],
           [

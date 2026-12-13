@@ -7,14 +7,14 @@
 # and it goes idle again once it has shown it works. Nothing is committed, so
 # an apply's rollback and Change History never see it.
 #
-#   idle  wpa_supplicant's phy_set_state stop for the repeater's radio: the
-#         client interface goes away (wpa_supplicant keeps its config). Then
-#         hostapd's apsta_state up without a frequency, so the radio's access
-#         points start again on their own channel. Only taking the client's
-#         link down is not enough: while a client is disconnected or scanning,
-#         hostapd stops every access point on that radio until it connects.
-#   wake  phy_set_state start: the client is created again, connects, and
-#         moves the access points to the upstream's channel itself.
+#   idle  park the repeater (/usr/share/netui/repeater.sh): the client goes
+#         away, the radio's access points stay on their own channel.
+#   wake  phy_set_state start: the client connects and moves the access
+#         points to the upstream's channel; an access point that went off
+#         the air instead gets its radio restarted.
+# Parked because its network is gone (/etc/hotplug.d/iface/31-netui-repeater):
+# a wake leaves it to the search, which scans at once and connects once it
+# is back.
 #
 # Events (hotplug iface, from netifd and mwan3):
 #   connected:wan               mwan3 has WAN1 online: idle
@@ -27,51 +27,31 @@
 #                               (one-shot, at most ~40 s), then idle; on
 #                               failure it stays up, so netui shows that it
 #                               never got online
-[ "$(uci -q get wireless.wanb_sta.netui_standby)" = 1 ] || exit 0
-[ "$(uci -q get mwan3.wanb.enabled)" = 1 ] || exit 0
+#   release:wanb                (netui.services wan2) standby switched off
+#                               while idle: wake, with the repair
 case "$ACTION:$INTERFACE" in
-connected:wan | disconnected:wan | ifdown:wan | ifup:wanb) ;;
+connected:wan | disconnected:wan | ifdown:wan | ifup:wanb)
+	[ "$(uci -q get wireless.wanb_sta.netui_standby)" = 1 ] || exit 0
+	[ "$(uci -q get mwan3.wanb.enabled)" = 1 ] || exit 0
+	;;
+release:wanb) ;;
 *) exit 0 ;;
 esac
 
-dev=$(uci -q get wireless.wanb_sta.ifname)
-dev=${dev:-wanb-sta}
-LOCK=/var/lock/netui-standby
-STATE=/var/run/netui-standby
-
-wan1_online() {
-	mwan3 interfaces 2>/dev/null | grep -q '^ *interface wan is online'
-}
-
-# An apply with rollback is waiting for its confirm (rpcd keeps the snapshot
-# until then): idling now restarts that radio's access points, which could
-# cut off the browser that has to confirm. Wait for it, at most 3 minutes.
-wait_for_confirm() {
-	i=0
-	while [ $i -lt 36 ] && [ -n "$(ls -A /var/run/rpcd/snapshot-files 2>/dev/null)" ]; do
-		sleep 5
-		i=$((i + 1))
-	done
-}
+. /usr/share/netui/repeater.sh
 
 # Call with the lock held.
 idle() {
-	[ -e "/sys/class/net/$dev" ] || return 0
-	phy=$(cat "/sys/class/net/$dev/phy80211/name" 2>/dev/null)
-	[ -n "$phy" ] || return 0
-	logger -t netui "WAN1 is online: the WiFi repeater goes idle"
-	echo "$phy" >"$STATE"
-	ubus call wpa_supplicant phy_set_state "{\"phy\":\"$phy\",\"stop\":true}"
-	ubus call hostapd apsta_state "{\"phy\":\"$phy\",\"up\":true}"
+	park "WAN1 is online: the WiFi repeater goes idle"
 }
 
-# Call with the lock held.
-wake() {
-	[ -s "$STATE" ] || return 0
-	phy=$(cat "$STATE")
-	rm -f "$STATE"
-	logger -t netui "WAN1 is offline: the WiFi repeater connects"
-	ubus call wpa_supplicant phy_set_state "{\"phy\":\"$phy\",\"stop\":false}"
+# Call with the lock held. $1: what to log. Parked as lost: the search's.
+standby_wake() {
+	if [ -s "$LOST" ]; then
+		touch "$SCAN"
+		return 0
+	fi
+	wake "$1"
 }
 
 case "$ACTION" in
@@ -82,7 +62,12 @@ connected)
 	;;
 disconnected | ifdown)
 	lock "$LOCK"
-	wake
+	standby_wake "WAN1 is offline: the WiFi repeater connects"
+	lock -u "$LOCK"
+	;;
+release)
+	lock "$LOCK"
+	standby_wake "standby is off: the WiFi repeater connects"
 	lock -u "$LOCK"
 	;;
 ifup)

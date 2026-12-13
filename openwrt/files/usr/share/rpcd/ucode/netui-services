@@ -199,9 +199,15 @@ methods.wan2 = {
 		const standby = c.get('wireless', 'wanb_sta', 'mode') == 'sta' && c.get('wireless', 'wanb_sta', 'netui_standby') == '1';
 		const phy = trim(readfile(STANDBY_STATE) ?? '');
 		if (!standby && phy) {
-			unlink(STANDBY_STATE);
-			if (match(phy, /^[A-Za-z0-9_.-]+$/))
-				system(`ubus call wpa_supplicant phy_set_state '{"phy":"${phy}","stop":false}' >/dev/null 2>&1`);
+			// The standby script wakes it, and repairs its radio's access points
+			// if they went off the air (it reads the phy from its state file).
+			if (access(STANDBY))
+				system(`ACTION=release INTERFACE=wanb /bin/sh ${STANDBY} </dev/null >/dev/null 2>&1`);
+			else {
+				unlink(STANDBY_STATE);
+				if (match(phy, /^[A-Za-z0-9_.-]+$/))
+					system(`ubus call wpa_supplicant phy_set_state '{"phy":"${phy}","stop":false}' >/dev/null 2>&1`);
+			}
 		} else if (standby && match(sta, /^[A-Za-z0-9_.-]+$/) && access(`/sys/class/net/${sta}`) &&
 		           (+readfile(`/sys/class/net/${sta}/flags`) & 1) && access(STANDBY))
 			system(`ACTION=ifup INTERFACE=wanb /bin/sh ${STANDBY} </dev/null >/dev/null 2>&1`);
