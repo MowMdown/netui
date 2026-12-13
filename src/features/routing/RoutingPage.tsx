@@ -45,7 +45,6 @@ import {
   Spinner,
   ToggleRow,
 } from '../../components/ui';
-import { Link } from 'wouter-preact';
 
 import { DohCard } from './Doh';
 import { forceDnsOps, forcedElsewhere, localNets, localServers, readForceDns, upstreamServers } from '../../model/forceDns';
