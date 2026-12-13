@@ -35,8 +35,9 @@ on() { [ -x "$BIN" ] && /etc/init.d/adguardhome enabled; }
 # is not running.
 agh_pid() { pidof AdGuardHome | cut -d' ' -f1; }
 
-# Something listens on UDP port 3053 (0BED in /proc/net/udp*): AdGuard is
-# serving DNS, not only starting. netui binds it to 0.0.0.0.
+# Something listens on UDP port 3053 (0BED): AdGuard is serving DNS, not only
+# starting. netui binds it to 0.0.0.0, which Go opens as one dual-stack socket
+# (:::3053), so it shows in /proc/net/udp6; udp covers an IPv4-only kernel.
 listening() {
 	grep -qE '^ *[0-9]+: [0-9A-F]+:0BED ' /proc/net/udp /proc/net/udp6 2>/dev/null
 }
