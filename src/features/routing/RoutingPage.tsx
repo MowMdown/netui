@@ -47,6 +47,7 @@ import {
 } from '../../components/ui';
 
 import { DohCard } from './Doh';
+import { ForkSlot } from '../../fork/slots';
 import { forceDnsOps, forcedElsewhere, localNets, localServers, readForceDns, upstreamServers } from '../../model/forceDns';
 import { normalizeDoh } from '../../model/doh';
 
@@ -620,7 +621,7 @@ function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfi
       </Field>
       {fw && (
         <ToggleRow
-          label="Force devices to use router DNS"
+          label="Force all devices to use the router's DNS"
           hint={
             force?.on && forceDns && force.missing.length
               ? `Not on ${force.missing.join(', ')} yet: apply to cover it.`
@@ -701,18 +702,7 @@ function DnsTab({ dhcp, fw, network }: { dhcp: UciConfig | undefined; fw?: UciCo
           </table>
         </div>
       </TableCard>
-      <Card
-        title="AdGuard Home"
-        actions={
-          <Link href="/settings/security/filtering" class="text-accent hover:underline">
-            Go to AdGuard Home
-          </Link>
-        }
-      >
-        <p class="text-xs text-muted">
-          Blocks ads and trackers for every device. Set it up in Firewall &amp; Security.
-        </p>
-      </Card>
+      <ForkSlot name="dns" />
       {dhcp && <DohCard dhcp={dhcp} />}
       {dhcp && <DnsSettingsCard dhcp={dhcp} fw={fw} network={network} />}
       {dhcp && sel === 'new' && <RecordForm records={records ?? []} dhcp={dhcp} onClose={() => setSel(null)} />}

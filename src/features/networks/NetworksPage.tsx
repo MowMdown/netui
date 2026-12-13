@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "preact/compat";
 import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { Link } from "wouter-preact";
@@ -20,7 +19,7 @@ import {
 } from "../../model/vlans";
 import { vlanColor } from "../../components/vlanStyle";
 import { GuestPortalCard } from "./GuestPortal";
-const NetbootCard = lazy(() => import("./Netboot").then((m) => ({ default: m.NetbootCard })));
+import { ForkSlot } from "../../fork/slots";
 import {
   attachedSubnets,
   moveDraft,
@@ -1154,13 +1153,7 @@ export function NetworksPage() {
           <GuestPortalCard networks={networks} />
         </div>
       )}
-      {dhcp.data && (
-        <div class="mt-4">
-          <Suspense fallback={null}>
-            <NetbootCard dhcp={dhcp.data} />
-          </Suspense>
-        </div>
-      )}
+      <ForkSlot name="networks" dhcp={dhcp.data} />
       {current && network.data && dhcp.data && (
         <NetworkForm
           key={current.id}

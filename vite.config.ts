@@ -35,7 +35,10 @@ const csp = (): Plugin => ({
 // common chunk that loads up front anyway and compresses worse (+2 KB).
 // A module missing here still works; it just loads with the entry.
 const LAZY =
-  /src\/(features\/(diagnostics|setup|system|vpn|routing|health|people|history|topology|insights|firewall)\/|features\/dashboard\/HealthBanner\.tsx|model\/(health|healthHooks|people|history|diagnostics|vpnClient|tailscale|tunnel|addons|backup|doh|routing|system|vpn|reconnect|forceDns|dnsLocal|offloadBypasses|bufferbloat|topologyUplinks|wanChoice|multiwanEdit)\.ts|api\/(diagnostics|tailscale|tunnel|backup)\.ts|lib\/ouiFull\.ts|components\/(AddonDialog|AddonsList)\.tsx|features\/networks\/ApPortsView\.tsx|features\/internet\/(SpeedTest|Offload|MultiWanDrawer|Wan2)\.tsx|features\/clients\/DeviceWan\.tsx|api\/ssh\.ts|model\/ssh\.ts|app\/searchIndex\.ts|model\/(access|accessHooks)\.ts|components\/(AccessDiagram|accessNodes)\.tsx|features\/clients\/AccessTab\.tsx|features\/networks\/Netboot\.tsx|model\/netboot\.ts|features\/firewall\/AdGuard\.tsx|(api|model)\/adguard\.ts)/;
+  /src\/(features\/(diagnostics|setup|system|vpn|routing|health|people|history|topology|insights|firewall)\/|features\/dashboard\/HealthBanner\.tsx|model\/(health|healthHooks|people|history|diagnostics|vpnClient|tailscale|tunnel|addons|backup|doh|routing|system|vpn|reconnect|forceDns|dnsLocal|offloadBypasses|bufferbloat|topologyUplinks|wanChoice|multiwanEdit)\.ts|api\/(diagnostics|tailscale|tunnel|backup)\.ts|lib\/ouiFull\.ts|components\/(AddonDialog|AddonsList)\.tsx|features\/networks\/ApPortsView\.tsx|features\/internet\/(SpeedTest|Offload|MultiWanDrawer|Wan2)\.tsx|features\/clients\/DeviceWan\.tsx|api\/ssh\.ts|model\/ssh\.ts|app\/searchIndex\.ts|model\/(access|accessHooks)\.ts|components\/(AccessDiagram|accessNodes)\.tsx|features\/clients\/AccessTab\.tsx)/;
+
+// The fork's lazy modules (src/fork/README.md), apart from upstream's list.
+const FORK_LAZY = /src\/(fork\/(addons|demo)\.ts|features\/networks\/Netboot\.tsx|model\/netboot\.ts|features\/firewall\/AdGuard\.tsx|(api|model)\/adguard\.ts)/;
 
 // The demo build's simulated router (src/demo and the fixtures it reads):
 // its own chunk, so the entry does not carry ~45 KB of fixtures.
@@ -70,7 +73,7 @@ export default defineConfig(({ mode }) => {
       // .txt: uhttpd serves it as text/plain, where .md would download.
       license: { fileName: 'licenses.txt' },
       rolldownOptions: {
-        output: { codeSplitting: { groups: [{ name: 'index', test: (id: string) => !LAZY.test(id) && !DEMO.test(id) }] } },
+        output: { codeSplitting: { groups: [{ name: 'index', test: (id: string) => !LAZY.test(id) && !FORK_LAZY.test(id) && !DEMO.test(id) }] } },
       },
     },
     test: {

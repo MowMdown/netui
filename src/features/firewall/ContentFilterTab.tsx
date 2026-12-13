@@ -1,5 +1,4 @@
 import { useMemo } from 'preact/hooks';
-import { lazy, Suspense } from 'preact/compat';
 import type { UciConfig } from '../../api/types';
 import { useApply } from '../../api/useApply';
 import { filterOps, normalizeFilters, RESOLVERS, type FilterLevel, type NetworkFilter } from '../../model/contentFilter';
@@ -7,10 +6,7 @@ import { networkLabel, type Subnet } from '../../model/network';
 import { Button, Card, Dot, Empty } from '../../components/ui';
 import { PLAN } from './shared';
 import { AdBlockingCard } from './AdBlocking';
-import { useUci } from '../../api/queries';
-
-// Lazy: the initial load carries this tab.
-const AdGuardCard = lazy(() => import('./AdGuard').then((m) => ({ default: m.AdGuardCard })));
+import { ForkSlot } from '../../fork/slots';
 
 const LEVELS: { value: FilterLevel; label: string }[] = [
   { value: 'none', label: 'None' },
@@ -37,15 +33,11 @@ export function ContentFilterTab({
     const { filterForceDnsOps } = await import('../../model/forceDns');
     void apply.start([...filterOps(f, level, { dhcp, fw, subnets }), ...filterForceDnsOps(fw, f.network, level !== 'none')], PLAN);
   };
-  // AdGuard Home replaces Ad blocking: its card only where it is installed.
-  const adblock = useUci('adblock-fast').data;
 
   return (
     <div class="space-y-4">
-      <Suspense fallback={null}>
-        <AdGuardCard />
-      </Suspense>
-      {adblock && <AdBlockingCard filtered={filters.some((f) => f.level !== 'none')} />}
+      <AdBlockingCard filtered={filters.some((f) => f.level !== 'none')} />
+      <ForkSlot name="filtering" />
       <Card title="Content Filtering" flush>
         <div class="space-y-2 px-4 pt-3 pb-1 text-xs text-muted">
           <p>

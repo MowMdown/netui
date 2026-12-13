@@ -1,6 +1,7 @@
 import type { AddonKey, PackagesJob, UciConfig } from '../api/types';
 import type { UciOp } from '../api/uci';
 import { removeTailscaleOps } from './tailscale';
+import { FORK_ADDONS } from '../fork/addons';
 
 // What each add-on is for, in the words the install dialog and the Add-ons
 // list use. Sizes are the storage each needs once installed (measured with
@@ -20,12 +21,6 @@ export interface AddonInfo {
 
 export const ADDONS: Record<AddonKey, AddonInfo> = {
   adblock: { label: 'Ad Blocking', description: 'Blocks ads and trackers for every device on the network.', mb: 1 },
-  adguard: {
-    label: 'AdGuard Home',
-    description: 'Blocks ads and trackers for every device, with its own filter lists and settings page.',
-    mb: 32,
-    note: 'Set it up afterwards in Firewall & Security, Ad Blocking & Filtering. Installed switched off.',
-  },
   portal: { label: 'Guest Portal', description: 'A sign-in page for a guest network. Installed switched off.', mb: 0.6 },
   multiwan: { label: 'Multi-WAN', description: 'A second internet connection for failover or load balancing.', mb: 1.7 },
   usage: { label: 'Usage History', description: 'Monthly usage per device and per application.', mb: 0.1 },
@@ -85,6 +80,7 @@ export const ADDONS: Record<AddonKey, AddonInfo> = {
     mb: 1.5,
     note: 'DNS and DHCP restart once: devices may not find sites for a few seconds.',
   },
+  ...FORK_ADDONS,
 };
 
 /**

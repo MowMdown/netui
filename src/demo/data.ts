@@ -16,6 +16,7 @@ import cloudflared from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.cloudfl
 import uhttpd from '../../test/fixtures/ubus/dl-wrx36/plain/uci.get.uhttpd.json';
 import usteer from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.usteer.json';
 import adblock from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.adblock-fast.json';
+import { FORK_INSTALLED } from '../fork/addons';
 import mwan3 from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
 import opennds from '../../test/fixtures/ubus/bench-v2/gateway.uci.get.opennds.json';
 
@@ -413,7 +414,7 @@ export const INSTALLED: Record<AddonKey, boolean> = {
   dnsfull: true,
   usbtether: false,
   usbpair: false,
-  adguard: false,
+  ...FORK_INSTALLED,
 };
 
 /** The UCI config each add-on brings. */

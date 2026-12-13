@@ -25,8 +25,6 @@ function stateOf(r: FakeRouter, mac: string): State {
   if (!m) states.set(r, (m = new Map()));
   let s = m.get(mac);
   if (!s) m.set(mac, (s = { status: structuredClone(idle) as PackagesStatus }));
-  // Newer than the recordings: offered, not installed.
-  s.status.addons.adguard ??= { installed: false };
   return s;
 }
 

@@ -3,7 +3,7 @@
 // says.
 
 import type { FakeReadHandler, FakeRouter } from '../fakeRouter';
-import type { AdguardStatus } from '../../src/api/types';
+import type { AdguardStatus } from '../../src/api/adguard';
 import recorded from '../fixtures/ubus/flint2/netui.adguard.status.json';
 import { hasAddon } from './packages';
 
