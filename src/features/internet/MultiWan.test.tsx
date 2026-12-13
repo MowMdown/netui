@@ -198,6 +198,16 @@ describe('multi-WAN', () => {
     expect(await within(c).findByText(/With its standard firewall mode, multi-WAN cannot switch connections/)).toBeTruthy();
   });
 
+  it('says nothing about Tailscale once it is in iptables mode', async () => {
+    seedPackages(router, '', { tailscale: true });
+    router.overrides.push((c) =>
+      c.object === 'netui.tailscale' && c.method === 'status' ? { installed: true, status: null, prefs: null, fw_mode: 'iptables' } : undefined,
+    );
+    const c = await card();
+    await within(c).findByRole('button', { name: 'Add WAN2' });
+    expect(within(c).queryByText(/standard firewall mode/)).toBeNull();
+  });
+
   it('says nothing about Tailscale without it', async () => {
     seedPackages(router, '', { tailscale: false });
     const c = await card();

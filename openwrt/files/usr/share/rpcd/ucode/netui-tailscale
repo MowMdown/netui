@@ -21,6 +21,7 @@
 'use strict';
 
 import { readfile, writefile, mkdir, access, unlink } from 'fs';
+import { cursor } from 'uci';
 
 const ts = require('netui.tailscale');
 const CLI = ts.CLI;
@@ -72,6 +73,8 @@ const methods = {
 				prefs: p.code == 0 ? public_prefs(parse(p.out)) : null,
 				error: s.code == 0 ? null : s.out,
 				loggingIn: loggingIn(),
+				// nftables (the package's default) or iptables: multi-WAN needs iptables.
+				fw_mode: cursor().get('tailscale', 'settings', 'fw_mode') ?? null,
 			};
 		}
 	},
