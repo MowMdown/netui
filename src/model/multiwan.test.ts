@@ -159,6 +159,9 @@ describe('multi-WAN', () => {
     expect(wan2State(m, false, false, true, false)).toBe('standby');
     expect(wan2State(m, false, false, false, true)).toBe('waking');
     expect(wan2State(m, true, false, true, true)).toBe('online');
+    // Parked by the router, its network gone: searching, unless idle on standby.
+    expect(wan2State(m, false, false, false, undefined, true)).toBe('searching');
+    expect(wan2State(m, false, false, true, undefined, true)).toBe('standby');
     // Left disabled by an earlier version that idled it in the config: an edit enables it again.
     on.wireless.wanb_sta!.disabled = '1';
     const again = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, standby: true, ssid: 'Cafe 2' }, ctx));

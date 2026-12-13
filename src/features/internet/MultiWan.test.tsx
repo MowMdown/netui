@@ -79,6 +79,22 @@ describe('multi-WAN', () => {
     expect(within(c).queryByText('No connection')).toBeNull();
   });
 
+  it('shows a repeater the router parked, its network not found, as Searching', async () => {
+    const r = router;
+    r.configs.network!.wanb = { '.name': 'wanb', '.type': 'interface', '.anonymous': false, '.index': 90, proto: 'dhcp' } as never;
+    r.configs.mwan3!.wanb!.enabled = '1';
+    // Enabled, no standby, and no client device: netui-repeater parked it.
+    r.configs.wireless = {
+      ...(r.configs.wireless ?? {}),
+      wanb_sta: { '.name': 'wanb_sta', '.type': 'wifi-iface', '.anonymous': false, '.index': 9, device: 'radio0', mode: 'sta', network: 'wanb', ssid: 'Cafe', encryption: 'none' },
+    } as never;
+    await card();
+    const w2 = (await screen.findByRole('heading', { name: 'Secondary (WAN2)' })).closest('section') as HTMLElement;
+    expect(await within(w2).findByText('Searching')).toBeTruthy();
+    expect(within(w2).getByText('Looking for the network')).toBeTruthy();
+    expect(within(w2).getByText(/“Cafe” is not found\. Your WiFi stays on/)).toBeTruthy();
+  });
+
   it('shows WAN2 in a status card like WAN1, with Edit opening the multi-WAN editor', async () => {
     const r = router;
     r.configs.network!.wanb = { '.name': 'wanb', '.type': 'interface', '.anonymous': false, '.index': 90, proto: 'dhcp', device: 'eth4' } as never;
