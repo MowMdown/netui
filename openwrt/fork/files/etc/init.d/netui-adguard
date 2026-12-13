@@ -1,5 +1,5 @@
 #!/bin/sh /etc/rc.common
-# Sends devices' DNS to AdGuard Home while it answers, and straight to the
+# Sends devices' DNS to AdGuard Home while it runs, and straight to the
 # router's DNS when it does not (/usr/libexec/netui/adguard). Runs while
 # AdGuard Home is enabled; netui.adguard service starts and stops it with it.
 # A change in the router's DNS settings (dhcp) updates the router rule in

@@ -1,7 +1,7 @@
 // netui.adguard: AdGuard Home (OpenWrt's adguardhome package) in front of the
 // router's DNS. AdGuard answers on port 3053; the netui-adguard service
 // (/usr/libexec/netui/adguard) redirects devices' DNS to it while it is on and
-// answers. Set up by netui, it asks the router's dnsmasq (127.0.0.1:53) for
+// running. Set up by netui, it asks the router's dnsmasq (127.0.0.1:53) for
 // everything. With other upstream servers chosen in AdGuard (DNS over HTTPS,
 // say), netui adds one rule that still sends what only dnsmasq can answer to
 // it: local names, DNS records, per-domain DNS servers (a VPN's DNS for its
@@ -57,8 +57,9 @@ const DNS_KEYS = {
 const RULE = /^\[\/.*\/\]127\.0\.0\.1:53$/;
 const DOMAIN = /^[a-z0-9_-]+(\.[a-z0-9_-]+)*$/;
 
-// The service's checks (every 5 s), left out of the query log and statistics
-// (their ignored lists only apply with ignored_enabled on).
+// Earlier versions' DNS checks, left out of the query log and statistics
+// (their ignored lists only apply with ignored_enabled on). The service no
+// longer sends them; the entry stays so configs netui wrote keep their shape.
 const IGNORED = '\'||netui-check.example.com^\'';
 
 function conf_file() {
@@ -376,7 +377,7 @@ const methods = {
 				web_port: port ? +port[1] : WEB,
 				dns: c?.dns?.port ? `${join(',', type(hosts) == 'array' ? hosts : [hosts])}:${c.dns.port}` : null,
 				ready: ready(c),
-				// active: devices' DNS goes to AdGuard; fallback: it does not answer.
+				// active: devices' DNS goes to AdGuard; fallback: it is not running.
 				state: enabled ? trim(readfile(STATE) ?? 'fallback') : 'off',
 				users: map(c?.users ?? [], (u) => {
 					const s = login_of(u.name);

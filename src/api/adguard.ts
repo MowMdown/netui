@@ -18,7 +18,7 @@ export interface AdguardStatus {
   dns: string | null;
   /** Set up for netui: DNS on port 3053, the router's DNS as its upstream. */
   ready: boolean;
-  /** active: devices' DNS goes to it; fallback: it does not answer, devices use the router's DNS; off: not switched on. */
+  /** active: devices' DNS goes to it; fallback: it is not running, devices use the router's DNS; off: not switched on. */
   state: 'active' | 'fallback' | 'off';
   /** Its logins, and whether netui has the same one (read-only). */
   users: { name: string; netui: boolean }[];

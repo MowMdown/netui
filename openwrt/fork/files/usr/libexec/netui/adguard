@@ -5,11 +5,11 @@
 # the device's address, so AdGuard shows each device, not the router. AdGuard
 # asks the router's dnsmasq (127.0.0.1:53) in turn, so local names, DNS
 # records, the VPN's chosen sites and the upstream servers work as before.
-# While AdGuard does not answer, the redirect is gone and devices reach dnsmasq
-# directly, until AdGuard answers again.
+# While AdGuard is not running, the redirect is gone and devices reach dnsmasq
+# directly, until it runs again.
 #
 #   adguard watch   the check loop (netui-adguard service)
-#   adguard check   exit 0 if AdGuard Home answers DNS
+#   adguard check   exit 0 if AdGuard Home runs and listens on its DNS port
 #   adguard off     remove the redirect
 #
 # On while AdGuard Home is enabled (its init script). With netui's Force DNS
@@ -24,26 +24,31 @@ PORT=3053
 BIN=/usr/bin/AdGuardHome
 RULES=/var/run/netui-adguard.nft
 STATE=/var/run/netui-adguard.state
-INTERVAL=${NETUI_AGH_INTERVAL:-5}
+INTERVAL=${NETUI_AGH_INTERVAL:-2}
 # Content Filtering (model/contentFilter): devices keep these.
 FILTER4='1.1.1.2, 1.0.0.2, 1.1.1.3, 1.0.0.3'
 FILTER6='2606:4700:4700::1112, 2606:4700:4700::1002, 2606:4700:4700::1113, 2606:4700:4700::1003'
 
 on() { [ -x "$BIN" ] && /etc/init.d/adguardhome enabled; }
 
-# A random name, so never cached: any answer (example.com answers "no such
-# record"; NXDOMAIN counts too) means AdGuard reached its upstream. A timeout,
-# SERVFAIL or REFUSED does not. AdGuard leaves netui-check.example.com out of
-# its query log and statistics (netui.adguard sets that up).
+# AdGuard's process, as netui.adguard status finds it (pidof). Empty when it
+# is not running.
+agh_pid() { pidof AdGuardHome | cut -d' ' -f1; }
+
+# Something listens on UDP port 3053 (0BED in /proc/net/udp*): AdGuard is
+# serving DNS, not only starting. netui binds it to 0.0.0.0.
+listening() {
+	grep -qE '^ *[0-9]+: [0-9A-F]+:0BED ' /proc/net/udp /proc/net/udp6 2>/dev/null
+}
+
+# No DNS lookups: the process and its socket only. PID is kept between ticks
+# so a running AdGuard costs one kill -0 (a shell builtin) and one grep.
+pid=
 check() {
-	name="$(tr -dc a-z0-9 </dev/urandom | head -c 10).netui-check.example.com"
-	out=$(nslookup -type=a -port=$PORT -timeout=2 -retry=1 "$name" 127.0.0.1 2>&1)
-	case "$out" in
-	*NXDOMAIN*) return 0 ;;
-	*SERVFAIL* | *REFUSED* | *"timed out"* | *[Rr]efused*) return 1 ;;
-	*"Non-authoritative answer"* | *"Address: "*) return 0 ;;
-	esac
-	return 1
+	if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+		pid=$(agh_pid)
+	fi
+	[ -n "$pid" ] && listening
 }
 
 # "br-lan", "br-guest": the local zones' devices, for an nft set.
@@ -115,29 +120,25 @@ state() { # active | fallback
 	[ "$1" = "$(cat "$STATE" 2>/dev/null)" ] && return
 	echo "$1" >"$STATE"
 	if [ "$1" = active ]; then
-		logger -t netui-adguard "AdGuard Home answers: devices' DNS goes through it"
+		logger -t netui-adguard "AdGuard Home is running: devices' DNS goes through it"
 	else
-		logger -t netui-adguard "AdGuard Home does not answer: devices use the router's DNS directly"
+		logger -t netui-adguard "AdGuard Home is not running: devices use the router's DNS directly"
 	fi
 }
 
 case "$1" in
 watch)
-	fails=0 up=0 tick=0
+	tick=0
+	[ "$INTERVAL" -ge 1 ] 2>/dev/null || INTERVAL=2
+	every=$((60 / INTERVAL))
+	[ "$every" -ge 1 ] || every=1
 	while on; do
 		# About once a minute: the router rule in AdGuard's upstream servers
 		# (netui.adguard sync), in case it was edited there.
-		[ $((tick % 12)) = 0 ] && ubus -t 60 call netui.adguard sync >/dev/null 2>&1
+		[ $((tick % every)) = 0 ] && ubus -t 60 call netui.adguard sync >/dev/null 2>&1
 		tick=$((tick + 1))
+		# A gone process is certain, so it switches at once: no second miss.
 		if check; then
-			fails=0
-			up=1
-		else
-			fails=$((fails + 1))
-			# Two misses in a row: one lost packet does not switch.
-			[ "$fails" -ge 2 ] && up=0
-		fi
-		if [ "$up" = 1 ]; then
 			redirect_on
 			state active
 		else

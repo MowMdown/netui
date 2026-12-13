@@ -202,7 +202,7 @@ function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdgu
       {s.state === 'fallback' && (
         <div class="pb-2">
           <Banner tone="warn" role="status">
-            AdGuard Home isn’t answering. Using the router’s DNS for now.
+            AdGuard Home isn’t running. Using the router’s DNS for now.
           </Banner>
         </div>
       )}

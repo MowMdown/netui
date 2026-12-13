@@ -65,12 +65,12 @@ describe('AdGuard Home', () => {
     await waitFor(() => expect(router.calls).toContainEqual(expect.objectContaining({ object: 'netui.adguard', method: 'adopt' })));
   });
 
-  it('says when it does not answer and the router’s DNS is in use', async () => {
+  it('says when it is not running and the router’s DNS is in use', async () => {
     resetRouter();
     seedPackages(router, '', { adguard: true });
     seedAdguard(router, { configured: true, running: false, enabled: true, users: [] });
     const c = await card();
-    expect((await within(c).findByRole('status')).textContent).toMatch(/isn’t answering. Using the router’s DNS for now/);
+    expect((await within(c).findByRole('status')).textContent).toMatch(/isn’t running. Using the router’s DNS for now/);
   });
 
   it('offers to add a login made in AdGuard Home to netui', async () => {
