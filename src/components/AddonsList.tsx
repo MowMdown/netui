@@ -6,8 +6,11 @@ import { ADDONS } from '../model/addons';
 import { AddonDialog } from './AddonDialog';
 import { Button, Pill, Spinner } from './ui';
 
-/** Never offered for removal: WiFi (mesh), DNS and DHCP (dnsfull) or netui's own access (https) would break. */
-const KEEP: AddonKey[] = ['mesh', 'https', 'dnsfull'];
+/**
+ * Never offered for removal: WiFi (mesh), DNS and DHCP (dnsfull) or netui's
+ * own access (https) would break; USB adapters may use the tethering drivers.
+ */
+const KEEP: AddonKey[] = ['mesh', 'https', 'dnsfull', 'usbtether'];
 
 /**
  * Every optional feature and whether its package is installed, with Install
@@ -28,10 +31,7 @@ export function AddonsList({ mac, where, only }: { mac?: string; where?: string;
       </p>
     );
   if (!status.data) return <Spinner />;
-  // AdGuard Home replaces Ad blocking: offered only where it is already installed.
-  const keys = (only ?? (Object.keys(ADDONS) as AddonKey[])).filter(
-    (k) => status.data!.addons[k] && (k !== 'adblock' || status.data!.addons[k]?.installed),
-  );
+  const keys = (only ?? (Object.keys(ADDONS) as AddonKey[])).filter((k) => status.data!.addons[k]);
   return (
     <>
       <ul class="divide-y divide-line" aria-label="Add-ons">

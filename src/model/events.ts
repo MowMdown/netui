@@ -101,6 +101,19 @@ export function syslogSeverity(priority: number): Severity {
   return s <= 3 ? 'error' : s === 4 ? 'warning' : s === 7 ? 'debug' : 'info';
 }
 
+/**
+ * Programs that write every line to stderr, which procd logs at "err": their
+ * level says nothing, so only a line that reads like a failure counts as one.
+ */
+const STDERR_LOGGERS = new Set(['tailscaled', 'cloudflared']);
+const FAILURE = /\b(error|errors|fail|failed|failure|fatal|panic|denied|refused|unable|cannot|can't|timed? ?out)\b/i;
+
+function rawSeverity(process: string, text: string, priority: number): Severity {
+  const s = syslogSeverity(priority);
+  if (s === 'error' && STDERR_LOGGERS.has(process) && !FAILURE.test(text)) return 'info';
+  return s;
+}
+
 export function syslogLevel(priority: number): string {
   return `${FACILITY[priority >> 3] ?? 'unknown'}.${LEVEL[priority & 7]}`;
 }
@@ -258,7 +271,7 @@ const netifd: Rule = (text, r, ctx) => {
     const [, iface, state] = m;
     const up = state === 'up';
     if (r.wan(iface!)) {
-      const which = /6$/.test(iface!) ? ' (IPv6)' : iface === 'wan' ? '' : ` (${iface})`;
+      const which = /6$/.test(iface!) ? ' (IPv6)' : iface === 'wan' ? '' : ` (${networkLabel(iface!)})`;
       return {
         category: 'internet',
         severity: up ? 'info' : 'warning',
@@ -299,13 +312,13 @@ const dropbear: Rule = (text, r) => {
   let m = /^(?:(?:Password|Pubkey) auth|Auth) succeeded (with blank password )?for '([^']+)'.* from (\S+)$/.exec(text);
   if (m) {
     const ip = stripPort(m[3]!);
-    const user = m[2] === 'root' ? '' : `, ${m[2]}`;
+    const user = m[2] === 'root' ? '' : ` as ${m[2]}`;
     const blank = !!m[1];
     return {
       category: 'admin',
       severity: blank ? 'warning' : 'info',
       kind: 'admin-login',
-      parts: ['Admin login from ', ...r.host(ip), ` (SSH${user}${blank ? ', no password set' : ''})`],
+      parts: ['Admin login over SSH from ', ...r.host(ip), `${user}${blank ? ', with no password set' : ''}`],
       ip,
       important: true,
     };
@@ -317,7 +330,7 @@ const dropbear: Rule = (text, r) => {
       category: 'admin',
       severity: 'warning',
       kind: 'admin-login-failed',
-      parts: ['Failed admin login from ', ...r.host(ip), m[1] ? ` (SSH, ${m[1]})` : ' (SSH, unknown user)'],
+      parts: ['Failed admin login over SSH from ', ...r.host(ip), m[1] ? ` as ${m[1]}` : ', unknown user'],
       ip,
       important: true,
     };
@@ -331,12 +344,12 @@ const luci: Rule = (text, r) => {
   if (!m) return undefined;
   const ok = m[1] === 'accepted';
   const ip = m[3]!;
-  const user = m[2] === 'root' ? '' : `, ${m[2]}`;
+  const user = m[2] === 'root' ? '' : ` as ${m[2]}`;
   return {
     category: 'admin',
     severity: ok ? 'info' : 'warning',
     kind: ok ? 'admin-login' : 'admin-login-failed',
-    parts: [ok ? 'Admin login from ' : 'Failed admin login from ', ...r.host(ip), ` (LuCI${user})`],
+    parts: [ok ? 'Admin login to LuCI from ' : 'Failed admin login to LuCI from ', ...r.host(ip), user],
     ip,
     important: true,
   };
@@ -412,7 +425,7 @@ export function parseEvents(entries: LogEntry[], ctx: EventContext = {}): NetEve
       out.push({
         ...base,
         category: 'system',
-        severity: syslogSeverity(e.priority),
+        severity: rawSeverity(process, text, e.priority),
         kind: 'raw',
         parts: [shown],
         text: shown,

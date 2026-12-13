@@ -31,11 +31,9 @@ export function topoVpn(c: VpnClient | undefined, name: (ip: string) => string):
   const carries =
     c.mode === 'all'
       ? 'All internet traffic, every device and the router'
-      : c.mode === 'sites'
-        ? `${count(c.sites.length, 'site', 'sites')}: ${some(c.sites)}`
-        : c.devices.length
-          ? `${count(c.devices.length, 'device', 'devices')}: ${some(c.devices.map(name))}`
-          : 'No devices chosen';
+      : c.devices.length
+        ? `${count(c.devices.length, 'device', 'devices')}: ${some(c.devices.map(name))}`
+        : 'No devices chosen';
   const skipped = c.skip.length ? `, and ${count(c.skip.length, 'site or address', 'sites or addresses')} that skip the VPN` : '';
   const rest =
     c.mode === 'all'

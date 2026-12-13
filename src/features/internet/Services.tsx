@@ -25,22 +25,7 @@ import { IconGlobe, IconPlus, IconTrash } from '../../components/icons';
 import { Banner, Button, Card, Dot, Empty, Field, FormSection, Pill, Spinner, ToggleRow } from '../../components/ui';
 import { PLAN, Secret } from './Wan';
 import { HwOffloadWarning } from './OffloadWarning';
-
-/** Reset / Apply for an inline card form, shown once it is edited. */
-export function SaveRow({ dirty, valid, onReset, onApply }: { dirty: boolean; valid: boolean; onReset: () => void; onApply: () => void }) {
-  const apply = useApply();
-  if (!dirty) return null;
-  return (
-    <div class="flex justify-end gap-2 border-t border-line pt-3">
-      <Button onClick={onReset} disabled={apply.busy}>
-        Reset
-      </Button>
-      <Button variant="primary" onClick={onApply} disabled={apply.busy || !valid}>
-        Apply Changes
-      </Button>
-    </div>
-  );
-}
+import { SaveRow } from '../../components/SaveRow';
 
 function Mbps({ label, value, error, onInput }: { label: string; value: string; error?: string; onInput: (v: string) => void }) {
   return (
@@ -70,7 +55,8 @@ export interface SqmWan2 {
   l3: string;
 }
 
-export function SqmCard({ cfg, wanL3, fw, wan2 }: { cfg: UciConfig; wanL3: string; fw?: UciConfig; wan2?: SqmWan2 }) {
+/** `wan2`: undefined while unknown (multi-WAN still loading): its queue is then left as it is. */
+export function SqmCard({ cfg, wanL3, fw, wan2 }: { cfg: UciConfig; wanL3: string; fw?: UciConfig; wan2?: SqmWan2 | null }) {
   const apply = useApply();
   const q = useMemo(() => normalizeSqm(cfg, wanL3), [cfg, wanL3]);
   const source = useMemo(() => ({ ...sqmDraft(q), ...sqmWan2Draft(cfg) }), [q, cfg]);
@@ -81,7 +67,7 @@ export function SqmCard({ cfg, wanL3, fw, wan2 }: { cfg: UciConfig; wanL3: strin
   return (
     <Card title="Smart Queues">
       <ToggleRow
-        label="Smart Queues"
+        label="Use Smart Queues"
         badge={<HwOffloadWarning fw={fw} />}
         hint="Keeps latency low while the line is busy by shaping traffic just below its speed. Set the limits to about 90% of a measured speed test."
         checked={draft.enabled}
@@ -109,7 +95,7 @@ export function SqmCard({ cfg, wanL3, fw, wan2 }: { cfg: UciConfig; wanL3: strin
         dirty={dirty || (!!misplaced && draft.enabled)}
         valid={Object.keys(errors).length === 0}
         onReset={reset}
-        onApply={() => void apply.start([...sqmOps(draft, q, cfg, wanL3), ...(wan2 ? sqmWan2Ops(draft.enabled, draft, cfg, wan2.l3) : dropSqmWan2(cfg))], PLAN)}
+        onApply={() => void apply.start([...sqmOps(draft, q, cfg, wanL3), ...(wan2 ? sqmWan2Ops(draft.enabled, draft, cfg, wan2.l3) : wan2 === null ? dropSqmWan2(cfg) : [])], PLAN)}
       />
     </Card>
   );
@@ -154,7 +140,7 @@ export function UpnpCard({ cfg }: { cfg: UciConfig }) {
     <Card title="UPnP" flush>
       <div class="px-4 pb-1">
         <ToggleRow
-          label="UPnP"
+          label="Enabled"
           hint="Lets games, consoles and other devices open ports on the router automatically."
           checked={draft.enabled}
           onChange={(enabled) => update({ enabled })}
@@ -181,7 +167,7 @@ export function UpnpCard({ cfg }: { cfg: UciConfig }) {
       </div>
       {u.enabled && (
         <div class="border-t border-line">
-          <h3 class="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Active port mappings</h3>
+          <h3 class="px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Active Port Mappings</h3>
           {status.isPending ? (
             <div class="flex justify-center py-6">
               <Spinner />
@@ -291,7 +277,7 @@ function DdnsDrawer({
 
   return (
     <Drawer
-      title={svc ? svc.section : 'Create Dynamic DNS'}
+      title={svc ? svc.section : 'Add Dynamic DNS'}
       subtitle={svc && !svc.placeholder ? svc.hostname : undefined}
       icon={<IconGlobe size={20} />}
       onClose={onClose}
@@ -403,7 +389,7 @@ export function DdnsCard({ cfg, wan, wan6 }: { cfg: UciConfig; wan: string; wan6
       flush
       actions={
         <Button variant="primary" onClick={() => setSel('new')}>
-          <IconPlus size={14} /> Create New
+          <IconPlus size={14} /> Add Dynamic DNS
         </Button>
       }
     >

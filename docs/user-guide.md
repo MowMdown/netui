@@ -116,7 +116,7 @@ Open a browser and go to **https://192.168.1.1/netui/**. The first time, the
 browser warns about the router's certificate: the router made it itself, which
 is normal for a home router, so accept it. (If that address does not answer,
 your router has no HTTPS yet: use **http://192.168.1.1/netui/** and add it
-under **Settings → System → Secure access**.) Sign in as `netui` with the
+under **Settings → System → Secure Access**.) Sign in as `netui` with the
 password you just chose.
 
 ![The dashboard](screenshots/dashboard.png)
@@ -132,6 +132,12 @@ The bar on the left (along the bottom on a phone) has the main sections:
 | **Insights** | WiFi channels and neighboring networks, traffic, and usage history. |
 | **System Log** | What happened on the router, in plain events. |
 | **Settings** | Everything you can change, in tabs: WiFi, Networks, Ports, Internet, Firewall & Security, VPN, Routing & DNS, System, Diagnostics. |
+
+The Dashboard's internet graph shows the last 10 minutes. netui only asks the
+router for new figures while its page is open and in front, so it does not
+keep a forgotten tab busy. The router keeps counting meanwhile, so for the
+time the page was in the background the graph draws the exact average over
+that time, as a flat stretch, and carries on from there.
 
 **A brand-new router?** The Dashboard then says *Your router is not set up
 yet* and offers **Set Up**: a few short steps to turn the WiFi on with a name
@@ -156,7 +162,7 @@ Every setting that changes how your network works goes through the same
 three steps, so a mistake can never cut you off for good:
 
 1. You change something and click **Apply Changes**.
-2. netui shows **Review changes**: exactly what will change. Check it and
+2. netui shows **Review Changes**: exactly what will change. Check it and
    click **Apply Changes** again (or **Discard**).
 3. The router makes the change with a **30-second safety timer**. netui then
    checks that it can still reach the router and confirms. If it cannot (say
@@ -207,23 +213,51 @@ put it back as netui left it. The router keeps about the last 100 changes.
   provider for a public IPv4 address, put the other router in bridge mode, or
   use Tailscale or Cloudflare Tunnel ([section 11](#11-reaching-home-from-away-vpn)),
   which work without one.
-- **Speed test.** Click **Run speed test** to measure your internet speed from
+- **Speed Test.** Click **Run Speed Test** to measure your internet speed from
   the router itself, without WiFi getting in the way. It takes about 40
   seconds. It also grades **bufferbloat** (A+ to F): how much ping rises
-  while the line is busy. A C or worse means Smart Queues will help. (An
-  add-on.)
+  while the line is busy (F if ping goes unanswered). A C or worse means
+  Smart Queues will help; if Smart Queues is already on, lower its limits a
+  little and test again. (An add-on.)
 - **Smart Queues** keep video calls and games smooth while someone downloads
   something big. Enter your connection's real speeds (run a speed test first)
   and turn it on. (An add-on.)
-- **A second internet connection (Multi-WAN).** If you have a second
-  connection (say a 4G/5G router as a backup), plug it into a free port on
-  your router and click **Add WAN2** under **Multi-WAN**. Choose:
+- **Acceleration** lets the router move established connections faster and
+  with less work. **Software** suits most routers, and Smart Queues and
+  speed limits keep working. **Hardware** is fastest, but only on routers
+  whose network chip supports it (others use software instead), and traffic
+  the chip moves skips Smart Queues and speed limits. With either, pausing a
+  person blocks new connections, but ones already open last until they
+  close. Not shown on an access point.
+- **A second internet connection (Multi-WAN).** Click **Add WAN2** under
+  **Multi-WAN** and choose where it comes from:
+  - **Ethernet port**: a second modem or a 4G/5G router plugged into a free
+    port.
+  - **WiFi (repeater)**: the router joins another WiFi network, like a phone
+    hotspot or a café's WiFi. Pick it from the list of nearby networks. The
+    radio it uses moves its own WiFi to that network's channel; netui warns
+    you if that radio also carries the mesh to your access points.
+  - **USB tethering**: a phone or mobile hotspot plugged into the router's
+    USB port, with USB tethering turned on. It connects by itself whenever
+    it is plugged in. The drivers are an add-on (about 0.2 MB); phones that
+    ask you to trust the router need the pairing add-on too (about 7.5 MB).
+
+  Then choose:
   - **Failover**: everything uses your main connection; the second takes
     over only when the main one stops working, and hands back when it
-    recovers.
+    recovers. A WiFi repeater can **Stay idle while WAN1 works**: it
+    connects only while WAN1 is down, so a phone hotspot is not used until
+    it is needed. Switching takes about a minute, and the WiFi on that radio
+    restarts briefly each time.
   - **Load balance**: both connections are used at once.
 
-  (An add-on.)
+  A WAN2 card then shows its state, address and speed, and Smart Queues
+  gets separate limits for WAN2. To send one device out a particular
+  connection, open it under **Client Devices** and choose its **Internet
+  connection** (see [Your devices](#8-your-devices)). With Tailscale
+  installed, multi-WAN cannot switch connections while Tailscale uses its
+  standard firewall mode; the Multi-WAN card says how to change it over
+  ssh. (An add-on.)
 
 **Add-ons.** Some features need an extra piece of software on the router.
 Where one is missing, its card says what the feature does and shows an
@@ -245,7 +279,7 @@ on the router. Nothing switches on by itself just because it was installed.
 **Name (SSID)** or **Password**, and apply. Devices that were connected have
 to join again with the new password.
 
-**Create a WiFi network:** click **Create New**, give it a name and a
+**Create a WiFi network:** click **Add WiFi Network**, give it a name and a
 password, and choose which network its devices join (normally *LAN*).
 
 **Good choices for most homes:**
@@ -263,7 +297,7 @@ less crowded channel.
 **WiFi schedule** turns WiFi off at night, for example. (An
 add-on.)
 
-**Client steering** (needs `usteer`) moves devices to the best band and the
+**Client Steering** (needs `usteer`) moves devices to the best band and the
 nearest access point.
 
 ## 7. A guest network
@@ -271,14 +305,14 @@ nearest access point.
 Visitors should be able to use your internet without seeing your computers,
 printers and cameras. That takes two steps, and an optional third.
 
-1. **Create the network.** **Settings → Networks → Create New Network.** Name
+1. **Create the network.** **Settings → Networks → Add Network.** Name
    it `guest` and set **Access** to **Isolated**: devices on it can reach the
    internet, but not your own network or each other. Apply.
-2. **Give it WiFi.** **Settings → WiFi → Create New.** Name it, for example,
+2. **Give it WiFi.** **Settings → WiFi → Add WiFi Network.** Name it, for example,
    "Smith Guests", give it a password, turn on **Guest network** and choose the
    `guest` network. Apply.
 3. **Optional: a sign-in page.** Like hotel WiFi, guests then see a page
-   before they get internet. **Settings → Networks → Guest portal:** turn on
+   before they get internet. **Settings → Networks → Guest Portal:** turn on
    **Show guests a sign-in page**, choose the `guest` network, give the page a
    name, and choose how long a sign-in lasts and how fast each guest may go.
    The **Guests** list shows who is signed in; you can let someone in or sign
@@ -316,6 +350,12 @@ Click a device to:
   list.
 - **Block** it: it can no longer reach the internet or your network until you
   unblock it (under **Firewall & Security → Blocked Devices**).
+- **Choose its internet connection** (with a second connection set up, see
+  [Your internet connection](#5-your-internet-connection)): **Automatic**
+  follows the multi-WAN mode; **WAN1** or **WAN2** prefers that connection
+  and moves to the other while it is down; **WAN1 only** or **WAN2 only**
+  never moves. A device sent to WAN2 first gets no IPv6 to the internet,
+  since IPv6 runs over WAN1 only.
 
 ### People
 
@@ -340,7 +380,60 @@ your WiFi keeps it as long as it does not forget the network.
 
 **Settings → Firewall & Security.**
 
-**Ad blocking** (tab *Ad Blocking & Filtering*) blocks ads, trackers and
+**Access Map** (the last tab) shows who can reach what. Pick a network or a
+device: what can reach it is on the left, what it can reach is on the right.
+
+![The Access Map for a home server: open to the internet on one port, closed to the other networks](screenshots/access-map.png)
+
+Arrows point the way a connection starts; replies always come back. A thick
+line means everything, a thin one some services (named, like *DNS, DHCP* or
+*Port 22*), orange means open to the internet, and grey dashes mean blocked.
+Click an arrow for the rules behind it, with a button to the tab where each
+one is changed. Devices on the same network reach each other directly, past
+the firewall: the map shows them as *Other … devices*, *Not filtered*. With
+WiFi client isolation on, devices on the same WiFi band of one router are kept
+apart (wired devices, the other band and other access points still get
+through), and the map counts how many can still reach the device.
+
+For a network, **Checks** compares the firewall with what the network is for:
+*Trusted*, *Isolated servers* (a "DMZ": your other networks can manage the
+servers, the internet reaches only the ports you forwarded, and the servers
+cannot reach back), *Guests* (internet only), *Work* (internet only, and
+closed both ways: nothing at home reaches it either), *Kids* (the family
+content filter on, with plain DNS to other servers blocked), *Smart home*
+(trusted networks control the devices; they cannot reach back), *No internet*
+(cameras and anything that should work inside the house only) and, for a VPN
+server's network, *Remote access* (what someone on the VPN gets). Nothing
+is checked until you choose, and nothing is assumed from a network's name.
+The same goes for which of your other networks count as trusted: only the
+ones you marked. A gap, such as a server
+network that can open the router's settings page, comes with a button that
+closes it, through the usual review. Ports open to anyone that attackers try
+first (remote desktop, file sharing, databases) are pointed out, and so are
+port forwards that never apply because an earlier one takes the port.
+
+Below the map, **Who Can Start Connections** lists every network against
+every other. With many networks, ones that behave exactly alike fold into one
+row (*Lab ×3*); click it to unfold. Where something depends on what netui
+cannot read (an address list filled while the router runs, a hand-written
+firewall file), the map says **Can't tell** rather than guessing "blocked".
+A device's panel under **Client Devices** has the same view on its
+**Access** tab.
+
+The map is read from the firewall's configuration, the way the firewall
+itself evaluates it; it does not watch traffic. It also counts what netui
+knows from elsewhere: ports a device opened for itself (UPnP), a pause or
+bedtime under People, WiFi isolation, a sign-in portal. A rule that opens
+something from the internet without a port forward (OpenWrt ships one for VPN
+passthrough) is shown as open over IPv6 only. Rules other programs hand the
+firewall (an ad blocker that sends all DNS to the router and blocks encrypted
+DNS, for example) are counted too, marked as added by that program. What it
+cannot see is listed at the bottom of the tab under **What This Map Does Not
+See**: hand-written firewall files, a tunnel service publishing devices from
+its own account, and the like. With such rules loaded, no check is marked as
+passed.
+
+**Ad Blocking** (tab *Ad Blocking & Filtering*) blocks ads, trackers and
 known bad sites for every device in the house, including smart TVs and
 phones, without installing anything on them. Turn on **Block ads and
 trackers**, keep the suggested list, and apply; the lists download in about a
@@ -362,6 +455,19 @@ asks for, and give that device a fixed address first (see
 and that no port forward or router service already uses, to one device. Some
 game consoles want this. That device is then fully exposed to the internet:
 use it only for something that needs it, and give it a fixed address first.
+
+**Local DNS records** (**Settings → Routing & DNS → DNS**) give a device a
+name every device on your networks can use, like `nas.lan`. A host name like
+`*.home.lan` covers `home.lan` and every name under it, which helps when one
+device serves several sites.
+
+**Force all devices to use the router's DNS** (same tab, under DNS settings)
+answers DNS that devices send to any other server from the router, so local
+names, ad blocking and the VPN service's chosen sites hold for devices that
+were set to their own DNS server too. Encrypted DNS (DoT, DoH) and VPNs on
+the device are not caught, and networks with Content Filtering keep their
+filtering servers. If ad blocking or DNS over HTTPS already does this, netui
+says so.
 
 **DNS over HTTPS** (**Settings → Routing & DNS → DNS**) encrypts the router's
 name lookups ("where is example.com?"), so your internet provider can no
@@ -397,7 +503,7 @@ from your main router, so you set everything up in one place.
 2. **Plug it in.** Connect any of its ports to a LAN port of your main router
    with a cable.
 3. **Adopt it.** Open **Devices** in netui. After a few seconds it appears
-   under **Ready to adopt**. Click **Adopt**, give it a name ("Upstairs"), and
+   under **Ready to Adopt**. Click **Adopt**, give it a name ("Upstairs"), and
    enter its current root password. It restarts its network and then
    broadcasts your WiFi networks. Not there after a minute? Click **Scan
    again**: a device that did not answer the first time is otherwise checked
@@ -415,7 +521,7 @@ The main router talks to an access point over an encrypted connection that
 only that access point can answer, set up with a secret the two share since
 adoption. Another device on your network cannot pose as it or read what passes
 between them. An access point without HTTPS says so in its panel (install
-**Secure access (HTTPS)** among its add-ons), and one with an older
+**Secure Access (HTTPS)** among its add-ons), and one with an older
 `netui-agent` asks for the current one.
 
 ![An access point's panel](screenshots/access-point.png)
@@ -437,7 +543,7 @@ The first time netui carries these networks to an access point, the access
 point restarts its network for a few seconds and may get a new address from
 the main router.
 
-**Finding an access point again.** On its panel, **Keep this address** makes
+**Finding an access point again.** On its panel, **Keep This Address** makes
 the main router always give it the same address (a reservation, like the one
 for any device under **Client Devices**). Its name works too: an access point
 named "Upstairs" answers at `Upstairs.lan`, so `ssh root@Upstairs.lan` reaches
@@ -481,7 +587,7 @@ To manage it fully later, Forget it and adopt it again with **Manage it**.
 Removing `netui-agent` from a monitored access point leaves the login;
 `sh /etc/netui-agent/monitor/undo.sh` removes it.
 
-**Wireless mesh.** Once adopted with a cable, an access point can also
+**Wireless Mesh.** Once adopted with a cable, an access point can also
 connect to the main router over WiFi. Turn on **Settings → WiFi → Wireless
 mesh**. Then you can move the access point somewhere without a cable: it
 finds the main router through the air. With the cable plugged in it uses the
@@ -535,14 +641,15 @@ router's pages included) with an Access policy there. **Turn Off** stops the
 tunnel and keeps the token; **Remove** forgets it (the tunnel itself stays in
 your account).
 
-**Using a VPN service** (the other way round): **Settings → VPN → VPN service
+**Using a VPN service** (the other way round): **Settings → VPN → VPN Service
 → Set Up** sends your home's internet traffic through a VPN provider, for
 privacy or to appear in another country. Download a **WireGuard**
 configuration file from your provider (choose a server location there) and
 load it. Choose **All devices** (everything on the LAN, and the router
-itself; other networks such as a guest network go out directly) or only
-**Chosen devices** (give them fixed addresses first), and turn on **Block the
-internet if the VPN is down** if nothing should ever go out without it. After
+itself; other networks such as a guest network go out directly), only
+**Chosen devices** (give them fixed addresses first), or **Chosen sites**
+(see below), and turn on **Block the internet if the VPN is down** if
+nothing should ever go out without it. After
 installing WireGuard for the first time, restart the router once. Some
 providers' files leave the private key for you to fill in (a placeholder such
 as `<insert your private key here>`): create a key pair on the provider's
@@ -566,6 +673,14 @@ DNS and DHCP restart once while it installs), and work for devices that ask
 the router for DNS, which most do. A device that looked a site up before
 uses the VPN for it until it looks it up again, usually within minutes.
 
+**Chosen sites** turns this around: only the sites, addresses and networks
+you list go through the VPN, for every device on the LAN, and everything
+else goes out directly. Sites need the Full DNS package, like skipped ones,
+and are looked up through the VPN provider's DNS. With **Block the chosen
+sites if the VPN is down** on, only those are blocked while the VPN is down;
+without it, listed addresses go out directly, but the chosen sites may not
+load until the VPN is back, since they are looked up through it.
+
 netui never removes the Full DNS package: without it the router has no DHCP
 or DNS. If it is removed by hand, or a firmware image flashed by hand leaves
 it out, netui says so on the VPN service card (sites then go through the VPN;
@@ -579,14 +694,16 @@ gone:
 
 ## 12. Keeping an eye on things
 
-- **Dashboard:** internet status and speed, the router's health, the last
-  speed test and recent events.
+- **Dashboard:** whether the internet is up, in a sentence, with the live
+  speed and the path from the internet to your WiFi, wired devices and access
+  points; the router's health, the last speed test, recent activity and the
+  busiest devices.
 - **Topology:** who is connected where, at a glance.
 - **Insights → WiFi Environment:** how busy each WiFi channel is and which
   neighboring networks use it. Use **Scan** and follow the suggestion if
   your channel is crowded.
 - **Insights → Traffic:** what is using your connection right now.
-- **Insights → Usage history:** how much each device and each application
+- **Insights → Usage History:** how much each device and each application
   used this month and in earlier months. Turn on **Keep history across
   restarts** so a restart does not erase it. (An add-on.)
 
@@ -597,23 +714,33 @@ gone:
 
 ## 13. Updates and backups
 
-**Firmware updates.** **Settings → System → Firmware → Check for updates.**
+**Firmware updates.** **Settings → System → Firmware → Check for Updates.**
 If there is one, click **Update**: the router has an image built with your
 add-ons, installs it and restarts. Allow about five minutes; your settings and
-netui are kept. Access points update the same way from their panel in
+netui are kept. *A new build of OpenWrt 25.12.6* means the same release with
+newer versions of some packages: it is installed as a whole new image too,
+never by upgrading packages one by one on the router. Access points update the same way from their panel in
 **Devices**. (Standard OpenWrt 25.12 includes this; otherwise it is an add-on.)
 
 **Installing a firmware file yourself.** If the router has no internet, or
 you need a particular version, download the *sysupgrade* file for your model
 from [firmware-selector.openwrt.org](https://firmware-selector.openwrt.org/)
-and use **Settings → System → Firmware → Install it by hand**. netui checks
+and use **Settings → System → Firmware → Install It by Hand**. netui checks
 that the file is made for your router and shows its checksum (compare it with
 the one on the download page) before anything is installed. Settings are
 kept.
 
-**Router password.** **Settings → System → Router password** sets the
+**Router Password.** **Settings → System → Router Password** sets the
 password for `ssh` and LuCI. A new router has none, so anyone on your network
 could sign in to it: set one.
+
+**SSH.** **Settings → System → SSH** turns command-line access (`ssh`) on or
+off, limits it to your local network, sets its port, and turns **Password
+sign-in** off once you have added a key. **Add SSH key** takes the contents
+of a `.pub` file. netui will not let you remove the last key while password
+sign-in is off. Key changes take effect at once: they do not go through the
+review and are not in Change History. Other lines in the keys file (comments,
+keys with options) are kept as they are.
 
 **Updating netui itself.** The header shows **netui 0.x.y available** when a
 newer version is out (**Settings → System → About netui** shows the version
@@ -636,7 +763,7 @@ restarts with those settings.
 
 ## 14. Other people who manage the network
 
-**Settings → System → Admins → Add user.**
+**Settings → System → Users → Add User.**
 
 - **Admin** can change everything.
 - **Read only** can look at everything (devices, usage, settings) but change

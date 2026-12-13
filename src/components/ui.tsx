@@ -1,8 +1,9 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useId } from 'preact/hooks';
 
-// Shared presentational primitives: flat white
-// cards with 1px borders, dense 13px type, blue primary actions.
+// Shared presentational primitives: flat cards with 1px borders, dense 13px
+// type, one brand blue for actions. Color carries meaning (status, live data),
+// never decoration: card icons stay neutral.
 
 export function cx(...parts: (string | false | null | undefined)[]): string {
   return parts.filter(Boolean).join(' ');
@@ -50,21 +51,25 @@ export function Card({
   class?: string;
   /** No body padding, for tables. */
   flush?: boolean;
-  /** Small tinted icon before the title. */
+  /** Small neutral icon before the title. */
   icon?: ComponentChildren;
 }) {
   return (
     <section class={cx('rounded-lg border border-line bg-surface shadow-card', flush && 'overflow-hidden', cls)}>
       {(title || actions) && (
-        <header class={cx('flex h-14 items-center justify-between gap-2 px-5', flush && 'border-b border-line')}>
-          <h2 class="flex items-center gap-2.5 text-sm font-semibold">
-            {icon && <span class="grid size-7 place-items-center rounded-lg bg-accent-soft text-accent">{icon}</span>}
+        // The heading sits on its own band, ruled off from the content, with the
+        // icon in a small neutral tile.
+        <header class="flex min-h-14 items-center justify-between gap-2 border-b border-line px-5 py-2.5">
+          <h2 class="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em] text-fg">
+            {icon && (
+              <span class="grid size-7 shrink-0 place-items-center rounded-md border border-line bg-subtle text-fg/80">{icon}</span>
+            )}
             {title}
           </h2>
           {actions && <div class="flex items-center gap-2 text-xs">{actions}</div>}
         </header>
       )}
-      <div class={flush ? '' : title || actions ? 'px-5 pb-5' : 'p-5'}>{children}</div>
+      <div class={flush ? '' : 'p-5'}>{children}</div>
     </section>
   );
 }
@@ -232,7 +237,8 @@ export function ToggleRow({
       <div>
         <div class="flex items-center gap-1.5">
           {label}
-          {badge}
+          {/* Inside the label, a click on the badge would flip the switch. */}
+          {badge && <span class="inline-flex" onClick={(e) => e.preventDefault()}>{badge}</span>}
         </div>
         {hint && <div class="text-xs text-muted">{hint}</div>}
       </div>
@@ -244,7 +250,7 @@ export function ToggleRow({
 export function FormSection({ title, children }: { title: string; children: ComponentChildren }) {
   return (
     <section class="border-b border-line pb-3 last:border-0">
-      <h3 class="pt-4 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
+      <h3 class="pt-4 pb-1 text-[13px] font-semibold text-fg">{title}</h3>
       {children}
     </section>
   );
@@ -287,13 +293,16 @@ export function Tabs<T extends string>({
   value,
   onChange,
   tabs,
+  flush,
 }: {
   value: T;
   onChange: (v: T) => void;
   tabs: { value: T; label: string }[];
+  /** On a page: no inset, so the rule spans the content's width (inside a panel it is inset like the panel's text). */
+  flush?: boolean;
 }) {
   return (
-    <div role="tablist" class="flex gap-5 border-b border-line px-5">
+    <div role="tablist" class={cx('flex gap-5 overflow-x-auto border-b border-line', !flush && 'px-5')}>
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -302,7 +311,7 @@ export function Tabs<T extends string>({
           aria-selected={t.value === value}
           onClick={() => onChange(t.value)}
           class={cx(
-            '-mb-px h-10 border-b-2 text-[13px] transition-colors',
+            '-mb-px h-10 shrink-0 border-b-2 text-[13px] whitespace-nowrap transition-colors',
             t.value === value ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg',
           )}
         >
@@ -342,8 +351,9 @@ const DOT: Record<Tone, string> = {
   accent: 'bg-accent',
 };
 
-export function Dot({ tone }: { tone: Tone }) {
-  return <span class={cx('inline-block size-2 shrink-0 rounded-full', DOT[tone])} aria-hidden="true" />;
+/** A status dot; `pulse` makes it breathe, for things that are live right now. */
+export function Dot({ tone, pulse }: { tone: Tone; pulse?: boolean }) {
+  return <span class={cx('relative inline-block size-2 shrink-0 rounded-full', DOT[tone], pulse && 'pulse')} aria-hidden="true" />;
 }
 
 export function Banner({
@@ -381,10 +391,17 @@ export function Empty({ children }: { children: ComponentChildren }) {
 }
 
 /** Thin horizontal usage bar. */
-export function Meter({ value, tone = 'accent' }: { value: number; tone?: Tone }) {
+/** `both`: download and upload together, in the brand's blue-to-cyan (as the dashboard's top clients). */
+export function Meter({ value, tone = 'accent' }: { value: number; tone?: Tone | 'both' }) {
   return (
     <div class="h-1.5 w-full overflow-hidden rounded-full bg-subtle" role="meter" aria-valuenow={Math.round(value * 100)}>
-      <div class={cx('h-full rounded-full', DOT[tone])} style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} />
+      <div
+        class={cx(
+          'h-full rounded-full transition-[width] duration-700',
+          tone === 'both' ? 'bg-linear-to-r from-accent to-live' : tone === 'neutral' ? 'bg-muted' : DOT[tone],
+        )}
+        style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }}
+      />
     </div>
   );
 }
@@ -398,5 +415,26 @@ export function LoadError({ error }: { error: Error | null }) {
         Could not read from the router: {error.message}
       </Banner>
     </div>
+  );
+}
+
+/** A tiny trend line in the current text color; nothing until there are two points. */
+export function Sparkline({ values, class: cls }: { values: number[]; class?: string }) {
+  if (values.length < 2) return null;
+  const W = 96;
+  const H = 28;
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  // A flat line sits in the middle, not along the bottom.
+  if (max - min < 1e-9) [min, max] = [min - 1, max + 1];
+  const pts = values.map((v, i) => [2 + (i / (values.length - 1)) * (W - 6), H - 3 - ((v - min) / (max - min)) * (H - 8)] as const);
+  const line = 'M' + pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join('L');
+  const [lx, ly] = pts[pts.length - 1]!;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} class={cx('h-7 w-24 shrink-0', cls)} aria-hidden="true">
+      <path d={`${line}L${lx},${H}L2,${H}Z`} fill="currentColor" opacity="0.08" />
+      <path d={line} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+      <circle cx={lx} cy={ly} r="2.2" fill="currentColor" />
+    </svg>
   );
 }

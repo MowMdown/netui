@@ -14,6 +14,8 @@ interface State {
   status: PackagesStatus;
   /** The job finishes on the next status read. */
   pending?: { addon: AddonKey; action: 'install' | 'remove' };
+  /** Add-ons a test set explicitly. */
+  seeded?: Set<AddonKey>;
 }
 
 const states = new WeakMap<FakeRouter, Map<string, State>>();
@@ -23,8 +25,6 @@ function stateOf(r: FakeRouter, mac: string): State {
   if (!m) states.set(r, (m = new Map()));
   let s = m.get(mac);
   if (!s) m.set(mac, (s = { status: structuredClone(idle) as PackagesStatus }));
-  // Newer than the recordings: offered, not installed.
-  s.status.addons.adguard ??= { installed: false };
   return s;
 }
 
@@ -33,7 +33,10 @@ export const hasAddon = (r: FakeRouter, addon: AddonKey) => !!stateOf(r, '').sta
 
 export function seedPackages(r: FakeRouter, mac: string, addons: Partial<Record<AddonKey, boolean>>): void {
   const s = stateOf(r, mac);
-  for (const [k, v] of Object.entries(addons)) s.status.addons[k as AddonKey] = { installed: v };
+  for (const [k, v] of Object.entries(addons)) {
+    s.status.addons[k as AddonKey] = { installed: v };
+    (s.seeded ??= new Set()).add(k as AddonKey);
+  }
 }
 
 /** The router's last job, as a finished one left behind. */
@@ -68,6 +71,8 @@ export function packagesCall(router: FakeRouter, mac: string, method: string, ar
   }
   if (method !== 'status') return undefined;
   const out = structuredClone(s.status);
+  // A router with mwan3's config has the package (unless a test says otherwise).
+  if (!mac && router.configs.mwan3 && !s.seeded?.has('multiwan') && !s.pending) out.addons.multiwan = { installed: true };
   if (s.pending) {
     const { addon, action } = s.pending;
     s.pending = undefined;

@@ -4,6 +4,7 @@ import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
 import { pick } from '../../../test/dom';
+import { seedPackages } from '../../../test/fakeReads/packages';
 import type { UciGet } from '../../api/types';
 import mwan3Recorded from '../../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
 
@@ -31,6 +32,10 @@ describe('multi-WAN', () => {
     pick(drawer, 'Port', 'eth4');
     fireEvent.click(within(drawer).getByRole('radio', { name: /Failover/ }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Apply Changes' }));
+    // The review names mwan3's sections as multi-WAN ones, not firewall rules.
+    const review = await screen.findByRole('dialog', { name: /Review/i });
+    expect(review.textContent).toMatch(/New Multi-WAN rule/);
+    expect(review.textContent).not.toMatch(/New firewall rule/);
     await applyReviewed();
     expect(router.configs.network!.wanb).toMatchObject({ proto: 'dhcp', device: 'eth4', metric: '20' });
     expect(router.configs.network!.cfg030f15!.ports).not.toContain('eth4');
@@ -161,12 +166,53 @@ describe('multi-WAN', () => {
     expect(await within(c).findByText('WiFi connection')).toBeTruthy();
     // Collapsed, with band and signal in its summary.
     expect(within(c).getByText('WiFi connection').closest('details')!.open).toBe(false);
-    expect(within(c).getByText('5 GHz · -60 dBm · Good')).toBeTruthy();
+    expect(await within(c).findByText('5 GHz · -60 dBm · Good')).toBeTruthy();
     expect(within(c).getByText('5 GHz · channel 36 · WiFi 6 · 80 MHz')).toBeTruthy();
     expect(within(c).getByText('-60 dBm · Good')).toBeTruthy();
     expect(within(c).getByText('↓ 864.8 Mbps · ↑ 720.6 Mbps')).toBeTruthy();
     expect(within(c).getByText('1h 2m')).toBeTruthy();
     expect(within(c).getByText('WPA2 PSK (CCMP)')).toBeTruthy();
+  });
+
+  it('warns when the repeater would take the radio that carries the mesh', async () => {
+    const radio = 'radio0';
+    router.configs.wireless = {
+      ...(router.configs.wireless ?? {}),
+      radio0: { '.name': 'radio0', '.type': 'wifi-device', '.anonymous': false, '.index': 0, band: '5g', channel: '36', htmode: 'HE80' },
+      radio1: { '.name': 'radio1', '.type': 'wifi-device', '.anonymous': false, '.index': 1, band: '2g', channel: '1', htmode: 'HE20' },
+      netui_mesh: { '.name': 'netui_mesh', '.type': 'wifi-iface', '.anonymous': false, '.index': 20, device: radio, mode: 'mesh', mesh_id: 'netui' },
+    } as never;
+    const c = await card();
+    fireEvent.click(within(c).getByRole('button', { name: 'Add WAN2' }));
+    const drawer = await screen.findByRole('complementary', { name: /WAN2/ });
+    fireEvent.click(within(drawer).getByRole('radio', { name: /WiFi \(repeater\)/ }));
+    pick(drawer, 'Radio', radio);
+    expect(await within(drawer).findByText(/This radio carries the wireless mesh/)).toBeTruthy();
+    pick(drawer, 'Radio', 'radio1');
+    await waitFor(() => expect(within(drawer).queryByText(/This radio carries the wireless mesh/)).toBeNull());
+  });
+
+  it('says that Tailscale in its standard firewall mode keeps multi-WAN from switching', async () => {
+    seedPackages(router, '', { tailscale: true });
+    const c = await card();
+    expect(await within(c).findByText(/With its standard firewall mode, multi-WAN cannot switch connections/)).toBeTruthy();
+  });
+
+  it('says nothing about Tailscale once it is in iptables mode', async () => {
+    seedPackages(router, '', { tailscale: true });
+    router.overrides.push((c) =>
+      c.object === 'netui.tailscale' && c.method === 'status' ? { installed: true, status: null, prefs: null, fw_mode: 'iptables' } : undefined,
+    );
+    const c = await card();
+    await within(c).findByRole('button', { name: 'Add WAN2' });
+    expect(within(c).queryByText(/standard firewall mode/)).toBeNull();
+  });
+
+  it('says nothing about Tailscale without it', async () => {
+    seedPackages(router, '', { tailscale: false });
+    const c = await card();
+    await within(c).findByRole('button', { name: 'Add WAN2' });
+    expect(within(c).queryByText(/standard firewall mode/)).toBeNull();
   });
 
   it('removes WAN2 and gives the port back to the LAN', async () => {
@@ -194,5 +240,13 @@ describe('without mwan3', () => {
     expect(c.textContent).toMatch(/second internet connection/);
     expect(within(c).getByRole('heading').textContent).toMatch(/Not installed/);
     expect(within(c).getByRole('button', { name: 'Install' })).toBeTruthy();
+  });
+  // Removing a package keeps its config: Add WAN2 would change nothing that runs.
+  it('offers the add-on, not Add WAN2, when only mwan3\'s config is left', async () => {
+    const r = resetRouter({ mwan3: mwan3() }, 'plain');
+    seedPackages(r, '', { multiwan: false });
+    const c = await card();
+    expect(within(c).getByRole('heading').textContent).toMatch(/Not installed/);
+    expect(within(c).queryByRole('button', { name: 'Add WAN2' })).toBeNull();
   });
 });

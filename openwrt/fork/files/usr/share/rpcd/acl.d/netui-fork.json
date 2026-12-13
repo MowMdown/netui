@@ -1,0 +1,24 @@
+{
+	"netui": {
+		"description": "netui: the fork's additions (rpcd merges them into the netui group)",
+		"read": {
+			"ubus": {
+				"netui.adguard": [ "status" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"netui.adguard": [ "setup", "service", "adopt", "import" ],
+				"netui.packages": [ "update" ]
+			}
+		}
+	},
+	"netui-viewer": {
+		"description": "netui read-only: the fork's additions",
+		"read": {
+			"ubus": {
+				"netui.adguard": [ "status" ]
+			}
+		}
+	}
+}

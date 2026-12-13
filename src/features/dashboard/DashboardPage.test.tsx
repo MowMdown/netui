@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/preact';
+import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { wireless } from '../../../test/wireless';
@@ -36,7 +36,7 @@ describe('Dashboard', () => {
       ],
     });
     renderApp('#/');
-    const aps = await screen.findByRole('list', { name: 'Access points' });
+    const aps = await screen.findByRole('list', { name: 'Access Points' });
     const rows = within(aps).getAllByRole('listitem');
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringMatching(/^Office APMonitored\d+$/), 'Attic AP—']);
     await waitFor(() => expect(rows[0]!.textContent).toBe('Office APMonitored1'));
@@ -45,7 +45,7 @@ describe('Dashboard', () => {
   it('has no access point card without access points', async () => {
     renderApp('#/');
     await screen.findByRole('list', { name: 'Radios' });
-    expect(screen.queryByRole('list', { name: 'Access points' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Access Points' })).toBeNull();
   });
 
   it('shows gateway health, ports, radios and recent events', async () => {
@@ -65,11 +65,33 @@ describe('Dashboard', () => {
     expect(screen.getAllByRole('link', { name: 'System Log' })).toHaveLength(2);
   });
 
+  it('says how the internet is doing in a sentence, with the same device count as the health strip', async () => {
+    renderApp('#/');
+    const hero = await screen.findByRole('region', { name: 'Internet connection' });
+    await waitFor(() => expect(within(hero).getByRole('heading').textContent).toMatch(/^Your internet is up, \d+ devices? connected$/));
+    const said = Number(/(\d+) device/.exec(within(hero).getByRole('heading').textContent!)![1]);
+    expect(Number(screen.getByText('Devices online').nextElementSibling!.textContent)).toBe(said);
+    expect(within(hero).getByText(/^Online for /)).toBeTruthy();
+  });
+
+  it('opens Client Devices on the filter of the branch clicked in the path', async () => {
+    renderApp('#/');
+    const hero = await screen.findByRole('region', { name: 'Internet connection' });
+    fireEvent.click(await within(hero).findByText('Wired'));
+    await waitFor(() => expect(location.hash).toBe('#/clients'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Wired/ }).getAttribute('aria-selected')).toBe('true'));
+    // Opened from the menu (no state), the page shows everything again.
+    history.pushState(null, '', '#/');
+    dispatchEvent(new HashChangeEvent('hashchange'));
+    fireEvent.click(await screen.findByRole('link', { name: 'Client Devices' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^All/ }).getAttribute('aria-selected')).toBe('true'));
+  });
+
   it('counts the clients connected now, as the Clients page does, not a known device that is away', async () => {
     // A named host with no lease and no association: known, but not here.
     router.configs.dhcp!.away = { '.anonymous': false, '.index': 99, '.name': 'away', '.type': 'host', name: 'tablet', mac: ['02:00:00:00:00:99'] };
     renderApp('#/');
-    const total = () => Number((screen.getByText('Total').parentElement!.textContent ?? '').replace(/\D/g, ''));
+    const total = () => Number(screen.getByText('Devices online').nextElementSibling!.textContent!.replace(/\D/g, ''));
     await waitFor(() => expect(total()).toBeGreaterThan(0));
     const dashboard = total();
     location.hash = '#/clients';

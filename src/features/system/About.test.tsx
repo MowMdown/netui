@@ -41,8 +41,8 @@ describe('About netui', () => {
     const href = (name: string) => within(card).getByRole('link', { name }).getAttribute('href');
     expect(href('MIT License')).toBe('https://github.com/mowmdown/netui/blob/HEAD/LICENSE');
     expect(href('github.com/mowmdown/netui')).toBe('https://github.com/mowmdown/netui');
-    expect(href('Report a problem')).toBe('https://github.com/mowmdown/netui/issues');
-    expect(href('Third-party licenses')).toBe('licenses.txt');
+    expect(href('Report a Problem')).toBe('https://github.com/mowmdown/netui/issues');
+    expect(href('Third-Party Licenses')).toBe('licenses.txt');
     await within(card).findByText('Up to date');
   });
 

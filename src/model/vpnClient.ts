@@ -43,7 +43,7 @@
 //
 // Chosen sites (mode 'sites'): only the listed sites and addresses go through
 // the VPN, the reverse of the skip list (which this mode does not use). Listed
-// addresses get rules in lan, dest <address> lookup 51 (netui_vpnclient_site<n>);
+// addresses get rules in lan, dest <address> lookup 1051 (netui_vpnclient_site<n>);
 // sites fill the nft sets netui_vpnsites4/6 (dhcp ipset netui_vpnclient_sites),
 // whose members fw4 marks with VPN_MARK (netui_vpnclient_vmark4/6), and one
 // rule sends the mark into the tunnel (netui_vpnclient_sitemark). The sites'
@@ -54,7 +54,8 @@
 // devices use IPv4 and the VPN. The kill switch refuses the listed addresses
 // and sites towards the WAN (netui_vpnclient_kill, netui_vpnclient_kills4/6).
 // Everything bound for the tunnel also gets MWAN3_DEFAULT (vmark4/6, vmarka,
-// and dnsmark for the router's own lookups), or multi-WAN sends it to a WAN.
+// and dnsmark for the router's own lookups), or multi-WAN sends it to a WAN;
+// switched off with the service, so mwan3 has it back.
 //
 // Kill switch: firewall.netui_vpnclient_kill rejects lan -> wan (all devices,
 // or the chosen devices by MAC, which covers their IPv6 too): when the tunnel
@@ -88,21 +89,23 @@ export { CLIENT_IFACE, CLIENT_TABLE, clientSection };
 const PRIO_SKIP = '5300';
 const PRIO_MAIN = '5310';
 const PRIO_VPN = '5320';
-/** Marks traffic to a skipped site. Clear of mwan3's 0x3f00 and Tailscale's 0xff0000. */
+/** Marks traffic to a skipped site. Clear of mwan3's mask (0x0f00, stock 0x3f00) and Tailscale's 0xff0000. */
 export const SKIP_MARK = '0x1000000/0x1000000';
 /**
- * mwan3's "use the main routing table" mark (its default mmx_mask, all bits).
- * With multi-WAN, mwan3 marks every connection for a WAN, and its rules come
- * before the VPN's: traffic for the tunnel carries this too, so mwan3 leaves
- * it to them. Unused without mwan3.
+ * mwan3's "use the main routing table" mark (all bits of the mmx_mask netui
+ * sets with WAN2, model/multiwan MMX_MASK). With multi-WAN, mwan3 marks every
+ * connection for a WAN, and its rules come before the VPN's: traffic for the
+ * tunnel carries this too, so mwan3 leaves it to them. Under the stock mask
+ * (0x3f00, multi-WAN set up elsewhere) it reads as an interface mwan3 has no
+ * rules for, which leaves it to the VPN as well. Unused without mwan3.
  */
-export const MWAN3_DEFAULT = '0x3f00/0x3f00';
+export const MWAN3_DEFAULT = '0x0f00/0x0f00';
 export const SKIP_SET4 = 'netui_vpnskip4';
 export const SKIP_SET6 = 'netui_vpnskip6';
 /** Marks traffic to a chosen site (mode 'sites'). Clear of SKIP_MARK, mwan3's and Tailscale's. */
 export const VPN_MARK = '0x10000000/0x10000000';
 /** VPN_MARK and MWAN3_DEFAULT together, for the chosen sites. */
-const SITE_MARK = '0x10003f00/0x10003f00';
+const SITE_MARK = '0x10000f00/0x10000f00';
 export const SITES_SET4 = 'netui_vpnsites4';
 export const SITES_SET6 = 'netui_vpnsites6';
 /** More would make a long firewall and routing table for little gain. */
@@ -275,6 +278,8 @@ export interface VpnClient {
   skip: string[];
   /** Addresses, networks and sites that go through the VPN (mode 'sites'). */
   sites: string[];
+  /** The provider's DNS servers (from its file). */
+  dns: string[];
   /** The tunnel carries IPv6 (the provider's file routes ::/0). */
   ipv6: boolean;
   /**
@@ -343,6 +348,7 @@ export function normalizeVpnClient(
         .filter(Boolean),
       ...list(dhcp?.[clientSection.vpnSites]?.domain),
     ],
+    dns: list(s.netui_dns),
     ipv6: list(peer.allowed_ips).includes('::/0'),
     ipv6Route: ipv6Route(network, firewall, bool(peer.route_allowed_ips, false), list(peer.allowed_ips).includes('::/0')),
     live: status && normalizePeerLive(status, nowS),
@@ -365,6 +371,43 @@ function ipv6Route(
   if (all6 || (legacy && tunnelHasIPv6)) return masq6 ? 'tunnel' : 'partly';
   const nov6 = firewall?.netui_vpnclient_nov6;
   return nov6 && str(nov6.enabled) !== '0' ? 'blocked' : 'direct';
+}
+
+/**
+ * Chosen sites (mode 'sites') are looked up through the provider's IPv4 DNS
+ * servers while the service is on (vpnDnsOps): addresses only the tunnel reaches.
+ */
+export const usesVpnDns = (dns: string[]) => dns.some(isIPv4);
+
+/** What happens to the VPN's traffic while the tunnel is down (the card's "If the VPN is down"). */
+export function whenDown(c: VpnClient): string {
+  if (c.mode !== 'sites') {
+    if (!c.enabled) return 'Switched off: they go out directly';
+    return c.killSwitch ? 'Their internet is blocked' : 'They go out directly';
+  }
+  if (!c.enabled) return 'Switched off: everything goes out directly';
+  // Only the chosen sites and addresses: the rest never used the VPN.
+  if (c.killSwitch) return 'The chosen sites and addresses are blocked; everything else works as usual';
+  // Their lookups still go to the provider's DNS, which only the tunnel reaches.
+  const entries = skipEntries(c.sites);
+  if (usesVpnDns(c.dns) && entries.some((e) => e.kind === 'site')) {
+    const addrs = entries.some((e) => e.kind !== 'site');
+    return `${addrs ? 'The chosen addresses go out directly. ' : ''}The chosen sites may not load until it is back: they are looked up through the VPN`;
+  }
+  return 'The chosen sites and addresses go out directly';
+}
+
+/** The kill switch as the drawer offers it: in mode 'sites' it covers only the chosen sites and addresses. */
+export function killSwitchText(mode: ClientMode): { label: string; hint: string } {
+  return mode === 'sites'
+    ? {
+        label: 'Block the chosen sites if the VPN is down',
+        hint: 'The chosen sites and addresses stop working while it is down, instead of going out directly. Everything else keeps working.',
+      }
+    : {
+        label: 'Block the internet if the VPN is down',
+        hint: 'Devices that use the VPN lose internet access while it is down, instead of going out directly.',
+      };
 }
 
 // ---------------------------------------------------------------------------
@@ -517,8 +560,9 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: s
     // dnsmasq leaves an answer out of a set that does not exist: both always.
     fw('netui_vpnclient_set4', 'ipset', { name: SKIP_SET4, family: 'ipv4', match: ['dest_ip'] });
     fw('netui_vpnclient_set6', 'ipset', { name: SKIP_SET6, family: 'ipv6', match: ['dest_ip'] });
-    const mark = (set: string) => ({
-      name: 'netui: skip the VPN (sites)',
+    // Each rule says what it covers: Traffic Rules lists them side by side.
+    const mark = (set: string, family: string) => ({
+      name: `netui: skip the VPN: mark sites (${family})`,
       src: lan,
       dest: '*',
       ipset: set,
@@ -526,8 +570,8 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: s
       target: 'MARK',
       set_mark: SKIP_MARK,
     });
-    fw('netui_vpnclient_mark4', 'rule', mark(SKIP_SET4));
-    if (all) fw('netui_vpnclient_mark6', 'rule', mark(SKIP_SET6));
+    fw('netui_vpnclient_mark4', 'rule', mark(SKIP_SET4, 'IPv4'));
+    if (all) fw('netui_vpnclient_mark6', 'rule', mark(SKIP_SET6, 'IPv6'));
     out[clientSection.sites] = {
       config: 'dhcp',
       type: 'ipset',
@@ -546,16 +590,16 @@ function modeSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: s
   const blockV6 = d.mode === 'some' && macs.length > 0;
   const pass: string[] = [];
   if (d.killSwitch || blockV6) {
-    const accept = (name: string, values: Record<string, UciValue>) => {
-      fw(name, 'rule', { name: 'netui: skip the VPN', src: lan, dest: wan, proto: 'all', target: 'ACCEPT', ...values });
+    const accept = (name: string, what: string, values: Record<string, UciValue>) => {
+      fw(name, 'rule', { name: `netui: skip the VPN: ${what}`, src: lan, dest: wan, proto: 'all', target: 'ACCEPT', ...values });
       pass.push(name);
     };
     // Every address listed, IPv6 too: the refusing rules below would refuse it.
     const listed = entries.filter((e) => e.kind !== 'site').map((e) => e.value);
-    if (listed.length) accept('netui_vpnclient_pass', { dest_ip: listed });
+    if (listed.length) accept('netui_vpnclient_pass', 'addresses', { dest_ip: listed });
     if (sites.length) {
-      accept('netui_vpnclient_pass4', { ipset: SKIP_SET4 });
-      accept('netui_vpnclient_pass6', { ipset: SKIP_SET6 });
+      accept('netui_vpnclient_pass4', 'sites (IPv4)', { ipset: SKIP_SET4 });
+      accept('netui_vpnclient_pass6', 'sites (IPv6)', { ipset: SKIP_SET6 });
     }
   }
   if (blockV6) {
@@ -662,6 +706,7 @@ function sitesSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: 
       proto: 'all',
       target: 'MARK',
       set_mark: SITE_MARK,
+      ...off,
     });
     fw('netui_vpnclient_vmark4', 'rule', mark(SITES_SET4));
     if (ipv6) fw('netui_vpnclient_vmark6', 'rule', mark(SITES_SET6));
@@ -683,6 +728,7 @@ function sitesSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: 
         proto: 'all',
         target: 'MARK',
         set_mark: MWAN3_DEFAULT,
+        ...off,
       });
   }
   if (addrs.length)
@@ -694,6 +740,7 @@ function sitesSections(d: ClientDraft, ipv6: boolean, firewall: UciConfig, dns: 
       proto: 'all',
       target: 'MARK',
       set_mark: MWAN3_DEFAULT,
+      ...off,
     });
 
   // Without IPv6 in the tunnel, the listed sites' IPv6 would go around it: refused, so devices use IPv4.

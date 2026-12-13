@@ -3,21 +3,21 @@
 # locally and in CI (.github/workflows/release.yml).
 #
 #   npm run build
-#   scripts/build-package.sh x86-64-openwrt-25.12 0.5.1  # -> out/…/netui-0.5.1-r1.apk
-#   scripts/build-package.sh x86-64-openwrt-24.10 0.5.1  # -> out/…/netui_0.5.1-r1_all.ipk
+#   scripts/build-package.sh x86-64-openwrt-25.12 0.6.1  # -> out/…/netui-0.6.1-r1.apk
+#   scripts/build-package.sh x86-64-openwrt-24.10 0.6.1  # -> out/…/netui_0.6.1-r1_all.ipk
 #
 # netui is PKGARCH:=all, so one SDK per package format covers every target.
 # The SDK release only decides the format: 25.x builds .apk, 24.10 builds .ipk.
 #
 # With NETUI_APK_SIGN_KEY (a PEM private key, from a CI secret), .apk files are
-# signed with it and checked against openwrt/files/etc/apk/keys/, the public
+# signed with it and checked against openwrt/fork/files/etc/apk/keys/, the public
 # key netui installs: routers that have it install updates without
 # --allow-untrusted. The SDK signs only its package index, so this is done
 # with its apk (the router's apk cannot sign). Without it: unsigned, as before.
 set -euo pipefail
 
 sdk="${1:?usage: build-package.sh <sdk-image-tag> [version]}"
-version="${2:-0.5.1}"
+version="${2:-0.6.1}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 if [[ ! -f "$root/dist/index.html" ]]; then
@@ -58,7 +58,7 @@ docker run --rm \
       rm -f "$key"
       # apk verify exits 0 on an untrusted signature: read what it says.
       for f in /out/*.apk; do
-        r=$(./staging_dir/host/bin/apk verify --keys-dir /src/openwrt/files/etc/apk/keys "$f" 2>&1)
+        r=$(./staging_dir/host/bin/apk verify --keys-dir /src/openwrt/fork/files/etc/apk/keys "$f" 2>&1)
         echo "$r"
         [ "$r" = "$f: OK" ] || { echo "Signing $f failed" >&2; exit 1; }
       done

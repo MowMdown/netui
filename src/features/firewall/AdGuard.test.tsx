@@ -17,6 +17,7 @@ async function card(session?: { readOnly: boolean }) {
 describe('AdGuard Home', () => {
   it('installs from the card, then sets up with the chosen login', async () => {
     resetRouter();
+    seedPackages(router, '', { adguard: false });
     const c = await card();
     fireEvent.click(within(c).getByRole('button', { name: 'Install' }));
     const dialog = await screen.findByRole('dialog', { name: 'Install AdGuard Home?' });

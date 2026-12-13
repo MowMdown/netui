@@ -27,7 +27,7 @@ describe('Routing', () => {
 
   it('adds a static route', async () => {
     renderApp('#/settings/routing');
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Static Route' }));
     const drawer = await screen.findByRole('complementary');
     type(drawer, 'Name', 'Lab');
     type(drawer, 'Destination network', '10.50.0.0/16');
@@ -45,7 +45,7 @@ describe('Routing', () => {
 
   it('flags a route with host bits set', async () => {
     renderApp('#/settings/routing');
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Static Route' }));
     const drawer = await screen.findByRole('complementary');
     type(drawer, 'Destination network', '10.50.0.1/16');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
@@ -58,7 +58,7 @@ describe('DNS', () => {
   it('adds a local DNS record', async () => {
     renderApp('#/settings/routing');
     fireEvent.click(await screen.findByRole('tab', { name: 'DNS' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add DNS Record' }));
     const drawer = await screen.findByRole('complementary');
     type(drawer, 'Host name', 'nas');
     type(drawer, 'IP address', '10.231.1.10');
@@ -71,7 +71,7 @@ describe('DNS', () => {
   it('adds an alias', async () => {
     renderApp('#/settings/routing');
     fireEvent.click(await screen.findByRole('tab', { name: 'DNS' }));
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add DNS Record' }));
     const drawer = await screen.findByRole('complementary');
     fireEvent.click(within(drawer).getByRole('tab', { name: 'Alias (CNAME)' }));
     type(drawer, 'Host name', 'files');
@@ -86,13 +86,38 @@ describe('DNS', () => {
     renderApp('#/settings/routing');
     fireEvent.click(await screen.findByRole('tab', { name: 'DNS' }));
     await screen.findByText('DNS Settings');
-    fireEvent.click(await screen.findByRole('switch', { name: 'Force devices to use router DNS' }));
+    fireEvent.click(await screen.findByRole('switch', { name: "Force all devices to use the router's DNS" }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply Changes' }));
 
     await applyReviewed();
     const redirects = ofType('firewall', 'redirect').filter((r) => r['.name'].startsWith('netui_dns_'));
     expect(redirects.length).toBeGreaterThan(0);
     expect(redirects[0]).toMatchObject({ src_dport: '53', dest_port: '53', target: 'DNAT', family: 'any' });
+  });
+
+  it('leaves out the router’s own DNS server on the LAN, handed out to it by DHCP', async () => {
+    const dump = router.live.ifaceDump() as { interface: { interface: string; 'ipv4-address'?: { address: string }[]; 'dns-server'?: string[] }[] };
+    const lan = dump.interface.find((i) => i.interface === 'lan')!['ipv4-address']![0]!.address;
+    const resolver = lan.replace(/\.\d+$/, '.53');
+    dump.interface.find((i) => i.interface === 'wan')!['dns-server'] = [resolver, '1.1.1.1'];
+    router.live.ifaceDump = () => structuredClone(dump);
+    renderApp('#/settings/routing');
+    fireEvent.click(await screen.findByRole('tab', { name: 'DNS' }));
+    await screen.findByText('DNS Settings');
+    fireEvent.click(await screen.findByRole('switch', { name: "Force all devices to use the router's DNS" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Changes' }));
+
+    await applyReviewed();
+    expect(ofType('firewall', 'ipset')).toEqual([expect.objectContaining({ name: 'netui_dnsskip4', family: 'ipv4', match: ['src_ip'], entry: [resolver] })]);
+    expect(router.configs.firewall!.netui_dns_lan).toMatchObject({ family: 'ipv4', ipset: '!netui_dnsskip4' });
+    expect(router.configs.firewall!.netui_dns_lan_6).toMatchObject({ family: 'ipv6' });
+  });
+
+  it('says when ad blocking already forces DNS', async () => {
+    resetRouter({ 'adblock-fast': { config: { '.name': 'config', '.type': 'adblock-fast', '.anonymous': false, '.index': 0, enabled: '1', force_dns: '1' } } });
+    renderApp('#/settings/routing');
+    fireEvent.click(await screen.findByRole('tab', { name: 'DNS' }));
+    expect(await screen.findByText(/Ad blocking already sends devices’ DNS to the router/)).toBeTruthy();
   });
 
   it('sets custom upstream servers and the local domain', async () => {

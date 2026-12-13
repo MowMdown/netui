@@ -5,8 +5,9 @@ import type { UciConfig } from '../api/types';
 import { diffSection, list, str, type UciOp } from '../api/uci';
 import { isIPv4, inSubnet } from '../lib/ip';
 import { currentPlan, switchOps, vlanOf, type Switch } from './ports';
+import { SQM_WAN2 } from './sqm';
 import { tailnetRuleOps } from './wanRules';
-import { FLUSH_CONNTRACK, ipv6RuleOps, POLICY, RULES, STA, STA_DEVICE, USB_DEVICE, WAN1, WAN2, wanZone, type MultiWan, type MultiWanMode, type StaSecurity, type Wan2Source } from './multiwan';
+import { FLUSH_CONNTRACK, MMX_MASK, ipv6RuleOps, POLICY, RULES, STA, STA_DEVICE, USB_DEVICE, WAN1, WAN2, wanZone, type MultiWan, type MultiWanMode, type StaSecurity, type Wan2Source } from './multiwan';
 
 export interface MultiWanDraft {
   source: Wan2Source;
@@ -91,9 +92,9 @@ export function staSecurityFor(security: string): StaSecurity | undefined {
  */
 export function multiWanOps(
   d: MultiWanDraft,
-  ctx: { network: UciConfig; firewall: UciConfig; mwan3: UciConfig; sw: Switch; wireless?: UciConfig },
+  ctx: { network: UciConfig; firewall: UciConfig; mwan3: UciConfig; sw: Switch; wireless?: UciConfig; sqm?: UciConfig },
 ): UciOp[] {
-  const { network, firewall, mwan3, sw, wireless } = ctx;
+  const { network, firewall, mwan3, sw, wireless, sqm } = ctx;
   const ops: UciOp[] = [];
   const before = str(network[WAN2]?.device);
   const port = d.source === 'port' ? d.port : '';
@@ -129,16 +130,36 @@ export function multiWanOps(
 
   ops.push(...staOps(d, wireless));
 
+  // WAN2's own Smart Queues limits follow it to its new device: left on the
+  // old port, they would shape a port that is back on the LAN.
+  const queue = sqm?.[SQM_WAN2];
+  if (queue) {
+    const device = d.source === 'wifi' ? STA_DEVICE : values.device;
+    if (device && str(queue.interface) !== device) ops.push({ op: 'set', config: 'sqm', section: SQM_WAN2, values: { interface: device } });
+  }
+
   const zone = wanZone(firewall);
   if (zone && !list(zone.network).includes(WAN2)) {
     ops.push({ op: 'set', config: 'firewall', section: zone['.name'], values: { network: [...list(zone.network), WAN2] } });
   }
 
-  ops.push(...diffSection('mwan3', WAN2, mwan3[WAN2], { enabled: '1', flush_conntrack: FLUSH_CONNTRACK }));
+  // mwan3 flushes the whole connection table, not just that WAN's. WAN1
+  // going away should move everything to WAN2; WAN2 going away in failover
+  // (a backup dropping, a repeater going idle) should not cut WAN1's
+  // connections. Load balancing spreads connections over both, so there
+  // WAN2 flushes too.
+  ops.push(
+    ...diffSection('mwan3', WAN2, mwan3[WAN2], { enabled: '1', flush_conntrack: d.mode === 'balance' ? FLUSH_CONNTRACK : [] }),
+  );
   if (mwan3[WAN1]) ops.push(...diffSection('mwan3', WAN1, mwan3[WAN1], { flush_conntrack: FLUSH_CONNTRACK }));
   // Traffic to tailnet addresses (Tailscale) keeps the normal routing, which
   // holds Tailscale's own table, instead of going out a WAN. First: moving the
   // other rules behind them re-adds them with their current values.
+  ops.push(
+    ...(mwan3.globals
+      ? diffSection('mwan3', 'globals', mwan3.globals, { mmx_mask: MMX_MASK })
+      : [{ op: 'add', config: 'mwan3', type: 'globals', name: 'globals', values: { mmx_mask: MMX_MASK } } as UciOp]),
+  );
   ops.push(...tailnetRuleOps(mwan3));
   for (const r of RULES) if (mwan3[r]) ops.push(...diffSection('mwan3', r, mwan3[r], { use_policy: POLICY[d.mode] }));
   ops.push(...ipv6RuleOps(mwan3, POLICY[d.mode]));
@@ -161,9 +182,10 @@ function staOps(d: MultiWanDraft, wireless: UciConfig | undefined): UciOp[] {
     ssid: d.ssid,
     encryption: d.security,
     key: needsKey(d.security) ? d.key : '',
-    // On standby the router owns `disabled` (iface hotplug script: set while WAN1 works); off, it is on.
+    // Standby idles it at runtime (iface hotplug script), never in the config:
+    // `disabled` is unset either way (an earlier version set it).
     netui_standby: standbyOn(d) ? '1' : '',
-    ...(standbyOn(d) ? {} : { disabled: '' }),
+    disabled: '',
   };
   if (sta) return diffSection('wireless', STA, sta, values);
   return [

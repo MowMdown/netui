@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'preact/compat';
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { Link, useLocation, useParams } from 'wouter-preact';
-import { reconnectClient, stationRate, useInterfaces, useSystemBoard, useUci, wakeClient } from '../../api/queries';
+import { reconnectClient, useInterfaces, useSystemBoard, useUci, wakeClient } from '../../api/queries';
 import { useUsage } from '../../api/usage';
 import { AddonMissingError } from '../../api/packages';
 import { AddonMissing } from '../../components/InstallAddon';
@@ -12,7 +12,6 @@ import { SpeedLimit } from './SpeedLimit';
 import { useApply } from '../../api/useApply';
 import {
   clientAddresses,
-  clientKind,
   clientSettings,
   clientSettingsOps,
   displayName,
@@ -21,35 +20,24 @@ import {
   validateClientSettings,
   type Client,
   type ClientFilter,
+  filterFromHistory,
 } from '../../model/clients';
 import { clientExperience } from '../../model/experience';
 import { blockOps, unblockOps } from '../../model/firewall';
-import { useClientDetails } from '../../model/hooks';
+import { clientRate, useClientDetails } from '../../model/hooks';
 import { networkLabel, type Subnet } from '../../model/network';
 import { traffic } from '../../model/traffic';
 import type { UciConfig } from '../../api/types';
 import { formatBitrate, formatBytes, formatDuration } from '../../lib/format';
 import { normalizeMac } from '../../lib/mac';
-import { useFullOuiTable, vendorLabel, type DeviceKind } from '../../lib/oui';
+import { useFullOuiTable, vendorLabel } from '../../lib/oui';
 import { useDraft } from '../../lib/useDraft';
 import { Drawer, Modal } from '../../components/overlay';
 import { TimeSeriesChart } from '../../components/TimeSeriesChart';
+import { ClientIcon } from '../../components/ClientIcon';
 import {
   IconBlock,
-  IconCamera,
-  IconChip,
-  IconClients,
-  IconEthernet,
-  IconGamepad,
-  IconLaptop,
-  IconPhone,
-  IconPrinter,
-  IconRouter,
   IconSearch,
-  IconServer,
-  IconSpeaker,
-  IconTv,
-  IconWifi,
   SignalBars,
 } from '../../components/icons';
 import {
@@ -72,6 +60,7 @@ import {
 import { ConnectionsTable } from './ConnectionsTable';
 
 const DeviceWan = lazy(() => import('./DeviceWan').then((m) => ({ default: m.DeviceWan })));
+const AccessTab = lazy(() => import('./AccessTab').then((m) => ({ default: m.AccessTab })));
 
 const path = (c: Client) => `/clients/${c.mac}`;
 
@@ -116,26 +105,6 @@ function Connection({ c }: { c: Client }) {
   );
 }
 
-const KIND_ICON: Record<DeviceKind, (p: { size?: number; class?: string }) => preact.JSX.Element> = {
-  phone: IconPhone,
-  computer: IconLaptop,
-  tv: IconTv,
-  console: IconGamepad,
-  speaker: IconSpeaker,
-  iot: IconChip,
-  camera: IconCamera,
-  printer: IconPrinter,
-  network: IconRouter,
-  nas: IconServer,
-};
-
-function ClientIcon({ c, size = 16 }: { c: Client; size?: number }) {
-  if (c.block?.enabled) return <IconBlock size={size} class="text-bad" />;
-  const kind = clientKind(c);
-  const Icon = kind ? KIND_ICON[kind] : c.wireless ? IconWifi : c.wired ? IconEthernet : IconClients;
-  return <Icon size={size} class={c.wireless ? 'text-accent' : isOffline(c) ? 'text-faint' : 'text-muted'} />;
-}
-
 const experienceOf = clientExperience;
 
 function Experience({ c }: { c: Client }) {
@@ -152,19 +121,18 @@ const rate = (r: number | null | undefined) => formatBitrate(r ?? 0, r && r < 12
 
 /** WiFi: down/up from the station counters. Wired: both directions from the connection table. */
 function Activity({ c }: { c: Client }) {
-  const st = c.wireless && stationRate(c.mac);
-  if (st && (st.down != null || st.up != null)) {
+  const r = clientRate(c);
+  if (r && (r.down != null || r.up != null)) {
     return (
       <span class="tabular-nums">
-        <span class="text-accent">↓</span> {rate(st.down)} <span class="ml-1 text-violet">↑</span> {rate(st.up)}
+        <span class="text-accent">↓</span> {rate(r.down)} <span class="ml-1 text-live">↑</span> {rate(r.up)}
       </span>
     );
   }
-  const t = traffic.host(clientAddresses(c));
-  if (t?.rate == null) return <span class="text-faint">—</span>;
+  if (r?.both == null) return <span class="text-faint">—</span>;
   return (
     <span class="tabular-nums" title="Download and upload combined">
-      <span class="text-accent">⇅</span> {rate(t.rate)}
+      <span class="text-accent">⇅</span> {rate(r.both)}
     </span>
   );
 }
@@ -200,8 +168,8 @@ function ClientRow({ c, selected, onSelect }: { c: Client; selected: boolean; on
         <Activity c={c} />
       </td>
       <td class="text-xs text-muted tabular-nums">{usage(c) ?? '—'}</td>
-      <td class="text-xs text-muted">{c.wireless?.connectedTime != null ? formatDuration(c.wireless.connectedTime) : '—'}</td>
-      <td class="text-xs text-muted">{lease(c) ?? '—'}</td>
+      <td class="hidden text-xs text-muted 2xl:table-cell">{c.wireless?.connectedTime != null ? formatDuration(c.wireless.connectedTime) : '—'}</td>
+      <td class="hidden text-xs text-muted 2xl:table-cell">{lease(c) ?? '—'}</td>
     </tr>
   );
 }
@@ -217,8 +185,8 @@ function TrafficChart({ c }: { c: Client }) {
   return (
     <div>
       <div class="mb-1 flex items-baseline justify-between text-xs text-muted">
-        <span>Traffic (both directions)</span>
-        <span class="tabular-nums">{t ? `${rate(t.rate)} · ${formatBytes(t.total)} total` : 'No connections seen yet'}</span>
+        <span>Through the router, both directions</span>
+        <span class="tabular-nums">{t ? `${rate(t.rate)} · ${formatBytes(t.total)} since opened` : 'No connections seen yet'}</span>
       </div>
       <TimeSeriesChart data={data} height={110} series={[{ label: 'Traffic', color: '--accent' }]} formatValue={(v) => formatBitrate(v, 0)} />
     </div>
@@ -353,7 +321,7 @@ function Overview({ c }: { c: Client }) {
           [
             'MAC address',
             <span class="inline-flex items-center gap-2">
-              {c.randomMac && <Pill tone="accent">Private</Pill>}
+              {c.randomMac && <Pill>Private</Pill>}
               <span class="font-mono text-xs">{c.mac}</span>
             </span>,
           ],
@@ -423,7 +391,7 @@ function Settings({ c, subnets, dhcp, fw }: { c: Client; subnets: Subnet[]; dhcp
 
   return (
     <div class="px-5">
-      <FormSection title="Client settings">
+      <FormSection title="Client Settings">
         <Field label="Alias" stacked hint="Shown here and used as the device's DNS name.">
           {(id) => (
             <input
@@ -455,7 +423,7 @@ function Settings({ c, subnets, dhcp, fw }: { c: Client; subnets: Subnet[]; dhcp
         )}
         {stale && (
           <div class="my-2">
-            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
               This client's settings changed on the router.
             </Banner>
           </div>
@@ -521,16 +489,18 @@ function Settings({ c, subnets, dhcp, fw }: { c: Client; subnets: Subnet[]; dhcp
   );
 }
 
-type DrawerTab = 'overview' | 'connections' | 'settings';
+type DrawerTab = 'overview' | 'connections' | 'access' | 'settings';
 
 function ClientDrawer({
   c,
+  clients,
   subnets,
   dhcp,
   fw,
   onClose,
 }: {
   c: Client;
+  clients: Client[];
   subnets: Subnet[];
   dhcp?: UciConfig;
   fw?: UciConfig;
@@ -550,6 +520,7 @@ function ClientDrawer({
         tabs={[
           { value: 'overview', label: 'Overview' },
           { value: 'connections', label: 'Connections' },
+          { value: 'access', label: 'Access' },
           { value: 'settings', label: 'Settings' },
         ]}
       />
@@ -557,6 +528,14 @@ function ClientDrawer({
         <Overview c={c} />
       ) : tab === 'connections' ? (
         <ConnectionsTable ips={clientAddresses(c)} />
+      ) : tab === 'access' ? (
+        fw ? (
+          <Suspense fallback={<Spinner class="m-5" />}>
+            <AccessTab c={c} fw={fw} subnets={subnets} clients={clients} />
+          </Suspense>
+        ) : (
+          <Spinner class="m-5" />
+        )
       ) : dhcp ? (
         <Settings key={c.mac} c={c} subnets={subnets} dhcp={dhcp} fw={fw} />
       ) : (
@@ -577,7 +556,7 @@ const FILTERS: [ClientFilter, string][] = [
 export function ClientsPage() {
   const { clients, subnets, dhcp, firewall, isPending, error } = useClientDetails();
   useFullOuiTable();
-  const [filter, setFilter] = useState<ClientFilter>('all');
+  const [filter, setFilter] = useState<ClientFilter>(filterFromHistory);
   const [query, setQuery] = useState('');
   const params = useParams<{ mac?: string }>();
   const [, navigate] = useLocation();
@@ -646,8 +625,9 @@ export function ClientsPage() {
                 <th>Experience</th>
                 <th>Activity</th>
                 <th>Usage</th>
-                <th>Uptime</th>
-                <th>Lease</th>
+                {/* Also in each client's panel; on screens narrower than 1536 px the table fits without them. */}
+                <th class="hidden 2xl:table-cell">Uptime</th>
+                <th class="hidden 2xl:table-cell">Lease</th>
               </tr>
             </thead>
             <tbody>
@@ -677,7 +657,7 @@ export function ClientsPage() {
         router's connection table.
       </p>
       {current && (
-        <ClientDrawer c={current} subnets={subnets} dhcp={dhcp.data} fw={firewall.data} onClose={() => navigate('/clients')} />
+        <ClientDrawer c={current} clients={clients} subnets={subnets} dhcp={dhcp.data} fw={firewall.data} onClose={() => navigate('/clients')} />
       )}
     </Page>
   );

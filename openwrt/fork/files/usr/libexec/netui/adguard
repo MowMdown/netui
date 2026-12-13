@@ -80,7 +80,7 @@ rules() {
 	echo "table inet $TABLE {"
 	echo "	chain dstnat {"
 	echo "		type nat hook prerouting priority dstnat - 5; policy accept;"
-	if force; then
+	if [ "$(uci -q get adguardhome.config.netui_force)" = 1 ]; then
 		s4=$(local_servers 4)
 		s6=$(local_servers 6)
 		[ -n "$s4" ] && echo "		ip saddr { $s4 } return"

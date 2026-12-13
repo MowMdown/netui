@@ -33,7 +33,7 @@ export function LoginPage({ notice, onLogin }: { notice?: string | null; onLogin
       <div class="w-full max-w-[360px]">
         <div class="mb-6 flex flex-col items-center gap-3">
           <div role="img" aria-label="netui" class="brand-logo h-[114px] w-40" />
-          <h1 class="text-xl font-semibold tracking-tight">Sign in to netui</h1>
+          <h1 class="text-xl font-semibold tracking-tight">Sign In to netui</h1>
         </div>
         <form onSubmit={submit} class="space-y-4 rounded-xl border border-line bg-surface p-6 shadow-pop">
           {notice && !error && (
@@ -69,7 +69,7 @@ export function LoginPage({ notice, onLogin }: { notice?: string | null; onLogin
             />
           </label>
           <Button type="submit" variant="primary" disabled={busy} class="h-10 w-full">
-            {busy ? 'Signing in…' : 'Sign in'}
+            {busy ? 'Signing In…' : 'Sign In'}
           </Button>
         </form>
         {insecure && (

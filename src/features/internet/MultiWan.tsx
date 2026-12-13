@@ -16,7 +16,9 @@ import { assignedDevices, WAN_CHOICES } from '../../model/wanRules';
 import { sectionsOfType, str } from '../../api/uci';
 import { Modal } from '../../components/overlay';
 import { IconExternal } from '../../components/icons';
-import { Button, Card, Detail, Dot, Pill } from '../../components/ui';
+import { Banner, Button, Card, Detail, Dot, Pill } from '../../components/ui';
+import { usePackages } from '../../api/packages';
+import { useTailscale } from '../../api/tailscale';
 import { AddonCard } from '../../components/InstallAddon';
 
 export const MultiWanDrawer = lazy(() => import('./MultiWanDrawer').then((m) => ({ default: m.MultiWanDrawer })));
@@ -97,12 +99,21 @@ export function MultiWanCard({ network, firewall }: { network: UciConfig; firewa
   const dhcp = useUci('dhcp');
   const sqm = useUci('sqm');
   const status = useMwanStatus(!!mwan3.data);
+  const packages = usePackages();
+  const tailscale = packages.data?.addons.tailscale?.installed;
+  // Once Tailscale is in iptables mode, the warning below has been acted on
+  // (no status, as from an older router: warn anyway).
+  const ts = useTailscale(0);
+  const tsWarn = ts.isError || (ts.isSuccess && ts.data.fw_mode !== 'iptables');
+  // mwan3's config outlives the package (removing a package keeps its config):
+  // without the package nothing would act on WAN2.
+  const mwanMissing = packages.data?.addons.multiwan?.installed === false;
   const { sw } = useSwitch();
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
 
   if (mwan3.isPending) return null;
-  if (!mwan3.data || !firewall) {
+  if (!mwan3.data || !firewall || mwanMissing) {
     return (
       <AddonCard addon="multiwan" title="Multi-WAN">Add a second internet connection for failover or load balancing.</AddonCard>
     );
@@ -163,6 +174,19 @@ export function MultiWanCard({ network, firewall }: { network: UciConfig; firewa
         />
       ) : null}
       {m.enabled && <AssignedDevices mwan3={mwan3.data} dhcp={dhcp.data} />}
+      {tailscale && tsWarn && (
+        // Tailscale's own firewall rules (nftables mode, the package's default)
+        // make mwan3's iptables refuse the mangle table: mwan3 then marks
+        // nothing ("table `mangle' is incompatible", seen on the bench gateway).
+        // Its iptables mode needs the iptables NAT modules for MASQUERADE.
+        <Banner tone="warn" role="status">
+          Tailscale is installed. With its standard firewall mode, multi-WAN cannot switch connections. To use both, over
+          ssh: install the packages <code class="font-mono text-xs">kmod-ipt-nat</code> and{' '}
+          <code class="font-mono text-xs">kmod-ipt-nat6</code>, run{' '}
+          <code class="font-mono text-xs">uci set tailscale.settings.fw_mode=iptables; uci commit tailscale</code>, then
+          restart the router.
+        </Banner>
+      )}
       {m.enabled ? null : (
         <p class="text-muted">
           Add a second internet connection: a spare port, another WiFi network (repeater) or a phone over USB. netui keeps

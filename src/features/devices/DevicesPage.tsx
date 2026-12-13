@@ -47,7 +47,7 @@ function GatewayRow() {
       </td>
       <td><span class="inline-flex items-center gap-1.5"><Dot tone="ok" /> Online</span></td>
       <td>{board.data?.model ?? '—'}</td>
-      <td><Pill tone="accent">Gateway</Pill></td>
+      <td><Pill>Gateway</Pill></td>
       <td>{viaLan ? `Through the ${networkLabel(viaLan.name)}` : 'Internet (WAN)'}</td>
       <td class="font-mono">{lan ?? location.hostname}</td>
       <td>{clients}</td>
@@ -105,7 +105,7 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
   };
   return (
     <Card
-      title="Ready to adopt"
+      title="Ready to Adopt"
       flush
       actions={
         <span class="inline-flex items-center gap-3 text-xs text-muted">
@@ -114,7 +114,7 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
             {unchecked > 0 ? `Checking the LAN: ${unchecked} devices to go` : 'Scanning the LAN every 15 s'}
           </span>
           <Button disabled={rescanning} onClick={() => void rescan()}>
-            Scan again
+            Scan Again
           </Button>
         </span>
       }
@@ -130,7 +130,7 @@ function PendingCard({ pending, onAdopt }: { pending: ReturnType<typeof usePendi
         <Empty>
           No access points waiting. On another OpenWrt router, install the <code>netui-agent</code> package, run{' '}
           <code>netui-agent prepare</code>, and plug any of its ports into this router's LAN. Not showing up? A device
-          that did not answer is checked again every 10 minutes: Scan again checks it now.
+          that did not answer is checked again every 10 minutes: Scan Again checks it now.
         </Empty>
       ) : (
         <div class="overflow-x-auto">

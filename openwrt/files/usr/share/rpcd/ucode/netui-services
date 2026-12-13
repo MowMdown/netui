@@ -30,6 +30,13 @@
 //   clock          which time services procd is running (Health Check): the
 //                  built-in client (sysntpd) or one installed in its place
 //                  (chrony, ntpd, openntpd). Names only, no command lines.
+//   firewall       what the firewall applies besides /etc/config/firewall
+//                  (Access Map): rules and port forwards services hand fw4
+//                  (procd service data, netifd interface data), the nftables
+//                  files fw4 includes by itself, and nftables tables other
+//                  programs keep. Rule options only (a fixed list), file
+//                  names with their rule line counts, tables' base chains
+//                  with their rule counts: no file contents, no rule text.
 
 'use strict';
 
@@ -155,9 +162,32 @@ methods.portal_apply = {
 	}
 };
 
+// After an apply that touched WAN2 (network, wireless or mwan3).
+//
 // USB: the hotplug script decides (WAN2 set to USB, a tethering driver, not
 // a device a network already uses, no usbwan yet); run it as if each link had
 // just appeared. It renames at most one.
+//
+// Standby: the iface hotplug script idles the repeater at runtime (state in
+// STANDBY_STATE). Standby turned off while idle: start it again here, since
+// the script now exits at once. Standby on and the repeater up: let the
+// script check it and go idle (it checks failover and WAN1 itself).
+//
+// Routes: mwan3 flushes every routing table up to its interface limit when it
+// stops, 1-60 under the stock mark mask. The first apply that sets netui's
+// mask restarts mwan3 under the old one, which empties the VPN service's
+// table and Tailscale's (52): bring them back.
+const STANDBY_STATE = '/var/run/netui-standby';
+
+function repair_routes(c) {
+	const table = c.get('network', 'netui_vpnclient_route', 'table');
+	if (table && match(table, /^[0-9]+$/) && c.get('network', 'vpnclient', 'disabled') != '1' &&
+	    access('/sys/class/net/vpnclient') && !length(trim(sh(`ip route show table ${table}`))))
+		system('ifup vpnclient >/dev/null 2>&1');
+	if (access('/sys/class/net/tailscale0') && !length(trim(sh('ip route show table 52'))))
+		system('/etc/init.d/tailscale restart </dev/null >/dev/null 2>&1 &');
+}
+
 methods.wan2 = {
 	call: function() {
 		const c = cursor();
@@ -166,20 +196,16 @@ methods.wan2 = {
 				if (match(dev, /^[A-Za-z0-9_.-]+$/))
 					system(`ACTION=add INTERFACE=${dev} /bin/sh ${USBWAN} </dev/null >/dev/null 2>&1`);
 		const sta = c.get('wireless', 'wanb_sta', 'ifname') ?? 'wanb-sta';
-		if (c.get('wireless', 'wanb_sta', 'mode') == 'sta' && c.get('wireless', 'wanb_sta', 'disabled') != '1' &&
-		    match(sta, /^[A-Za-z0-9_.-]+$/) && access(`/sys/class/net/${sta}`)) {
-			const up = !!(+readfile(`/sys/class/net/${sta}/flags`) & 1);
-			if (c.get('wireless', 'wanb_sta', 'netui_standby') != '1') {
-				// Standby off: netui's save already cleared `disabled`; undo what
-				// older netui's standby left at runtime (link down, networks off).
-				if (!up)
-					system(`ip link set ${sta} up`);
-				system(`ubus call wpa_supplicant.${sta} control '{"command":"ENABLE_NETWORK all"}' >/dev/null 2>&1`);
-			}
-			// The script checks the rest (failover, WAN1 online) and backgrounds the ping.
-			else if (up && access(STANDBY))
-				system(`ACTION=ifup INTERFACE=wanb /bin/sh ${STANDBY} </dev/null >/dev/null 2>&1`);
-		}
+		const standby = c.get('wireless', 'wanb_sta', 'mode') == 'sta' && c.get('wireless', 'wanb_sta', 'netui_standby') == '1';
+		const phy = trim(readfile(STANDBY_STATE) ?? '');
+		if (!standby && phy) {
+			unlink(STANDBY_STATE);
+			if (match(phy, /^[A-Za-z0-9_.-]+$/))
+				system(`ubus call wpa_supplicant phy_set_state '{"phy":"${phy}","stop":false}' >/dev/null 2>&1`);
+		} else if (standby && match(sta, /^[A-Za-z0-9_.-]+$/) && access(`/sys/class/net/${sta}`) &&
+		           (+readfile(`/sys/class/net/${sta}/flags`) & 1) && access(STANDBY))
+			system(`ACTION=ifup INTERFACE=wanb /bin/sh ${STANDBY} </dev/null >/dev/null 2>&1`);
+		repair_routes(c);
 		return { result: true };
 	}
 };
@@ -284,6 +310,121 @@ methods.clock = {
 				}
 		}
 		return { running: on };
+	}
+};
+
+// Rule and port forward options fw4 reads; nothing else of a service's data is passed on.
+const FW_OPTIONS = [ 'name', 'src', 'dest', 'proto', 'src_ip', 'dest_ip', 'src_mac', 'src_port', 'dest_port',
+	'src_dport', 'src_dip', 'icmp_type', 'family', 'target', 'device', 'direction', 'ipset', 'mark', 'helper',
+	'start_time', 'stop_time', 'start_date', 'stop_date', 'weekdays', 'limit', 'enabled', 'reflection',
+	'reflection_zone', 'reflection_src' ];
+
+function fw_spec(spec, source, name) {
+	const out = { source, name };
+	for (let k in FW_OPTIONS) {
+		const v = spec?.[k];
+		if (k == 'name')
+			continue;
+		if (type(v) == 'string' || type(v) == 'int' || type(v) == 'bool')
+			out[k] = type(v) == 'bool' ? (v ? '1' : '0') : '' + v;
+		else if (type(v) == 'array')
+			out[k] = map(filter(v, (x) => type(x) == 'string' || type(x) == 'int'), (x) => '' + x);
+	}
+	return out;
+}
+
+// Lines that are neither empty nor a comment: an .nft file with none adds nothing.
+function rule_lines(path) {
+	let n = 0;
+	for (let l in split(readfile(path) ?? '', '\n')) {
+		l = trim(l);
+		if (length(l) && substr(l, 0, 1) != '#')
+			n++;
+	}
+	return n;
+}
+
+function nft_files(dir, rel, out) {
+	for (let e in sort(lsdir(dir) ?? [])) {
+		const path = `${dir}/${e}`;
+		if (substr(e, 0, 1) == '.')
+			continue;
+		if (match(e, /\.nft$/)) {
+			const n = rule_lines(path);
+			if (n > 0)
+				push(out, { path, lines: n });
+		}
+		else if (lsdir(path) != null && length(split(rel, '/')) < 4)
+			nft_files(path, `${rel}/${e}`, out);
+	}
+}
+
+// Tables fw4 does not own: its own `inet fw4`, and netui's speed limits and pauses, are read elsewhere.
+const OWN_TABLES = { 'inet fw4': true, 'bridge netui': true, 'inet netui': true };
+
+methods.firewall = {
+	call: function() {
+		const rules = [], redirects = [], other = [];
+		const add = (spec, source, name) => {
+			const t = spec?.type ?? 'rule';
+			if (t == 'rule')
+				push(rules, fw_spec(spec, source, name));
+			else if (t == 'redirect')
+				push(redirects, fw_spec(spec, source, name));
+			else if (t != 'ipset')
+				push(other, { source, type: '' + t });
+		};
+
+		// As fw4's read_ubus() takes them, in the same order and with the same names.
+		const u = connect();
+		const ifaces = u?.call('network.interface', 'dump')?.interface ?? [];
+		for (let ifc in ifaces) {
+			let n = 0;
+			for (let spec in (type(ifc?.data?.firewall) == 'array' ? ifc.data.firewall : []))
+				add(spec, ifc.interface, `ubus:${ifc.interface}[${ifc.proto}] ${spec?.type ?? 'rule'} ${n++}`);
+		}
+		const services = u?.call('service', 'get_data', { type: 'firewall' }) ?? {};
+		for (let svc, data in services) {
+			let n = 0;
+			for (let spec in (type(data?.firewall) == 'array' ? data.firewall : []))
+				add(spec, svc, `ubus:${svc} ${spec?.type ?? 'rule'} ${n++}`);
+			for (let inst, d in data) {
+				n = 0;
+				for (let spec in (type(d?.firewall) == 'array' ? d.firewall : []))
+					add(spec, svc, `ubus:${svc}[${inst}] ${spec?.type ?? 'rule'} ${n++}`);
+			}
+		}
+
+		const files = [];
+		nft_files('/etc/nftables.d', '', files);
+		nft_files('/usr/share/nftables.d', '', files);
+
+		// Other programs' tables, with each base chain (what hooks into the
+		// packet path) and how many rules it holds.
+		const tables = [];
+		const list = parse(sh('nft -j list tables 2>/dev/null'))?.nftables ?? [];
+		for (let o in list) {
+			const t = o?.table;
+			if (!t || OWN_TABLES[`${t.family} ${t.name}`] || !match(t.family, /^[a-z0-9]+$/) || !match(t.name, /^[A-Za-z0-9_.-]+$/))
+				continue;
+			const body = parse(sh(`nft -j list table ${t.family} '${t.name}' 2>/dev/null`))?.nftables ?? [];
+			const chains = {}, counts = {};
+			for (let x in body) {
+				if (x?.chain?.hook)
+					chains[x.chain.name] = { name: x.chain.name, type: x.chain.type, hook: x.chain.hook, prio: x.chain.prio, policy: x.chain.policy };
+				else if (x?.rule)
+					counts[x.rule.chain] = (counts[x.rule.chain] ?? 0) + 1;
+			}
+			const base = [];
+			let total = 0;
+			for (let k, c in chains)
+				push(base, { ...c, rules: counts[k] ?? 0 });
+			for (let k, c in counts)
+				total += c;
+			push(tables, { family: t.family, name: t.name, chains: base, rules: total });
+		}
+
+		return { rules, redirects, other, files, tables };
 	}
 };
 

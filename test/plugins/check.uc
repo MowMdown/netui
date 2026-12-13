@@ -49,8 +49,7 @@ check(pid != null, 'rpcd is running');
 // A plugin that fails to compile is silently missing from ubus.
 
 for (let o in ['netui.devices', 'netui.traffic', 'netui.config', 'netui.history', 'netui.users', 'netui.packages',
-	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.ssh', 'netui.tailscale', 'netui.agent',
-	'netui.adguard'])
+	'netui.firmware', 'netui.services', 'netui.speedtest', 'netui.ssh', 'netui.tailscale', 'netui.agent'])
 	check(conn.list(o) != null, `${o} is registered`);
 
 // --- Connection table --------------------------------------------------------
@@ -298,11 +297,206 @@ check(readfile('/etc/uhttpd.crt') == 'own certificate' && readfile('/etc/uhttpd.
 	'release puts back the certificate it had');
 check(cfg() == rpcd_before, 'and removes the login again');
 
+// --- SSH keys ----------------------------------------------------------------
+// Lines netui does not manage stay as they are; the last key stays while root
+// cannot sign in with a password.
+
+const AK = '/etc/dropbear/authorized_keys';
+const K1 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGx0Zm9vYmFyYmF6cXV4 me@laptop';
+const K2 = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 other@desk';
+const OPT = 'restrict,from="192.0.2.0/24" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHJlc3RyaWN0 backup';
+const ak_before = readfile(AK), db_before = readfile('/etc/config/dropbear');
+const pw = (on) => sh(`uci set dropbear.@dropbear[0].PasswordAuth=${on} && uci commit dropbear`);
+mkdir('/etc/dropbear', 0o700);
+
+writefile(AK, `# my keys\n${K1}\n${OPT}\n`);
+r = call('netui.ssh', 'keys').r;
+check(sprintf('%J', r) == sprintf('%J', { keys: [K1], other: 2 }), 'keys lists plain keys and counts other lines', sprintf('%J', r));
+check(call('netui.ssh', 'set_keys', { keys: [K1, K2] }).r?.result === true, 'set_keys adds a key');
+check(readfile(AK) == `# my keys\n${K1}\n${OPT}\n${K2}\n`, 'other lines stay in place', readfile(AK));
+check(match(call('netui.ssh', 'set_keys', { keys: [K1, '# sneaky'] }).r?.error ?? '', /not an SSH public key/), 'set_keys takes keys only');
+check(match(call('netui.ssh', 'set_keys', { keys: [K1 + '\u0007bell'] }).r?.error ?? '', /not an SSH public key/), 'and no control characters');
+
+pw('on');
+check(call('netui.ssh', 'set_keys', { keys: [] }).r?.result === true, 'set_keys removes every key while password sign-in is on');
+check(readfile(AK) == `# my keys\n${OPT}\n`, 'keeping the other lines', readfile(AK));
+writefile(AK, '');
+check(call('netui.ssh', 'set_keys', { keys: [] }).r?.result === true && readfile(AK) == '' && !readfile(`${AK}.new`),
+	'an empty list makes an empty file');
+
+writefile(AK, `${K1}\n`);
+pw('off');
+check(match(call('netui.ssh', 'set_keys', { keys: [] }).r?.error ?? '', /Password sign-in is off/), 'refuses to remove the last key while password sign-in is off');
+check(readfile(AK) == `${K1}\n`, 'and leaves the file alone');
+check(call('netui.ssh', 'set_keys', { keys: [K2] }).r?.result === true, 'replacing the last key is fine');
+sh('uci set dropbear.@dropbear[0].enable=0 && uci commit dropbear');
+check(call('netui.ssh', 'set_keys', { keys: [] }).r?.result === true, 'and with SSH off, removing it too');
+
+if (ak_before == null) unlink(AK); else writefile(AK, ak_before);
+writefile('/etc/config/dropbear', db_before);
+
 // --- Time services ----------------------------------------------------------
 // No procd here: no service is running, and the call must still answer.
 
 const clock = call('netui.services', 'clock').r;
 check(type(clock?.running) == 'array', 'clock lists the running time services', sprintf('%J', clock));
+
+// --- What the firewall applies besides its config (Access Map) -------------
+// No procd or netifd here: no service data. Two .nft files fw4 would include:
+// one with rules, one with comments only; a table of another program when
+// the container may create one.
+
+mkdir('/etc/nftables.d');
+writefile('/etc/nftables.d/50-netui-check.nft', '# a comment\n\nchain netui_check_a { }\nchain netui_check_b { }\n');
+writefile('/etc/nftables.d/51-netui-check-empty.nft', '# nothing but comments\n#\n');
+const own_table = system('nft add table inet netui_check_other 2>/dev/null && nft add chain inet netui_check_other fwd "{ type filter hook forward priority 0; policy accept; }" 2>/dev/null && nft add rule inet netui_check_other fwd counter 2>/dev/null') == 0;
+const fwx = call('netui.services', 'firewall');
+const fx = fwx.r;
+check(type(fx?.rules) == 'array' && type(fx?.redirects) == 'array' && type(fx?.other) == 'array' && type(fx?.files) == 'array' && type(fx?.tables) == 'array',
+	'firewall lists what fw4 applies besides its config', sprintf('%J', fx));
+const listed = filter(fx?.files ?? [], (f) => match(f.path, /netui-check/));
+check(length(listed) == 1 && listed[0].path == '/etc/nftables.d/50-netui-check.nft' && listed[0].lines == 2,
+	'firewall counts rule lines in included .nft files and skips comment-only ones', sprintf('%J', listed));
+check(!match(sprintf('%J', fx), /netui_check_a/), 'firewall never passes on what a file says');
+if (own_table) {
+	const t = filter(fx?.tables ?? [], (t) => t.name == 'netui_check_other')[0];
+	check(t?.family == 'inet' && t?.chains?.[0]?.hook == 'forward' && t?.chains?.[0]?.rules == 1 && t?.rules == 1,
+		"firewall lists another program's table with its hooked chains", sprintf('%J', t));
+	system('nft delete table inet netui_check_other 2>/dev/null');
+}
+check(fwx.ms < 1000, 'firewall answers within a second', `${fwx.ms} ms`);
+unlink('/etc/nftables.d/50-netui-check.nft');
+unlink('/etc/nftables.d/51-netui-check-empty.nft');
+
+// --- Speed test: ping idle and under load ------------------------------------
+// A finished librespeed run left in the job directory, as the job writes it.
+// Only where no test ever ran (a router keeps its own directory and history).
+
+const ST = '/var/run/netui-speedtest';
+if (!readfile(`${ST}/started`)) {
+	const hist = readfile('/etc/netui/speedtest.json');
+	const replies = (ms) => join('', map(ms, (t) => `64 bytes from 1.1.1.1: seq=0 ttl=57 time=${t} ms\n`));
+	mkdir(ST, 0700);
+	writefile(`${ST}/started`, '1794690248');
+	writefile(`${ST}/out.json`, '[{"download":100,"ping":15,"jitter":1,"server":{"name":"Test"}}]');
+	writefile(`${ST}/up.json`, '[{"upload":20}]');
+	writefile(`${ST}/idle.ping`, replies([15.1, 14.9, 15.3, 15.0, 14.8]));
+	// Quiet while the tool picks a server, then busy.
+	writefile(`${ST}/down.ping`, replies([15.1, 14.9, 15.3, 15.0, 14.8, 80.1, 95.2, 88.0, 102.4, 91.7, 85.3, 99.9, 93.1, 87.6, 90.4]));
+	// The busy line dropped all but one reply.
+	writefile(`${ST}/up.ping`, replies([16.2]) + 'Request timeout\n');
+	writefile(`${ST}/exit`, '0');
+	const l = call('netui.speedtest', 'status').r?.history?.[0]?.latency;
+	check(l?.idle == 15.0, 'speed test: idle ping is the median', sprintf('%J', l));
+	check(l?.download == 92.4, 'loaded ping is the 75th percentile, past the quiet start', sprintf('%J', l));
+	check('upload' in l && l.upload === null, 'a loaded phase with under 3 replies is null', sprintf('%J', l));
+	sh(`rm -rf ${ST}`);
+	if (hist)
+		writefile('/etc/netui/speedtest.json', hist);
+	else
+		unlink('/etc/netui/speedtest.json');
+}
+
+// --- Tailscale sign-in -------------------------------------------------------
+// A stand-in CLI that answers like Tailscale 1.104 (a real one is left alone:
+// this also runs on routers). `up` refuses, as Tailscale does, when a setting
+// in /tmp/ts/needed is not named, and prints the full command that keeps it.
+
+const TS_FAKE = `#!/bin/sh
+D=/tmp/ts
+echo "$*" >> $D/calls
+case "$1 $2 $3" in
+"status --json"*) echo '{}' ;;
+"switch --list --json") [ -f $D/list.json ] || { echo 'flag provided but not defined: -json' >&2; exit 2; }; cat $D/list.json ;;
+"switch --list "*) cat $D/list.txt ;;
+"switch "*) echo "$2" > $D/cur ;;
+"debug prefs"*) cat $D/prefs.json ;;
+"up "*)
+	for n in $(cat $D/needed 2>/dev/null); do
+		case " $* " in *" $n "*) ;; *)
+			printf "Error: changing settings via 'tailscale up' requires mentioning all\\nnon-default flags. To proceed, either re-run your command with --reset or\\nuse the command below to explicitly mention the current value of\\nall non-default settings:\\n\\n\\ttailscale up %s %s\\n" "$(echo "$*" | cut -d' ' -f2-)" "$(cat $D/needed)" >&2
+			exit 1 ;;
+		esac
+	done ;;
+esac
+exit 0
+`;
+
+if (!readfile('/usr/sbin/tailscale')) {
+	const ts = require('netui.tailscale');
+	mkdir('/tmp/ts');
+	const calls = () => filter(split(readfile('/tmp/ts/calls') ?? '', '\n'), (l) => length(l));
+	// In a process of its own, as the job runs it: this one has the ubus
+	// connection's signal handlers, and a child exiting elsewhere cuts its reads short.
+	const ts_login = () => system(`ucode -e 'exit(require("netui.tailscale").login())' >/dev/null 2>&1`);
+	const reset = (files) => {
+		for (let f in ['calls', 'list.json', 'list.txt', 'needed', 'cur'])
+			unlink(`/tmp/ts/${f}`);
+		for (let f, v in files)
+			writefile(`/tmp/ts/${f}`, v);
+	};
+	writefile('/usr/sbin/tailscale', TS_FAKE);
+	system('chmod 755 /usr/sbin/tailscale');
+	const prefs = { ControlURL: 'https://controlplane.tailscale.com', CorpDNS: false, RouteAll: false,
+		AdvertiseRoutes: [ '192.168.1.0/24', '0.0.0.0/0', '::/0' ], Persist: { PrivateNodeKey: 'privkey:x' } };
+	writefile('/tmp/ts/prefs.json', sprintf('%J', prefs));
+	const WANT = '--accept-dns=false --advertise-routes=192.168.1.0/24 --advertise-exit-node=true';
+
+	check(join(' ', ts.up_flags(prefs)) == WANT, 'up flags name DNS, shared networks and the exit node', join(' ', ts.up_flags(prefs)));
+	check(join(' ', ts.up_flags({ CorpDNS: true, AdvertiseRoutes: null })) == '--accept-dns=true --advertise-routes= --advertise-exit-node=false',
+		'and their defaults');
+	check(join(' ', ts.up_flags({ CorpDNS: 'x', AdvertiseRoutes: [ '1.2.3.0/24; reboot' ] })) == '', 'a value that is not one is left out');
+	check(ts.suggested("\ttailscale up --accept-dns=false --hostname='my router'\n") == null &&
+		ts.suggested('\ttailscale up --hostname=$(reboot)\n') == null, 'a suggestion with anything but plain flags is refused');
+
+	// Tailscale 1.96 and later: the JSON list. The current profile has no
+	// account: it goes, and the saved one is reconnected with its settings.
+	reset({ 'list.json': sprintf('%J', [
+		{ id: 'a1b2', nickname: '', tailnet: '', account: '', selected: true },
+		{ id: 'c3d4', nickname: '', tailnet: 'example.org', account: 'user@example.org', selected: false },
+	]) });
+	r = ts_login();
+	check(r == 0 && join('|', calls()) == `status --json|switch --list --json|switch a1b2|logout|switch c3d4|debug prefs|up ${WANT}`,
+		'sign-in reconnects the saved profile with its settings', join('|', calls()));
+
+	// Something set outside netui: the command Tailscale suggests, once.
+	reset({ 'list.json': sprintf('%J', [ { id: 'c3d4', nickname: '', tailnet: 'example.org', account: 'user@example.org', selected: true } ]),
+		needed: '--hostname=gw' });
+	r = ts_login();
+	check(r == 0 && calls()[-1] == `up ${WANT} --hostname=gw` && length(filter(calls(), (c) => substr(c, 0, 3) == 'up ')) == 2,
+		'and takes the suggestion for a setting it does not manage', join('|', calls()));
+
+	// Older versions: the text table. A row with an empty column is never
+	// signed out on it; the profile with an account is picked by column.
+	reset({ 'list.txt': 'ID    Tailnet      Account\na1b2  example.org  *\nc3d4               user@example.org\n' });
+	r = ts_login();
+	check(r == 0 && index(calls(), 'logout') < 0 && index(calls(), 'switch c3d4') >= 0 && calls()[-1] == `up ${WANT}`,
+		'from the text list it signs nothing out', join('|', calls()));
+	check(ts.profiles_text('ID  Tailnet  Account\nzz   x  y\n') == null, 'and a table it does not understand picks nothing');
+
+	// No saved profile: a new sign-in, DNS left to the router.
+	reset({ 'list.json': '[]' });
+	ts_login();
+	check(calls()[-1] == 'login --accept-dns=false', 'no saved profile: a new sign-in');
+
+	// Through rpcd, as the browser starts it: the job runs detached and exits.
+	reset({ 'list.json': sprintf('%J', [ { id: 'c3d4', nickname: '', tailnet: 'example.org', account: 'user@example.org', selected: true } ]) });
+	call('netui.tailscale', 'login');
+	for (let i = 0; i < 10 && calls()[-1] != `up ${WANT}`; i++)
+		system('sleep 1');
+	check(calls()[-1] == `up ${WANT}`, 'netui.tailscale login runs the job', join('|', calls()));
+
+	// Connect after disconnect: --timeout makes it more than a bare `up`.
+	reset({ needed: '--hostname=gw' });
+	r = call('netui.tailscale', 'up').r;
+	check(r?.result === true && calls()[-1] == `up --timeout=20s ${WANT} --hostname=gw`, 'netui.tailscale up keeps every setting',
+		join('|', calls()));
+
+	unlink('/usr/sbin/tailscale');
+	system('rm -rf /tmp/ts /var/run/netui-tailscale');
+}
+else
+	printf('skip  Tailscale sign-in (a real tailscale is installed)\n');
 
 // --- rpcd survived all of it -------------------------------------------------
 

@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useParams } from 'wouter-preact';
 import type { UciConfig } from '../../api/types';
 import { useApply } from '../../api/useApply';
@@ -16,7 +17,7 @@ import {
 } from '../../model/firewall';
 import { useClients, useNetworks, useWanExposure } from '../../model/hooks';
 import { NatNotice } from '../../components/NatNotice';
-import type { Subnet } from '../../model/network';
+import { isTunnelNetwork, type Subnet } from '../../model/network';
 import { zoneOfNetwork } from '../../model/policy';
 import { inSubnet } from '../../lib/ip';
 import { useDraft } from '../../lib/useDraft';
@@ -35,6 +36,7 @@ import {
   Pill,
   Spinner,
   Tabs,
+  cx,
   ToggleRow,
 } from '../../components/ui';
 import { ContentFilterTab } from './ContentFilterTab';
@@ -42,6 +44,8 @@ import { PolicyTab } from './PolicyTab';
 import { TrafficRulesTab } from './TrafficRulesTab';
 import { LUCI_FIREWALL, LUCI_RULES, PLAN, PROTOCOLS, protoLabel, type Host } from './shared';
 import { DmzCard } from './Dmz';
+
+const AccessMapTab = lazy(() => import('./AccessMapTab').then((m) => ({ default: m.AccessMapTab })));
 
 /** Zone that holds the destination address, so forwards to a guest network go to its zone. */
 function zoneFor(ip: string, subnets: Subnet[], fw: UciConfig): string | undefined {
@@ -86,7 +90,7 @@ function PortForwardForm({
 
   return (
     <Drawer
-      title={pf ? pf.name || 'Port forward' : 'Create Port Forward'}
+      title={pf ? pf.name || 'Port forward' : 'Add Port Forward'}
       subtitle={pf ? `${protoLabel(String(pf.protocol))} ${pf.externalPort} → ${pf.destIp}:${pf.internalPort}` : undefined}
       icon={<IconShield size={20} />}
       onClose={onClose}
@@ -109,7 +113,7 @@ function PortForwardForm({
       <div class="px-5">
         {stale && (
           <div class="mt-4">
-            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
               This rule was changed on the router while you were editing.
             </Banner>
           </div>
@@ -132,7 +136,7 @@ function PortForwardForm({
             )}
           </Field>
         </FormSection>
-        <FormSection title="From the internet">
+        <FormSection title="From the Internet">
           <Field label="External port" stacked error={show('externalPort')} hint="A port or range, e.g. 443 or 8000-8100.">
             {(id) => (
               <input
@@ -156,7 +160,7 @@ function PortForwardForm({
             )}
           </Field>
         </FormSection>
-        <FormSection title="To this device">
+        <FormSection title="To This Device">
           <Field label="Device IP" stacked error={show('destIp')}>
             {(id) => (
               <>
@@ -224,7 +228,7 @@ function PortForwardForm({
   );
 }
 
-type Tab = 'policies' | 'rules' | 'forwards' | 'filtering' | 'blocked';
+type Tab = 'policies' | 'rules' | 'forwards' | 'filtering' | 'blocked' | 'access';
 
 const TABS: { value: Tab; label: string }[] = [
   { value: 'policies', label: 'Policies' },
@@ -232,6 +236,7 @@ const TABS: { value: Tab; label: string }[] = [
   { value: 'forwards', label: 'Port Forwarding' },
   { value: 'filtering', label: 'Ad Blocking & Filtering' },
   { value: 'blocked', label: 'Blocked Devices' },
+  { value: 'access', label: 'Access Map' },
 ];
 
 function Loading() {
@@ -254,15 +259,13 @@ function PortForwards({ fw, subnets, hosts }: { fw: UciConfig; subnets: Subnet[]
           <NatNotice exposure={exposure} />
         </div>
       )}
-      <Card
-        title="Port Forwarding"
-        actions={
-          <Button variant="primary" onClick={() => setSel('new')}>
-            <IconPlus size={14} /> Create New
-          </Button>
-        }
-        flush
-      >
+      {/* The tab names the list; its add button sits above it. */}
+      <div class="mb-3 flex justify-end">
+        <Button variant="primary" onClick={() => setSel('new')}>
+          <IconPlus size={14} /> Add Port Forward
+        </Button>
+      </div>
+      <Card flush>
         {forwards.length === 0 ? (
           <Empty>No port forwards. Devices on your network are not reachable from the internet.</Empty>
         ) : (
@@ -295,7 +298,7 @@ function PortForwards({ fw, subnets, hosts }: { fw: UciConfig; subnets: Subnet[]
                         {p.destIp}:{p.internalPort}
                         {host && <span class="ml-2 font-sans text-muted">{host.name}</span>}
                       </td>
-                      <td class="font-mono text-xs text-muted">{p.srcIp ?? 'Anywhere'}</td>
+                      <td class={cx('text-muted', p.srcIp && 'font-mono text-xs')}>{p.srcIp ?? 'Anywhere'}</td>
                     </tr>
                   );
                 })}
@@ -319,9 +322,21 @@ export function FirewallPage() {
   const { clients, subnets, firewall, dhcp, error } = useClients();
   const { networks } = useNetworks();
   const apply = useApply();
-  // /settings/security/<tab> opens on that tab (the DNS page links to filtering).
-  const { tab: start } = useParams<{ tab?: string }>();
-  const [tab, setTab] = useState<Tab>(TABS.some((t) => t.value === start) ? (start as Tab) : 'policies');
+  // /settings/security/access/device:<mac> opens the Access Map on that device.
+  const params = useParams<{ tab?: string; focus?: string }>();
+  const linked = TABS.some((t) => t.value === params.tab) ? (params.tab as Tab) : undefined;
+  const [tab, setTab] = useState<Tab>(linked ?? 'policies');
+  // A link to another tab while this page is open (a rule's owner, search).
+  useEffect(() => {
+    if (linked) setTab(linked);
+  }, [linked]);
+  // (The router already decoded the segment once; a stray "%" must not take the page down.)
+  let focus: string | undefined;
+  try {
+    focus = params.focus ? decodeURIComponent(params.focus) : undefined;
+  } catch {
+    focus = undefined;
+  }
   const fw = firewall.data;
   const blocked = clients.filter((c) => c.block?.enabled);
   const hosts = clients
@@ -331,16 +346,21 @@ export function FirewallPage() {
   // opened by one of the router's addresses.
   const uiNet = subnets.find((s) => s.gateway === location.hostname)?.network;
   const uiZone = fw && uiNet ? zoneOfNetwork(fw, uiNet)?.name : undefined;
-  const networkIds = useMemo(() => (networks ?? []).map((n) => n.id), [networks]);
+  // DNS filtering works through each network's DHCP answers: a tunnel has none.
+  const networkIds = useMemo(() => (networks ?? []).filter((n) => !isTunnelNetwork(n)).map((n) => n.id), [networks]);
 
   return (
-    <Page title="Firewall & Security" subtitle="Zone policies, traffic rules, port forwarding and content filtering">
+    <Page title="Firewall & Security" subtitle="Who can reach what, zone policies, traffic rules, port forwarding and content filtering">
       <LoadError error={error} />
-      <div class="-mx-5 mb-4">
-        <Tabs value={tab} onChange={setTab} tabs={TABS} />
+      <div class="mb-4">
+        <Tabs flush value={tab} onChange={setTab} tabs={TABS} />
       </div>
       {!fw ? (
         <Loading />
+      ) : tab === 'access' ? (
+        <Suspense fallback={<Loading />}>
+          <AccessMapTab key={focus} fw={fw} subnets={subnets} clients={clients} uiZone={uiZone} initialFocus={focus} onTab={setTab} />
+        </Suspense>
       ) : tab === 'policies' ? (
         <PolicyTab fw={fw} uiZone={uiZone} />
       ) : tab === 'rules' ? (
@@ -350,7 +370,7 @@ export function FirewallPage() {
       ) : tab === 'filtering' ? (
         dhcp.data && networks ? <ContentFilterTab networks={networkIds} dhcp={dhcp.data} fw={fw} subnets={subnets} /> : <Loading />
       ) : (
-        <Card title="Blocked Devices" flush>
+        <Card flush>
           {blocked.length === 0 ? (
             <Empty>No blocked devices. Block a device from its panel under Client Devices.</Empty>
           ) : (

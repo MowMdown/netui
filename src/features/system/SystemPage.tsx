@@ -78,7 +78,7 @@ function GeneralCard() {
   const zones = useMemo(() => (tz.data ? normalizeTimezones(tz.data) : undefined), [tz.data]);
   const settings = useMemo(() => (system.data ? normalizeSystemSettings(system.data) : undefined), [system.data]);
   const source = useMemo<Draft | undefined>(
-    () => settings && { ...settings, ntpServers: settings.ntpServers.join(' ') },
+    () => settings && { ...settings, ntpServers: settings.ntpServers.join('\n') },
     [settings],
   );
   const { draft, dirty, stale, reset, update } = useDraft(source);
@@ -117,14 +117,14 @@ function GeneralCard() {
       }
     >
       {stale && (
-        <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+        <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
           These settings were changed on the router while you were editing.
         </Banner>
       )}
       <Field label="Device name" error={errors.hostname} hint="Shown in the header and to devices on the network.">
         {(id) => <input id={id} class="input" value={draft.hostname} onInput={(e) => update({ hostname: e.currentTarget.value.trim() })} />}
       </Field>
-      <Field label="Timezone" error={errors.zonename} hint={zone && zone.name !== 'UTC' ? zone.tz : undefined}>
+      <Field label="Time zone" error={errors.zonename} hint={zone && zone.name !== 'UTC' ? zone.tz : undefined}>
         {(id) => (
           <>
             <input
@@ -161,8 +161,16 @@ function GeneralCard() {
           onChange={(ntpEnabled) => update({ ntpEnabled })}
         />
         {draft.ntpEnabled && (
-          <Field label="NTP servers" error={errors.ntpServers} hint="Separate with spaces or commas.">
-            {(id) => <input id={id} class="input font-mono" value={draft.ntpServers} onInput={(e) => update({ ntpServers: e.currentTarget.value })} />}
+          <Field label="NTP servers" error={errors.ntpServers} hint="One per line, or separated with spaces or commas.">
+            {(id) => (
+              <textarea
+                id={id}
+                rows={Math.min(6, Math.max(2, draft.ntpServers.split('\n').length))}
+                class="input font-mono"
+                value={draft.ntpServers}
+                onInput={(e) => update({ ntpServers: e.currentTarget.value })}
+              />
+            )}
           </Field>
         )}
         <ToggleRow
@@ -182,7 +190,7 @@ function usage(u: { used: number; total: number }) {
       <div class="text-xs tabular-nums">
         {formatBytes(u.used)} of {formatBytes(u.total)}
       </div>
-      <Meter value={u.total ? u.used / u.total : 0} />
+      <Meter value={u.total ? u.used / u.total : 0} tone={u.total && u.used / u.total > 0.85 ? 'warn' : 'neutral'} />
     </div>
   );
 }
@@ -242,7 +250,7 @@ function FirmwareCard() {
         <p class="mt-3 border-t border-line pt-3 text-xs text-muted">
           Have an image file?{' '}
           <button type="button" class="text-accent hover:underline" onClick={() => setUploading(true)}>
-            Install it by hand
+            Install It by Hand
           </button>
         </p>
       )}

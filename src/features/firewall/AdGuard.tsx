@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'preact/hooks';
-import { useUci } from '../../api/queries';
+import { useInterfaces, useUci } from '../../api/queries';
 import { useApply } from '../../api/useApply';
 import { useAdguard, type AdguardStatus } from '../../api/adguard';
-import { forceDnsOps, readForceDns } from '../../model/forceDns';
-import { normalizeDnsSettings } from '../../model/dns';
+import { forceDnsOps, localNets, localServers, readForceDns, upstreamServers } from '../../model/forceDns';
+import { normalizeDnsSettings } from '../../model/dnsLocal';
 import { useDraft } from '../../lib/useDraft';
 import { AddonCard } from '../../components/InstallAddon';
 import { Banner, Button, Dot, Field, Pill, Spinner, ToggleRow, Card } from '../../components/ui';
@@ -119,6 +119,8 @@ function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdgu
   const apply = useApply();
   const fw = useUci('firewall').data;
   const dhcp = useUci('dhcp').data;
+  const network = useUci('network').data;
+  const ifaces = useInterfaces();
   const force = useMemo(() => (fw ? readForceDns(fw).on : false), [fw]);
   const source = useMemo<Draft>(() => ({ enabled: s.enabled, forceDns: force }), [s.enabled, force]);
   const { draft, dirty, reset, update } = useDraft<Draft>(source);
@@ -127,8 +129,14 @@ function Settings({ s, agh }: { s: AdguardStatus; agh: ReturnType<typeof useAdgu
   if (!draft) return null;
 
   const flip = draft.enabled !== s.enabled ? draft.enabled : undefined;
+  // As on the DNS page: the router's own DNS servers on local networks are
+  // left out, read from the live interfaces.
   const servers = (dhcp && normalizeDnsSettings(dhcp)?.servers) || [];
-  const ops = fw && draft.forceDns !== force ? forceDnsOps(fw, draft.forceDns, servers) : [];
+  const dump = ifaces.data;
+  const ops =
+    fw && draft.forceDns !== force
+      ? forceDnsOps(fw, draft.forceDns, dump ? localServers(upstreamServers(servers, network, dump), localNets(fw, dump)) : undefined)
+      : [];
   const busy = apply.busy || working !== null;
 
   const run = async (label: string, fn: () => Promise<unknown>) => {

@@ -66,6 +66,13 @@ OpenWrt 24.10, a router without internet access or adding access points, see
   the provider shares one public address between customers (carrier-grade
   NAT) or another router sits in front, where port forwards and the VPN
   server cannot work.
+- **See who can reach what.** The Access Map draws, for any network or
+  device, what it can open connections to and what can reach it: other
+  networks, the router itself and the internet, with every port forward,
+  exception and WiFi isolation on the way. It reads the firewall as the router
+  applies it, including rules other packages add, and says what it cannot
+  see. Tell it what a network is for (servers, guests, smart home, kids) and
+  it checks that the firewall matches, with a fix for what does not.
 - **Pause the internet for a person.** Group devices by who uses them, then
   pause all of someone's devices with one button (for an hour, until the
   morning, or until resumed) or give them a bedtime on school nights.
@@ -93,8 +100,9 @@ OpenWrt 24.10, a router without internet access or adding access points, see
 
 | | |
 |---|---|
-| ![Dashboard](docs/screenshots/dashboard.png) **Dashboard**: gateway health, internet throughput, the last speed test, ports, WiFi, top clients and recent events | ![Review changes](docs/screenshots/apply-review.png) **Every change is reviewed** and applied with a safety timer: if it cuts netui off, the router undoes it |
+| ![Dashboard](docs/screenshots/dashboard.png) **Dashboard**: the internet in a sentence with live rates and the path to every device, router health, the last speed test, recent activity, top clients, WiFi and ports | ![Review changes](docs/screenshots/apply-review.png) **Every change is reviewed** and applied with a safety timer: if it cuts netui off, the router undoes it |
 | ![Topology](docs/screenshots/topology.png) **Topology**: internet, gateway, ports, radios, access points and the clients on each | ![Devices](docs/screenshots/devices.png) **Devices**: the gateway and adopted access points with their uplink (cable or mesh), and routers ready to adopt |
+| ![Access Map](docs/screenshots/access-map.png) **Access Map**: who can reach a network or device and what it can reach, port forwards and exceptions included, checked against what the network is for | ![Ports](docs/screenshots/ports.png) **Ports**: which network every port carries, on the gateway and each access point |
 | ![An access point's panel](docs/screenshots/access-point.png) **An access point's panel**: its firmware, add-ons, radios (channel and power per access point) and WiFi clients | ![WiFi settings](docs/screenshots/wifi.png) **WiFi**: SSIDs, radios with live utilization and noise, wireless mesh, client steering |
 | ![Client details](docs/screenshots/client-connections.png) **Client devices**: live activity, usage and open connections per client | ![Insights](docs/screenshots/insights.png) **Insights**: channel utilization, nearby networks per channel and a channel suggestion |
 | ![Usage history](docs/screenshots/usage.png) **Usage history**: download and upload per device and per application, by month | ![Internet](docs/screenshots/internet.png) **Internet**: the WAN with a warning when the provider shares its address (carrier-grade NAT), a second connection for failover, speed tests |
@@ -109,7 +117,7 @@ simulates a gateway and an adopted access point running OpenWrt 25.12.
 
 netui runs on OpenWrt **24.10** and **25.x / snapshots**, on any router hardware
 (the package contains no compiled code). LuCI stays installed and keeps working
-alongside it. The examples use version `0.5.1` and the router at `192.168.1.1`;
+alongside it. The examples use version `0.6.1` and the router at `192.168.1.1`;
 substitute the latest version from [Releases](https://github.com/mowmdown/netui/releases)
 and your router's address.
 
@@ -167,8 +175,8 @@ on your computer and copy it to the router's `/tmp` under the short name
 (on Windows, use PowerShell):
 
 ```sh
-scp -O netui-0.5.1-r1.apk root@192.168.1.1:/tmp/netui.apk        # OpenWrt 25.x / snapshots
-scp -O netui_0.5.1-r1_all.ipk root@192.168.1.1:/tmp/netui.ipk    # OpenWrt 24.10
+scp -O netui-0.6.1-r1.apk root@192.168.1.1:/tmp/netui.apk        # OpenWrt 25.x / snapshots
+scp -O netui_0.6.1-r1_all.ipk root@192.168.1.1:/tmp/netui.ipk    # OpenWrt 24.10
 ```
 
 `-O` is needed because OpenWrt's SSH server (dropbear) does not support the newer
@@ -233,7 +241,7 @@ from netui's **Devices** page. On that router:
 
 On the gateway, open **Devices**: the router appears under *Ready to adopt*
 (one that did not answer is checked again every 10 minutes, or when its DHCP
-lease renews; **Scan again** checks now). Click **Adopt**, name it, and give
+lease renews; **Scan Again** checks now). Click **Adopt**, name it, and give
 its current root password (empty on a fresh install). netui then gives it a
 dedicated login and a new random root password (shown on its details page),
 and copies the gateway's WiFi networks to it. From then on every WiFi change
@@ -408,7 +416,7 @@ keep it private.
 
 ### Users and roles
 
-**Settings → System → Admins** adds people who can sign in to netui: an
+**Settings → System → Users** adds people who can sign in to netui: an
 **Admin** changes settings; **Read only** sees everything netui shows but
 changes nothing, cannot download a backup and never sees a password or key
 (WiFi, VPN, internet login, Dynamic DNS). Each user is a login on the router,
@@ -475,7 +483,7 @@ image with the packages you have installed, and the router installs it and
 restarts with its settings. Access points upgrade the same way from their
 panel on the Devices page. The device needs internet access.
 
-No internet on the router, or a particular version? **Install it by hand**
+No internet on the router, or a particular version? **Install It by Hand**
 under the same card takes a *sysupgrade* file from
 [firmware-selector.openwrt.org](https://firmware-selector.openwrt.org/),
 checks it is made for this router, shows its SHA-256 and installs it keeping
@@ -516,10 +524,10 @@ before adoption, Forget it with **Put back its settings** first, or run
 
 ## Release
 
-Push a tag: `git tag v0.5.1 && git push origin v0.5.1`. The Release workflow
+Push a tag: `git tag v0.6.1 && git push origin v0.6.1`. The Release workflow
 tests and builds the UI, packages it with the official OpenWrt SDK images
 (`.apk` from 25.12, `.ipk` from 24.10) and publishes both. Locally:
-`npm run build && npm run package x86-64-openwrt-25.12 0.5.1` (needs Docker).
+`npm run build && npm run package x86-64-openwrt-25.12 0.6.1` (needs Docker).
 
 ## Develop
 
@@ -607,6 +615,14 @@ and runs `test/plugins/check.uc`: every plugin loads, the connection table stays
 within its size and time limits, discovery with 120 hosts that do not answer
 probes 16 at a time without holding rpcd up, and a device that does not answer
 does not slow the device list.
+
+### Firewall packet test
+
+`scripts/test-fw.sh` (needs Docker, privileged) checks the Access Map against
+the real firewall: each scenario in `test/fw/scenarios.ts` is compiled by fw4
+in the official OpenWrt 25.12 rootfs image and loaded into the kernel, with a
+network namespace per device, and TCP and UDP probes between them must land
+exactly where the map says they do.
 
 ### Stress test on a router
 
@@ -708,6 +724,7 @@ Serve over HTTPS where possible; the session id is a bearer token (see Security)
 netui is released under the MIT license (see [LICENSE](LICENSE)).
 
 netui is an independent open-source project. It is not affiliated with,
-endorsed by or sponsored by any router or network equipment maker. OpenWrt
-and all other product names are trademarks of their respective owners and
-are used only to describe compatibility.
+endorsed by or sponsored by [OpenWrt](https://openwrt.org/) or any router or
+network equipment maker. *OpenWrt* is a registered trademark owned by
+Software Freedom Conservancy (SFC). All other product names are trademarks of
+their respective owners and are used only to describe compatibility.

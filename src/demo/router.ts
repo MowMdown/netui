@@ -24,6 +24,8 @@ import type {
   WgInstances,
 } from '../api/types';
 import { ADDONS } from '../model/addons';
+import { FORK_PACKAGE_NAMES } from '../fork/addons';
+import { FORK_WRITES, forkDemoCalls } from '../fork/demo';
 import { apOnlyBand } from '../model/wifi';
 import { Status, UciStore } from './uci';
 import { DemoHistory } from './history';
@@ -220,8 +222,6 @@ export class DemoRouter {
     history: [{ at: Math.floor(now() - 86400 * 2), download: 912_400_000, upload: 41_800_000, ping: 9.8, jitter: 1.2, latency: { idle: 9.6, download: 74.3, upload: 22.1 }, server: 'Example City' }],
   };
   private tailscale = { up: false };
-  /** AdGuard Home (netui.adguard): set up from its card, on 127.0.0.1:3053. */
-  private adguard = { configured: false, running: false, enabled: false, users: [] as string[] };
   /** When each outgoing WireGuard tunnel was first seen, for its handshake and counters. */
   private tunnelUp: Record<string, number> = {};
   private adblockBusyUntil = 0;
@@ -991,22 +991,6 @@ export class DemoRouter {
     return {};
   }
 
-  private adguardStatus() {
-    const a = this.adguard;
-    const installed = this.installed.adguard;
-    return {
-      installed,
-      configured: installed && a.configured,
-      running: installed && a.running,
-      enabled: installed && a.enabled,
-      web_port: 3000,
-      dns: a.configured ? '0.0.0.0:3053' : null,
-      ready: true,
-      state: a.enabled ? (a.running ? 'active' : 'fallback') : 'off',
-      users: a.users.map((name) => ({ name, netui: true })),
-    };
-  }
-
   private speedStatus() {
     const j = this.speed.job;
     const running = j ? jobLog(j).running : false;
@@ -1387,29 +1371,13 @@ export class DemoRouter {
       'netui.packages.status': () => this.packagesStatus(this.gw),
       'netui.packages.install': (a) => this.packagesChange(this.gw, 'install', a.addon as AddonKey),
       'netui.packages.remove': (a) => this.packagesChange(this.gw, 'remove', a.addon as AddonKey),
-      'netui.packages.update': () => ({ error: 'The demo router cannot install updates.' }),
+      ...forkDemoCalls(this.installed),
       'netui.ssh.keys': () => ({ keys: [...this.sshKeys] }),
       'netui.ssh.set_keys': (a) => {
         this.sshKeys = [...((a as { keys?: string[] }).keys ?? [])];
         return { result: true };
       },
       'netui.speedtest.status': () => this.speedStatus(),
-      'netui.adguard.status': () => this.adguardStatus(),
-      'netui.adguard.setup': (a) => {
-        if (!this.installed.adguard) return { error: 'AdGuard Home is not installed' };
-        if (this.adguard.configured) return { error: 'AdGuard Home is already set up' };
-        const name = str(a.username) ?? '';
-        if (!/^[a-z][a-z0-9_]{0,31}$/.test(name)) return { error: 'Use lowercase letters, digits and _, starting with a letter.' };
-        if ((str(a.password) ?? '').length < 8) return { error: 'Use a password of 8 to 128 characters, without line breaks or tabs.' };
-        this.adguard = { configured: true, running: true, enabled: true, users: [name] };
-        return { result: true };
-      },
-      'netui.adguard.service': (a) => {
-        this.adguard.running = this.adguard.enabled = !!a.on;
-        return { result: true };
-      },
-      'netui.adguard.adopt': () => ({ result: true }),
-      'netui.adguard.import': () => ({ result: true }),
       'netui.speedtest.start': () => {
         if (this.speed.job && jobLog(this.speed.job).running) return { error: 'A test is already running.' };
         this.speed.job = timed({
@@ -1439,6 +1407,8 @@ export class DemoRouter {
         return {};
       },
       'netui.services.clock': () => ({ running: ['sysntpd'] }),
+      // Nothing besides the config: the demo's ad blocker forces no DNS.
+      'netui.services.firewall': () => ({ rules: [], redirects: [], other: [], files: [], tables: [] }),
       'netui.services.portal': () => {
         if (!this.installed.portal) return { installed: false };
         const on = str(Object.values(u.committed('opennds')).find((s) => s['.type'] === 'opennds')?.enabled) === '1';
@@ -1556,6 +1526,7 @@ const NEXT_VERSION = '25.12.7';
 
 /** Calls a viewer login may not make (the netui-viewer ACL group). */
 const WRITES = new Set([
+  ...FORK_WRITES,
   'uci.set',
   'uci.add',
   'uci.delete',
@@ -1578,7 +1549,6 @@ const WRITES = new Set([
   'netui.devices.credentials',
   'netui.packages.install',
   'netui.packages.remove',
-  'netui.packages.update',
   'netui.history.begin',
   'netui.history.record',
   'netui.history.get',
@@ -1593,10 +1563,6 @@ const WRITES = new Set([
   'netui.firmware.upgrade',
   'netui.speedtest.start',
   'netui.ssh.set_keys',
-  'netui.adguard.setup',
-  'netui.adguard.service',
-  'netui.adguard.adopt',
-  'netui.adguard.import',
   'netui.services.adblock_apply',
   'netui.services.portal_apply',
   'netui.services.wan2',
@@ -1630,7 +1596,8 @@ const PACKAGE_NAMES: Record<AddonKey, string> = {
   https: 'luci-ssl',
   dnsfull: 'dnsmasq-full',
   usbtether: 'kmod-usb-net-rndis',
-  adguard: 'adguardhome',
+  usbpair: 'usbmuxd',
+  ...FORK_PACKAGE_NAMES,
 };
 
 /** Neighboring networks: a handful, at the strengths and channels of a block of flats. */

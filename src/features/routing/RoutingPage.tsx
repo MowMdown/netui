@@ -1,20 +1,21 @@
 import { useMemo, useState } from 'preact/hooks';
+import { Link } from 'wouter-preact';
 import type { UciConfig } from '../../api/types';
 import { firstError, useInterfaces, useUci } from '../../api/queries';
 import { sectionsOfType, type UciOp } from '../../api/uci';
 import { useApply } from '../../api/useApply';
+import { splitList } from '../../model/dns';
 import {
   dnsRecordOps,
   removeDnsRecordOps,
   dnsSettingsOps,
   normalizeDnsRecords,
   normalizeDnsSettings,
-  splitList,
   validateDnsRecord,
   validateDnsSettings,
   type DnsRecord,
   type DnsSettings,
-} from '../../model/dns';
+} from '../../model/dnsLocal';
 import { networkLabel } from '../../model/network';
 import {
   activeRoutes,
@@ -44,10 +45,11 @@ import {
   Spinner,
   ToggleRow,
 } from '../../components/ui';
-import { Link } from 'wouter-preact';
 
 import { DohCard } from './Doh';
-import { forceDnsOps, readForceDns } from '../../model/forceDns';
+import { ForkSlot } from '../../fork/slots';
+import { forceDnsOps, forcedElsewhere, localNets, localServers, readForceDns, upstreamServers } from '../../model/forceDns';
+import { normalizeDoh } from '../../model/doh';
 
 const PLAN = { returnTo: '/settings/routing' };
 
@@ -105,7 +107,7 @@ function EditDrawer({
       <div class="px-5">
         {stale && (
           <div class="mt-4">
-            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
               This was changed on the router while you were editing.
             </Banner>
           </div>
@@ -122,12 +124,15 @@ function TableCard({
   rows,
   empty,
   onCreate,
+  addLabel,
   children,
 }: {
   title: string;
   rows: unknown[] | undefined;
   empty: string;
   onCreate?: () => void;
+  /** The add button's label, e.g. "Add Static Route". */
+  addLabel?: string;
   children: ComponentChildren;
 }) {
   return (
@@ -137,7 +142,7 @@ function TableCard({
       actions={
         onCreate && (
           <Button variant="primary" onClick={onCreate} disabled={!rows}>
-            <IconPlus size={14} /> Create New
+            <IconPlus size={14} /> {addLabel}
           </Button>
         )
       }
@@ -193,7 +198,7 @@ function RouteForm({
 
   return (
     <EditDrawer
-      title={route ? route.name || route.target : 'Create Static Route'}
+      title={route ? route.name || route.target : 'Add Static Route'}
       subtitle={route ? `${route.target}${route.gateway ? ` via ${route.gateway}` : ''}` : undefined}
       icon={<IconRoute size={20} />}
       isNew={!route}
@@ -304,6 +309,7 @@ function RoutesTab({ network }: { network: UciConfig | undefined }) {
     <div class="space-y-4">
       <TableCard
         title="Static Routes"
+        addLabel="Add Static Route"
         rows={routes}
         empty="No static routes. Add one to reach networks behind another router."
         onCreate={() => setSel('new')}
@@ -322,8 +328,24 @@ function RoutesTab({ network }: { network: UciConfig | undefined }) {
             </thead>
             <tbody>
               {routes?.map((r) => (
-                <tr key={r.section} data-clickable aria-selected={sel === r.section} onClick={() => setSel(r.section!)}>
-                  <td class="font-medium">{r.name || <span class="text-muted">Unnamed</span>}</td>
+                <tr
+                  key={r.section}
+                  data-clickable={r.owner ? undefined : ''}
+                  aria-selected={sel === r.section}
+                  onClick={r.owner ? undefined : () => setSel(r.section!)}
+                >
+                  <td class="font-medium">
+                    {r.owner ? (
+                      <span class="inline-flex items-center gap-2">
+                        {r.name || 'Traffic the VPN carries'}
+                        <Link href="/settings/vpn" title={`Set by the ${r.owner}; change it there`}>
+                          <Pill>{r.owner}</Pill>
+                        </Link>
+                      </span>
+                    ) : (
+                      r.name || <span class="text-muted">Unnamed</span>
+                    )}
+                  </td>
                   <td>
                     <span class="inline-flex items-center gap-1.5">
                       <Dot tone={r.enabled ? 'ok' : 'neutral'} /> {r.enabled ? 'Active' : 'Disabled'}
@@ -359,9 +381,10 @@ function RoutesTab({ network }: { network: UciConfig | undefined }) {
                   </td>
                   <td class="font-mono text-xs">{r.via || <span class="font-sans text-muted">Direct</span>}</td>
                   <td>
-                    {networkLabel(r.interface)} <span class="font-mono text-xs text-muted">{r.device}</span>
+                    {networkLabel(r.interface)}{' '}
+                    {r.device !== networkLabel(r.interface) && <span class="font-mono text-xs text-muted">{r.device}</span>}
                   </td>
-                  <td>{r.kind === 'connected' ? <Pill>Connected</Pill> : <Pill tone="accent">Route</Pill>}</td>
+                  <td>{r.kind === 'connected' ? <Pill>Connected</Pill> : <Pill>Route</Pill>}</td>
                 </tr>
               ))}
             </tbody>
@@ -415,7 +438,7 @@ function RecordForm({
 
   return (
     <EditDrawer
-      title={record ? record.name : 'Create DNS Record'}
+      title={record ? record.name : 'Add DNS Record'}
       subtitle={record ? `${record.kind === 'A' ? 'Host' : 'Alias'} → ${record.value}` : undefined}
       icon={<IconGlobe size={20} />}
       isNew={!record}
@@ -479,10 +502,14 @@ type SettingsDraft = Omit<DnsSettings, 'servers' | 'rebindAllowed'> & {
   forceDns: boolean;
 };
 
-function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
+function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfig; network?: UciConfig }) {
   const apply = useApply();
+  const ifaces = useInterfaces();
+  const adblock = useUci('adblock-fast');
+  const doh = useUci('https-dns-proxy');
   const settings = useMemo(() => normalizeDnsSettings(dhcp), [dhcp]);
   const force = useMemo(() => (fw ? readForceDns(fw) : undefined), [fw]);
+  const elsewhere = forcedElsewhere(adblock.data, doh.data, !!doh.data && normalizeDoh(doh.data, dhcp).active);
   const source = useMemo<SettingsDraft | undefined>(
     () =>
       settings && {
@@ -509,10 +536,19 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
     rebindAllowed: draft.rebindProtection ? splitList(draft.rebindAllowed) : settings.rebindAllowed,
   };
   const errors = validateDnsSettings(next);
-  if (custom && next.servers.length === 0) errors.servers = 'Enter at least one server, or use your ISP’s.';
-  // The redirects also follow networks added since (missing), without a change here.
-  const ops: UciOp[] = [...(dirty ? dnsSettingsOps(next, dhcp) : []), ...(fw ? forceDnsOps(fw, forceDns, next.servers) : [])];
-  const valid = Object.keys(errors).length === 0;
+  if (custom && next.servers.length === 0) errors.servers = 'Enter at least one server, or use your internet provider’s.';
+  // The redirects also follow networks added since (missing) and the router's
+  // own DNS servers on local networks, without a change here. Those come from
+  // the live interfaces: until they load, force DNS is left as it is, and
+  // cannot be switched on.
+  const dump = ifaces.data;
+  const waiting = !!fw && forceDns && !dump;
+  const forceOps =
+    fw && !waiting
+      ? forceDnsOps(fw, forceDns, dump ? localServers(upstreamServers(next.servers, network, dump), localNets(fw, dump)) : undefined)
+      : [];
+  const ops: UciOp[] = [...(dirty ? dnsSettingsOps(next, dhcp) : []), ...forceOps];
+  const valid = Object.keys(errors).length === 0 && !(waiting && !force?.on);
 
   return (
     <Card
@@ -535,7 +571,7 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
       }
     >
       {stale && (
-        <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+        <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
           These settings were changed on the router while you were editing.
         </Banner>
       )}
@@ -549,7 +585,7 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
               value={custom ? 'custom' : 'auto'}
               onChange={(v) => update({ custom: v === 'custom' })}
               options={[
-                { value: 'auto', label: 'Auto (ISP)' },
+                { value: 'auto', label: 'Auto (provider)' },
                 { value: 'custom', label: 'Custom' },
               ]}
             />
@@ -560,7 +596,7 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
         <Field
           label="DNS servers"
           error={errors.servers}
-          hint="Separate with spaces, e.g. 1.1.1.1 9.9.9.9. The ISP's servers are no longer used."
+          hint="Separate with spaces, e.g. 1.1.1.1 9.9.9.9. Your internet provider's servers are no longer used."
         >
           {(id) => (
             <input
@@ -585,15 +621,24 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
       </Field>
       {fw && (
         <ToggleRow
-          label="Force devices to use router DNS"
+          label="Force all devices to use the router's DNS"
           hint={
-            force?.on && force.missing.length && forceDns
+            force?.on && forceDns && force.missing.length
               ? `Not on ${force.missing.join(', ')} yet: apply to cover it.`
-              : 'DNS sent to any other server is answered by the router. Not caught: encrypted DNS (DoT, DoH) and VPNs. Networks with Content Filtering keep theirs.'
+              : force?.on && forceDns && !dirty && forceOps.length
+                ? 'The router’s DNS servers or networks changed: apply to update it.'
+                : 'DNS sent to any other server is answered by the router. Not caught: encrypted DNS (DoT, DoH) and VPNs. Networks with Content Filtering keep theirs.'
           }
           checked={forceDns}
           onChange={(v) => update({ forceDns: v })}
         />
+      )}
+      {fw && elsewhere.length > 0 && (
+        <p class="pb-2 text-xs text-muted">
+          {elsewhere.join(' and ').replace(/^./, (c) => c.toUpperCase())} already {elsewhere.length > 1 ? 'send' : 'sends'}{' '}
+          devices’ DNS to the router through {elsewhere.length > 1 ? 'their' : 'its'} own setting, whether this switch is on or
+          off.
+        </p>
       )}
       <ToggleRow
         label="DNS rebind protection"
@@ -621,7 +666,7 @@ function DnsSettingsCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
   );
 }
 
-function DnsTab({ dhcp, fw }: { dhcp: UciConfig | undefined; fw?: UciConfig }) {
+function DnsTab({ dhcp, fw, network }: { dhcp: UciConfig | undefined; fw?: UciConfig; network?: UciConfig }) {
   const [sel, setSel] = useState<string | null>(null);
   const records = useMemo(() => (dhcp ? normalizeDnsRecords(dhcp) : undefined), [dhcp]);
   const current = records?.find((r) => r.section === sel);
@@ -629,6 +674,7 @@ function DnsTab({ dhcp, fw }: { dhcp: UciConfig | undefined; fw?: UciConfig }) {
     <div class="space-y-4">
       <TableCard
         title="Local DNS Records"
+        addLabel="Add DNS Record"
         rows={records}
         empty="No local DNS records. Add one to reach a device by name."
         onCreate={() => setSel('new')}
@@ -656,20 +702,9 @@ function DnsTab({ dhcp, fw }: { dhcp: UciConfig | undefined; fw?: UciConfig }) {
           </table>
         </div>
       </TableCard>
-      <Card
-        title="AdGuard Home"
-        actions={
-          <Link href="/settings/security/filtering" class="text-accent hover:underline">
-            Go to AdGuard Home
-          </Link>
-        }
-      >
-        <p class="text-xs text-muted">
-          Blocks ads and trackers for every device. Set it up in Firewall &amp; Security.
-        </p>
-      </Card>
+      <ForkSlot name="dns" />
       {dhcp && <DohCard dhcp={dhcp} />}
-      {dhcp && <DnsSettingsCard dhcp={dhcp} fw={fw} />}
+      {dhcp && <DnsSettingsCard dhcp={dhcp} fw={fw} network={network} />}
       {dhcp && sel === 'new' && <RecordForm records={records ?? []} dhcp={dhcp} onClose={() => setSel(null)} />}
       {dhcp && current && (
         <RecordForm
@@ -706,7 +741,7 @@ export function RoutingPage() {
       }
     >
       <LoadError error={firstError(network, dhcp)} />
-      {tab === 'routes' ? <RoutesTab network={network.data} /> : <DnsTab dhcp={dhcp.data} fw={firewall.data} />}
+      {tab === 'routes' ? <RoutesTab network={network.data} /> : <DnsTab dhcp={dhcp.data} fw={firewall.data} network={network.data} />}
     </Page>
   );
 }

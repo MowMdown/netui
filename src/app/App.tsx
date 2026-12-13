@@ -20,8 +20,6 @@ import { NetworksPage } from '../features/networks/NetworksPage';
 import { PortsPage } from '../features/networks/PortsPage';
 import { WifiPage } from '../features/wifi/WifiPage';
 import { InternetPage } from '../features/networks/InternetPage';
-import { FirewallPage } from '../features/firewall/FirewallPage';
-import { InsightsPage } from '../features/insights/InsightsPage';
 import { LogsPage } from '../features/logs/LogsPage';
 import { DevicesPage } from '../features/devices/DevicesPage';
 import { SettingsLayout } from './SettingsLayout';
@@ -35,6 +33,8 @@ const RoutingPage = lazy(() => import('../features/routing/RoutingPage').then((m
 const PeoplePage = lazy(() => import('../features/people/PeoplePage').then((m) => ({ default: m.PeoplePage })));
 const HistoryPage = lazy(() => import('../features/history/HistoryPage').then((m) => ({ default: m.HistoryPage })));
 const HealthPage = lazy(() => import('../features/health/HealthPage').then((m) => ({ default: m.HealthPage })));
+const FirewallPage = lazy(() => import('../features/firewall/FirewallPage').then((m) => ({ default: m.FirewallPage })));
+const InsightsPage = lazy(() => import('../features/insights/InsightsPage').then((m) => ({ default: m.InsightsPage })));
 const SystemPage = lazy(() => import('../features/system/SystemPage').then((m) => ({ default: m.SystemPage })));
 import { Shell } from './Shell';
 
@@ -156,7 +156,11 @@ function SignedIn({
               <PeoplePage />
             </Suspense>
           </Route>
-          <Route path="/insights" component={InsightsPage} />
+          <Route path="/insights">
+            <Suspense fallback={<Spinner class="m-6" />}>
+              <InsightsPage />
+            </Suspense>
+          </Route>
           <Route path="/logs" component={LogsPage} />
           <Route path="/setup">
             <Suspense fallback={<Spinner class="m-6" />}>
@@ -175,7 +179,8 @@ function SignedIn({
                   <Route path="/settings/ports" component={PortsPage} />
                   <Route path="/settings/ports/:mac" component={PortsPage} />
                   <Route path="/settings/internet" component={InternetPage} />
-                  <Route path="/settings/security/:tab?" component={FirewallPage} />
+                  <Route path="/settings/security" component={FirewallPage} />
+                  <Route path="/settings/security/:tab/:focus?" component={FirewallPage} />
                   <Route path="/settings/vpn" component={VpnPage} />
                   <Route path="/settings/routing" component={RoutingPage} />
                   <Route path="/settings/system" component={SystemPage} />

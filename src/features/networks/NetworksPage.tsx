@@ -1,6 +1,6 @@
-import { lazy, Suspense } from "preact/compat";
 import type { ComponentChildren } from "preact";
 import { useMemo, useState } from "preact/hooks";
+import { Link } from "wouter-preact";
 import type { UciConfig } from "../../api/types";
 import type { UciOp } from "../../api/uci";
 import { useApply } from "../../api/useApply";
@@ -19,7 +19,7 @@ import {
 } from "../../model/vlans";
 import { vlanColor } from "../../components/vlanStyle";
 import { GuestPortalCard } from "./GuestPortal";
-const NetbootCard = lazy(() => import("./Netboot").then((m) => ({ default: m.NetbootCard })));
+import { ForkSlot } from "../../fork/slots";
 import {
   attachedSubnets,
   moveDraft,
@@ -413,7 +413,7 @@ function ExtrasFields({
               label="Prefix size"
               stacked
               error={errors.ip6assign}
-              hint="Carved from the ISP's delegated prefix and the router's ULA prefix."
+              hint="Carved from the prefix your internet provider delegates and the router's ULA prefix."
             >
               {(id) => (
                 <select
@@ -669,12 +669,21 @@ function NetworkForm({
       }
     >
       <div class="px-5">
+        <p class="mt-4 text-xs text-muted">
+          What can reach {networkLabel(n.id)} and what it can reach:{" "}
+          <Link
+            href={`/settings/security/access/${encodeURIComponent(`network:${n.id}`)}`}
+            class="text-accent hover:underline"
+          >
+            Access Map
+          </Link>
+        </p>
         {stale && (
           <div class="mt-4">
             <Banner
               tone="warn"
               role="status"
-              actions={<Button onClick={reset}>Load latest</Button>}
+              actions={<Button onClick={reset}>Load Latest</Button>}
             >
               This network was changed on the router while you were editing.
             </Banner>
@@ -755,7 +764,7 @@ function NetworkForm({
           </>
         )}
 
-        <FormSection title="Fixed IP addresses">
+        <FormSection title="Fixed IP Addresses">
           {stranded.length > 0 && (
             <div class="py-2">
               <Banner tone="warn" role="status">
@@ -936,7 +945,7 @@ function CreateNetworkForm({
 
   return (
     <Drawer
-      title="Create New Network"
+      title="Add Network"
       subtitle={`VLAN on ${sw.bridge}`}
       icon={<IconNetwork size={20} />}
       onClose={onClose}
@@ -1052,7 +1061,7 @@ export function NetworksPage() {
               setCreating(true);
             }}
           >
-            <IconPlus size={14} /> Create New Network
+            <IconPlus size={14} /> Add Network
           </Button>
         ) : (
           sw && (
@@ -1144,13 +1153,7 @@ export function NetworksPage() {
           <GuestPortalCard networks={networks} />
         </div>
       )}
-      {dhcp.data && (
-        <div class="mt-4">
-          <Suspense fallback={null}>
-            <NetbootCard dhcp={dhcp.data} />
-          </Suspense>
-        </div>
-      )}
+      <ForkSlot name="networks" dhcp={dhcp.data} />
       {current && network.data && dhcp.data && (
         <NetworkForm
           key={current.id}
