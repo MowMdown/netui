@@ -18,6 +18,7 @@ import { Modal } from '../../components/overlay';
 import { IconExternal } from '../../components/icons';
 import { Banner, Button, Card, Detail, Dot, Pill } from '../../components/ui';
 import { usePackages } from '../../api/packages';
+import { useTailscale } from '../../api/tailscale';
 import { AddonCard } from '../../components/InstallAddon';
 
 export const MultiWanDrawer = lazy(() => import('./MultiWanDrawer').then((m) => ({ default: m.MultiWanDrawer })));
@@ -100,6 +101,10 @@ export function MultiWanCard({ network, firewall }: { network: UciConfig; firewa
   const status = useMwanStatus(!!mwan3.data);
   const packages = usePackages();
   const tailscale = packages.data?.addons.tailscale?.installed;
+  // Once Tailscale is in iptables mode, the warning below has been acted on
+  // (no status, as from an older router: warn anyway).
+  const ts = useTailscale(0);
+  const tsWarn = ts.isError || (ts.isSuccess && ts.data.fw_mode !== 'iptables');
   // mwan3's config outlives the package (removing a package keeps its config):
   // without the package nothing would act on WAN2.
   const mwanMissing = packages.data?.addons.multiwan?.installed === false;
@@ -169,7 +174,7 @@ export function MultiWanCard({ network, firewall }: { network: UciConfig; firewa
         />
       ) : null}
       {m.enabled && <AssignedDevices mwan3={mwan3.data} dhcp={dhcp.data} />}
-      {tailscale && (
+      {tailscale && tsWarn && (
         // Tailscale's own firewall rules (nftables mode, the package's default)
         // make mwan3's iptables refuse the mangle table: mwan3 then marks
         // nothing ("table `mangle' is incompatible", seen on the bench gateway).

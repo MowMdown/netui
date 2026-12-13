@@ -870,6 +870,8 @@ export interface TailscaleStatus {
   prefs?: TailscalePrefsRaw | null;
   error?: string | null;
   loggingIn?: boolean;
+  /** uci tailscale.settings.fw_mode: nftables (default) or iptables. Older routers leave it out. */
+  fw_mode?: string | null;
 }
 
 // --- netui.packages ---------------------------------------------------------
