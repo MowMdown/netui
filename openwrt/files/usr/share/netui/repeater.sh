@@ -11,7 +11,7 @@
 # a reboot brings the repeater back.
 #
 # Nothing runs in the background but one-shot checks after an event (the
-# client created, its link lost, it connected), and the search while it is
+# client created, its link lost, it connected, mwan3 found WAN2 offline), and the search while it is
 # parked because its network is gone (until it is back).
 #
 #   $STATE  parked: the radio's phy. Standby parks it while WAN1 works.
@@ -20,6 +20,7 @@
 #           interface, so the access points stay up) and wakes it once it is
 #           back.
 #   $SCAN   ask the search to scan now (WAN1 went down).
+#   $DEAD   when check_dead last restarted the radio (uptime, s).
 
 dev=$(uci -q get wireless.wanb_sta.ifname)
 dev=${dev:-wanb-sta}
@@ -28,6 +29,7 @@ STATE=/var/run/netui-standby
 LOST=/var/run/netui-repeater-lost
 SCAN=/var/run/netui-repeater-scan
 SEARCH=/var/run/netui-repeater-search.pid
+DEAD=/var/run/netui-repeater-dead
 
 # WAN2 set up as a WiFi repeater (multi-WAN): otherwise none of this runs.
 configured() {
@@ -272,6 +274,30 @@ check_aps() {
 	[ -n "$radio" ] || return 0
 	wait_for_confirm
 	logger -t netui "an access point on $radio went off the air after the WiFi repeater connected: restarting $radio"
+	wifi up "$radio"
+}
+
+# One-shot, in the background, after mwan3 found WAN2 offline: a repeater
+# still connected but passing nothing (seen when its network widened its
+# channel under it: an eero, 80 to 160 MHz) stays so until that network
+# drops it, minutes later. If its gateway does not answer either, its radio
+# is restarted, which connects it again. If the gateway answers, only the
+# network's internet is down: nothing to do. At most once every 10 minutes.
+check_dead() {
+	[ -s "$STATE" ] && return 0
+	sta_connected || return 0
+	gw=$(ip -4 route show dev "$dev" default 2>/dev/null | awk '{ print $3; exit }')
+	[ -n "$gw" ] || return 0
+	ping -c 3 -W 2 -I "$dev" "$gw" >/dev/null 2>&1 && return 0
+	t=$(now)
+	last=$(cat "$DEAD" 2>/dev/null)
+	[ -n "$last" ] && [ $((t - last)) -lt 600 ] && return 0
+	radio=$(uci -q get wireless.wanb_sta.device)
+	[ -n "$radio" ] || return 0
+	wait_for_confirm
+	[ ! -s "$STATE" ] && sta_connected || return 0
+	echo "$t" >"$DEAD"
+	logger -t netui "the WiFi repeater is connected but its network does not answer: restarting $radio"
 	wifi up "$radio"
 }
 
