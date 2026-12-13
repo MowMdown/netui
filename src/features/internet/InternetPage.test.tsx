@@ -100,7 +100,7 @@ describe('Internet', () => {
   it('enables Smart Queues on the real WAN device', async () => {
     renderApp('#/settings/internet');
     const sqm = await card('Smart Queues');
-    fireEvent.click(within(sqm).getByRole('switch', { name: 'Enabled' }));
+    fireEvent.click(within(sqm).getByRole('switch', { name: 'Use Smart Queues' }));
     type(sqm, 'Download limit', '450');
     type(sqm, 'Upload limit', '40');
     fireEvent.click(within(sqm).getByRole('button', { name: 'Apply Changes' }));

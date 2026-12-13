@@ -67,7 +67,7 @@ export function SqmCard({ cfg, wanL3, fw, wan2 }: { cfg: UciConfig; wanL3: strin
   return (
     <Card title="Smart Queues">
       <ToggleRow
-        label="Enabled"
+        label="Use Smart Queues"
         badge={<HwOffloadWarning fw={fw} />}
         hint="Keeps latency low while the line is busy by shaping traffic just below its speed. Set the limits to about 90% of a measured speed test."
         checked={draft.enabled}
