@@ -121,9 +121,18 @@ const NETWORK_TYPE_LABEL: Record<string, string> = {
   route6: 'IPv6 static route',
 };
 
+/** Types in mwan3 (multi-WAN). */
+const MWAN3_TYPE_LABEL: Record<string, string> = {
+  rule: 'Multi-WAN rule',
+  interface: 'Multi-WAN interface',
+  member: 'Multi-WAN member',
+  policy: 'Multi-WAN policy',
+};
+
 /** Friendly name for a UCI section type, e.g. host → "Fixed IP". */
 export function sectionTypeLabel(type: string, pkg?: string): string {
-  return (pkg === 'network' ? NETWORK_TYPE_LABEL[type] : undefined) ?? TYPE_LABEL[type] ?? type;
+  const own = pkg === 'network' ? NETWORK_TYPE_LABEL : pkg === 'mwan3' ? MWAN3_TYPE_LABEL : undefined;
+  return own?.[type] ?? TYPE_LABEL[type] ?? type;
 }
 
 /** How the review names a section: "VLAN 10 on br-lan", 'WiFi network "Home"', or its UCI name. */
@@ -138,7 +147,7 @@ export function sectionLabelFor(s: UciSection | undefined, section: string, pkg:
 }
 
 /** A label after "New": lowercase first letter, unless it starts an abbreviation (IPv6, DHCP). */
-const midSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label);
+const midSentence = (label: string) => (/^[A-Z][a-z]*(\s|$)/.test(label) ? label[0]!.toLowerCase() + label.slice(1) : label);
 
 const SECRET = /(^|_)(key|password|psk|token)$/;
 const shown = (option: string | undefined, value: string | undefined) => (SECRET.test(option ?? '') ? '••••••••' : value);
@@ -338,7 +347,7 @@ export function ApplyDialog({
 
   if (s.step === 'staging') {
     return (
-      <Modal title="Preparing changes" onClose={() => {}} locked>
+      <Modal title="Preparing Changes" onClose={() => {}} locked>
         <div class="flex items-center gap-3 py-3 text-muted">
           <Spinner /> Staging changes on the router…
         </div>
@@ -350,7 +359,7 @@ export function ApplyDialog({
     const empty = Object.keys(s.changes).length === 0;
     return (
       <Modal
-        title="Review changes"
+        title="Review Changes"
         wide
         onClose={ctl.discard}
         footer={
@@ -405,7 +414,7 @@ export function ApplyDialog({
 
   if (s.step === 'running') {
     return (
-      <Modal title="Applying changes" onClose={() => {}} locked>
+      <Modal title="Applying Changes" onClose={() => {}} locked>
         <div class="flex items-start gap-3 py-3">
           <Spinner class="mt-0.5" />
           <p role="status">{phaseText(s.phase, target)}</p>
@@ -430,14 +439,14 @@ export function ApplyDialog({
     const busy = s.result.outcome === 'busy';
     return (
       <Modal
-        title={s.result.outcome === 'confirmed' ? 'Done' : 'Changes not applied'}
+        title={s.result.outcome === 'confirmed' ? 'Done' : 'Changes Not Applied'}
         onClose={busy ? ctl.discard : ctl.close}
         footer={
           busy ? (
             <>
               <Button onClick={ctl.discard}>Discard</Button>
               <Button variant="primary" onClick={ctl.confirm}>
-                Try again
+                Try Again
               </Button>
             </>
           ) : (
@@ -466,7 +475,7 @@ export function ApplyDialog({
       onClose={ctl.discard}
       footer={
         <Button variant="primary" onClick={ctl.discard}>
-          Discard staged changes
+          Discard Staged Changes
         </Button>
       }
     >

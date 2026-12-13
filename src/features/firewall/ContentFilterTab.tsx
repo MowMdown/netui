@@ -2,7 +2,7 @@ import { useMemo } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import type { UciConfig } from '../../api/types';
 import { useApply } from '../../api/useApply';
-import { filterOps, normalizeFilters, RESOLVERS, type FilterLevel } from '../../model/contentFilter';
+import { filterOps, normalizeFilters, RESOLVERS, type FilterLevel, type NetworkFilter } from '../../model/contentFilter';
 import { networkLabel, type Subnet } from '../../model/network';
 import { Button, Card, Dot, Empty } from '../../components/ui';
 import { PLAN } from './shared';
@@ -31,6 +31,12 @@ export function ContentFilterTab({
 }) {
   const apply = useApply();
   const filters = useMemo(() => normalizeFilters(networks, dhcp, fw), [networks, dhcp, fw]);
+  // With "force all devices to use the router's DNS" on (Routing & DNS), the
+  // zone's redirects are switched with the filter; that model loads with the page.
+  const change = async (f: NetworkFilter, level: FilterLevel) => {
+    const { filterForceDnsOps } = await import('../../model/forceDns');
+    void apply.start([...filterOps(f, level, { dhcp, fw, subnets }), ...filterForceDnsOps(fw, f.network, level !== 'none')], PLAN);
+  };
   // AdGuard Home replaces Ad blocking: its card only where it is installed.
   const adblock = useUci('adblock-fast').data;
 
@@ -48,7 +54,7 @@ export function ContentFilterTab({
             Devices pick it up when they renew their address.
           </p>
           <p>
-            Not covered: DNS-over-HTTPS in browsers and apps, VPNs, and devices set by hand to use the router for DNS.
+            Not covered: DNS over HTTPS in browsers and apps, VPNs, and devices set by hand to use the router for DNS.
             Local names like <span class="font-mono">nas.lan</span> stop resolving on a filtered network.
           </p>
         </div>
@@ -78,7 +84,7 @@ export function ContentFilterTab({
                           disabled={apply.busy}
                           onChange={(e) => {
                             const level = e.currentTarget.value as FilterLevel;
-                            void apply.start(filterOps(f, level, { dhcp, fw, subnets }), PLAN);
+                            void change(f, level);
                           }}
                         >
                           {LEVELS.map((l) => (
@@ -94,7 +100,7 @@ export function ContentFilterTab({
                         ) : f.incomplete ? (
                           <span class="inline-flex items-center gap-2 text-warn">
                             <Dot tone="warn" /> Partly applied
-                            <Button disabled={apply.busy} onClick={() => void apply.start(filterOps(f, f.level, { dhcp, fw, subnets }), PLAN)}>
+                            <Button disabled={apply.busy} onClick={() => void change(f, f.level)}>
                               Repair
                             </Button>
                           </span>

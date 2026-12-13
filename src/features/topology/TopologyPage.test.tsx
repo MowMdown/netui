@@ -4,6 +4,9 @@ import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { wireless } from '../../../test/wireless';
 import { asAccessPoint } from '../../../test/accessPoint';
+import { wirePath } from './TopologyPage';
+import type { UciConfig, UciGet } from '../../api/types';
+import mwan3Recorded from '../../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
 
 vi.mock('../../api/ubus', async (orig) => (await import('../../../test/fakeRouter')).fakeUbusModule(await orig()));
 
@@ -28,7 +31,9 @@ describe('Topology', () => {
     await within(main).findByRole('link', { name: '2.4 GHz radio settings' });
     expect(within(main).getByRole('link', { name: '5 GHz radio settings' })).toBeTruthy();
     expect(within(main).getAllByText('Home').length).toBe(2);
-    expect(within(main).getByText(/does not report which port/)).toBeTruthy();
+    // A wired device shows the port the router heard it on.
+    const lan = await within(main).findByRole('region', { name: 'LAN clients' });
+    expect(within(lan).getByRole('link', { name: /laptop/ }).textContent).toMatch(/lan\d/);
   });
 
   it('links wired clients to their client page', async () => {
@@ -55,5 +60,29 @@ describe('Topology', () => {
     const internet = await within(main).findByRole('link', { name: 'Internet settings' });
     await within(internet).findByText('Through the LAN · 192.168.1.174 via 192.168.1.1');
     expect(within(internet).getByText('Online')).toBeTruthy();
+  });
+
+  it('draws links top down on a wide screen, and as elbows down the left edge on a phone', () => {
+    // Top down: a short drop, then an S from the gateway into a branch.
+    expect(wirePath({ x: 500, y: 100 }, { x: 200, y: 200 }, true)).toBe('M500,100V112C500,156 200,156 200,200');
+    // On a phone: straight down, a rounded corner, then across into the node.
+    expect(wirePath({ x: 28, y: 100 }, { x: 70, y: 300 }, false)).toBe('M28,100V286Q28,300 42,300H70');
+    // One right above the other: straight.
+    expect(wirePath({ x: 28, y: 40 }, { x: 28, y: 120 }, true)).toBe('M28,40V120');
+  });
+
+  it('draws each way out to the internet, WAN1 and WAN2, joining into the gateway', async () => {
+    const mwan3 = structuredClone((mwan3Recorded as UciGet).values) as UciConfig;
+    mwan3.wanb!.enabled = '1';
+    router.configs.mwan3 = mwan3;
+    router.configs.network!.wanb = { '.name': 'wanb', '.type': 'interface', '.anonymous': false, '.index': 99, proto: 'dhcp', device: 'lan4' } as never;
+    const main = await openTopology();
+    const wan1 = await within(main).findByRole('link', { name: 'Internet settings' });
+    expect(within(wan1).getByText('WAN1')).toBeTruthy();
+    const wan2 = await within(main).findByRole('link', { name: 'Multi-WAN settings' });
+    expect(within(wan2).getByText('WAN2')).toBeTruthy();
+    // Both have a node the links are drawn from.
+    expect(main.querySelector('[data-node="internet"]')).toBeTruthy();
+    expect(main.querySelector('[data-node="wan2"]')).toBeTruthy();
   });
 });

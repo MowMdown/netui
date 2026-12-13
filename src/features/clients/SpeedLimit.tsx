@@ -2,7 +2,8 @@ import { useMemo } from 'preact/hooks';
 import type { UciConfig } from '../../api/types';
 import { useApply } from '../../api/useApply';
 import type { Client } from '../../model/clients';
-import { hardwareOffload, limitOps, validateLimit, type LimitDraft } from '../../model/speedLimit';
+import { limitOps, validateLimit, type LimitDraft } from '../../model/speedLimit';
+import { readOffload } from '../../model/offload';
 import { useDraft } from '../../lib/useDraft';
 import { Banner, Button, Field, FormSection } from '../../components/ui';
 
@@ -31,18 +32,18 @@ export function SpeedLimit({ c, name, fw, returnTo }: { c: Client; name: string;
   );
 
   return (
-    <FormSection title="Speed limit">
+    <FormSection title="Speed Limit">
       <p class="pt-1 text-xs text-muted">
         Caps this device's internet speed. Traffic to other devices on the same network is not limited.
       </p>
-      {hardwareOffload(fw) && (
+      {readOffload(fw) === 'hardware' && (
         <div class="my-2">
           <Banner tone="warn">Hardware flow offloading is on: traffic it handles skips speed limits.</Banner>
         </div>
       )}
       {stale && (
         <div class="my-2">
-          <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+          <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
             This device's speed limit changed on the router.
           </Banner>
         </div>

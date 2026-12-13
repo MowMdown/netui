@@ -1439,6 +1439,8 @@ export class DemoRouter {
         return {};
       },
       'netui.services.clock': () => ({ running: ['sysntpd'] }),
+      // Nothing besides the config: the demo's ad blocker forces no DNS.
+      'netui.services.firewall': () => ({ rules: [], redirects: [], other: [], files: [], tables: [] }),
       'netui.services.portal': () => {
         if (!this.installed.portal) return { installed: false };
         const on = str(Object.values(u.committed('opennds')).find((s) => s['.type'] === 'opennds')?.enabled) === '1';
@@ -1630,6 +1632,7 @@ const PACKAGE_NAMES: Record<AddonKey, string> = {
   https: 'luci-ssl',
   dnsfull: 'dnsmasq-full',
   usbtether: 'kmod-usb-net-rndis',
+  usbpair: 'usbmuxd',
   adguard: 'adguardhome',
 };
 

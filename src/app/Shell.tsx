@@ -1,11 +1,11 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { Link, useLocation } from 'wouter-preact';
-import { useDevices, useInterfaces, useSystemBoard } from '../api/queries';
+import { useInterfaces, useSystemBoard } from '../api/queries';
 import { getSession } from '../api/ubus';
 import { NETUI_VERSION, useNetuiUpdate } from '../api/update';
 import { getTheme, setTheme, type Theme } from '../lib/theme';
-import { findUplink, uplinkOnline } from '../model/network';
+import { useWayOut } from '../model/wayOut';
 import {
   IconAccessPoint,
   IconClients,
@@ -43,7 +43,10 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
       aria-current={active ? 'page' : undefined}
       class={cx(
         'group relative flex size-10 items-center justify-center rounded-lg transition-colors',
-        active ? 'bg-accent text-white shadow-sm shadow-accent/30' : 'text-muted hover:bg-hover hover:text-fg',
+        // Active: a soft tint and a brand bar on the rail's edge (along the top on phones).
+        active
+          ? 'bg-accent-soft text-accent before:absolute before:-top-2 before:h-[3px] before:w-5 before:rounded-b before:bg-linear-to-r before:from-accent before:to-live md:before:top-2.5 md:before:-left-2 md:before:h-5 md:before:w-[3px] md:before:rounded-r md:before:rounded-bl-none md:before:bg-linear-to-b'
+          : 'text-muted hover:bg-hover hover:text-fg',
       )}
     >
       {children}
@@ -55,15 +58,18 @@ function RailLink({ href, label, active, children }: { href: string; label: stri
 }
 
 function InternetStatus() {
+  // The same answer as the Dashboard's headline (model/wayOut): a VPN
+  // service that dropped with its kill switch on is "Offline" here too.
   const q = useInterfaces();
-  const devices = useDevices(10_000);
-  const up = q.data ? findUplink(q.data) : undefined;
+  const way = useWayOut();
   if (!q.data) return null;
-  const online = uplinkOnline(up, devices.data);
   return (
-    <span class="hidden h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-xs font-medium sm:inline-flex">
-      <Dot tone={online ? 'ok' : 'bad'} />
-      {online ? 'Internet' : 'Offline'}
+    <span
+      title={way.say}
+      class="hidden h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-xs font-medium sm:inline-flex"
+    >
+      <Dot tone={way.tone} pulse={way.online} />
+      {way.pill}
     </span>
   );
 }
@@ -105,6 +111,22 @@ export function Shell({
   const board = useSystemBoard();
   const readOnly = !!getSession()?.readOnly;
   const [theme, chooseTheme] = useState<Theme>(getTheme);
+  // The account menu is a <details>: on its own it stays open until its
+  // avatar is clicked again. Close it on a click elsewhere and on Escape.
+  const account = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const close = (e: Event) => {
+      const d = account.current;
+      if (!d?.open) return;
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !d.contains(e.target as Node)) d.open = false;
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, []);
 
   return (
     <div class="flex h-screen overflow-hidden">
@@ -144,10 +166,9 @@ export function Shell({
 
       <div class="flex min-w-0 flex-1 flex-col">
         <header class="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-bg px-4 md:px-8">
-          <span class="font-semibold">Network</span>
           {board.data && (
-            <span class="truncate text-muted">
-              {board.data.hostname}
+            <span class="truncate">
+              <span class="font-semibold">{board.data.hostname}</span>
               <span class="ml-2 hidden text-xs text-faint md:inline">
                 {board.data.model} · OpenWrt {board.data.release.version} ·{' '}
                 <Link href="/settings/system" class="hover:text-fg" title="About netui and updates">
@@ -161,9 +182,16 @@ export function Shell({
           <UpdatePill />
           <InternetStatus />
           <Notifications />
-          <details class="relative">
+          <details
+            class="relative"
+            ref={account}
+            // Choosing anything in the menu closes it (the theme too: the page changing is the feedback).
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('a, button') && !(e.target as HTMLElement).closest('summary')) e.currentTarget.open = false;
+            }}
+          >
             <summary
-              class="flex size-7 cursor-pointer list-none items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent uppercase [&::-webkit-details-marker]:hidden"
+              class="flex size-7 cursor-pointer list-none items-center justify-center rounded-full bg-linear-to-br from-accent to-live text-xs font-semibold text-white uppercase [&::-webkit-details-marker]:hidden"
               title={`Signed in as ${username}${readOnly ? ' (read-only)' : ''}`}
               aria-label="Account"
             >
@@ -197,7 +225,7 @@ export function Shell({
                 <IconExternal size={14} /> Open LuCI
               </a>
               <button type="button" onClick={onLogout} class="flex h-8 w-full items-center gap-2 rounded-md px-3 text-left hover:bg-hover">
-                <IconLogout size={14} /> Sign out
+                <IconLogout size={14} /> Sign Out
               </button>
             </div>
           </details>

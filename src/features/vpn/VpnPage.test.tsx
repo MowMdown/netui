@@ -144,7 +144,7 @@ describe('VPN', () => {
     type(drawer, 'Name', 'Laptop');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Add' }));
     fireEvent.click(within(await review()).getByRole('button', { name: 'Apply Changes' }));
-    const done = await screen.findByRole('dialog', { name: 'Changes not applied' });
+    const done = await screen.findByRole('dialog', { name: 'Changes Not Applied' });
     fireEvent.click(within(done).getByRole('button', { name: 'OK' }));
 
     expect(await screen.findByText(/keys were discarded/)).toBeDefined();
@@ -184,7 +184,7 @@ describe('VPN', () => {
   });
 });
 
-describe('VPN service (the router as a client)', () => {
+describe('VPN Service (the router as a client)', () => {
   beforeEach(() => {
     resetRouter();
   });
@@ -228,12 +228,19 @@ describe('VPN service (the router as a client)', () => {
     expect(within(drawer).queryByLabelText('Skip the VPN for')).toBeNull();
     expect((within(drawer).getByRole('button', { name: 'Set Up' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.input(within(drawer).getByLabelText('Use the VPN for'), { target: { value: 'video.example.org\n203.0.113.0/24' } });
+    expect(within(drawer).getByText(/so they may not load while the VPN is down/)).toBeTruthy();
+    // The kill switch covers the chosen sites only, not the devices' internet.
+    const kill = within(drawer).getByRole('switch', { name: /Block the chosen sites if the VPN is down/ });
+    expect(within(drawer).queryByText(/lose internet access/)).toBeNull();
+    fireEvent.click(kill);
     fireEvent.click(within(drawer).getByRole('button', { name: 'Set Up' }));
     await applyReviewed();
     expect(router.configs.network!.netui_vpnclient_site0).toMatchObject({ dest: '203.0.113.0/24', lookup: '1051' });
     expect(router.configs.dhcp!.netui_vpnclient_sites).toMatchObject({ domain: ['video.example.org'] });
     expect(await screen.findByText('All devices, for the chosen sites')).toBeTruthy();
     expect(screen.getByText('203.0.113.0/24, video.example.org')).toBeTruthy();
+    expect(screen.getByText('The chosen sites and addresses are blocked; everything else works as usual')).toBeTruthy();
+    expect(screen.queryByText('Their internet is blocked')).toBeNull();
   });
 
   it('lets sites and addresses skip the VPN, asking for the full DNS package for sites', async () => {
@@ -451,7 +458,7 @@ describe('without WireGuard', () => {
     expect(within(server).getByRole('button', { name: 'Install' })).toBeTruthy();
     expect(within(server).queryByRole('button', { name: /Create VPN Server/ })).toBeNull();
 
-    const service = (await screen.findByRole('heading', { name: /^VPN service\s*Not installed/ })).nextElementSibling as HTMLElement;
+    const service = (await screen.findByRole('heading', { name: /^VPN Service\s*Not installed/ })).closest('section') as HTMLElement;
     expect(within(service).getByRole('button', { name: 'Install' })).toBeTruthy();
     expect(within(service).queryByRole('button', { name: 'Set Up' })).toBeNull();
     // Not installed is no error (a 24.10 router showed "Live status unavailable: JSON-RPC -32000").

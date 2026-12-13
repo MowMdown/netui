@@ -14,7 +14,7 @@ const adblock = () => structuredClone((recorded as UciGet).values);
 async function card(session?: { readOnly: boolean }) {
   renderApp('#/settings/security', undefined, session);
   fireEvent.click(await screen.findByRole('tab', { name: 'Ad Blocking & Filtering' }));
-  return (await screen.findByRole('heading', { name: /^Ad blocking/ })).closest('section') as HTMLElement;
+  return (await screen.findByRole('heading', { name: /^Ad Blocking/ })).closest('section') as HTMLElement;
 }
 
 describe('ad blocking', () => {
@@ -49,10 +49,10 @@ describe('ad blocking', () => {
 
 describe('without adblock-fast', () => {
   // AdGuard Home replaces it: no install card, AdGuard's instead (AdGuard.test.tsx).
-  it('offers AdGuard Home, not Ad blocking', async () => {
+  it('offers AdGuard Home, not Ad Blocking', async () => {
     resetRouter();
     renderApp('#/settings/security/filtering');
     expect(await screen.findByRole('heading', { name: /^AdGuard Home/ })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: /^Ad blocking/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: /^Ad Blocking/ })).toBeNull();
   });
 });

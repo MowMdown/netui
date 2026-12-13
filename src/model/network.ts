@@ -30,8 +30,13 @@ export interface Uplink {
 /** VPN client protocols: their default route runs inside the real uplink. */
 const TUNNEL_PROTOS = new Set(['wireguard', 'openvpn', 'openconnect', 'vpnc']);
 
+/**
+ * An interface's default route in the main table: the way to the internet.
+ * A VPN service puts its own default route in another table (51) for the
+ * devices it carries; that is not the router's uplink.
+ */
 function defaultRoute(i: InterfaceStatus) {
-  return i.route?.find((r) => r.target === '0.0.0.0' && r.mask === 0);
+  return i.route?.find((r) => r.target === '0.0.0.0' && r.mask === 0 && (r.table == null || r.table === 254 || r.table === 'main'));
 }
 
 /**
@@ -87,12 +92,16 @@ export function uplinkOnline(uplink: Uplink | undefined, devices?: DeviceStatusM
 /**
  * A zone that leads to the internet: named wan, or masquerading. Tailscale's
  * zone masquerades too (LAN devices reach tailnet peers as the router) but is
- * a private network of the user's own devices, not the internet.
+ * a private network of the user's own devices, not the internet. So does a
+ * LAN zone someone turned masquerading on for (to reach devices on another
+ * subnet that have no route back, a modem's say): the zone holding the LAN
+ * is never the internet, or the LAN would vanish from every page.
  */
 export function isUplinkZone(z: UciSection): boolean {
   const name = str(z.name);
   if (name === 'wan') return true;
   if (z['.name'] === 'netui_tailscale_zone' || name === 'tailscale') return false;
+  if (name === 'lan' || list(z.network).some((n) => /^lan\d*$/.test(n))) return false;
   return bool(z.masq, false);
 }
 
@@ -140,6 +149,11 @@ export interface Network {
   dhcp?: DhcpPool;
   up?: boolean;
   uptime?: number;
+}
+
+/** A network that is a tunnel (Tailscale, a VPN): no devices join it over a cable or WiFi, nor take DHCP from it. */
+export function isTunnelNetwork(n: Pick<Network, 'proto' | 'device'>): boolean {
+  return TUNNEL_PROTOS.has(n.proto) || /^(tailscale|tun|wg|zt)/.test(n.device ?? '');
 }
 
 export function readAddress(s: Record<string, unknown>): Pick<Network, 'address' | 'prefix' | 'addressForm' | 'extraAddresses'> {
@@ -251,10 +265,31 @@ export function attachedSubnets(local: Subnet[], dump: InterfaceDump | undefined
 }
 
 /** Display name for a UCI interface name: "lan" -> "LAN", "guest" -> "Guest". */
+const NETWORK_NAMES: Record<string, string> = { iot: 'IoT', vpnclient: 'VPN Service', tailscale: 'Tailscale' };
+
+/**
+ * A network's name for people: LAN, WAN2, IoT, Guest, VPN Service. A name
+ * that is not a plain word (wg0, br-lan.10) is shown as it is, never
+ * capitalized into "Wg0".
+ */
 export function networkLabel(id: string): string {
-  if (/^(lan|wan|iot|vpn|dmz)\d*$/i.test(id)) return id.toUpperCase();
-  return id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ');
+  // (hasOwn: an id like "__proto__" must not read the object's own machinery.)
+  const known = Object.hasOwn(NETWORK_NAMES, id.toLowerCase()) ? NETWORK_NAMES[id.toLowerCase()] : undefined;
+  if (known) return known;
+  if (/^(lan|wan|wwan|vpn|dmz)\d*$/i.test(id)) return id.toUpperCase();
+  if (/^iot\d+$/i.test(id)) return `IoT${id.slice(3)}`;
+  if (/^[a-z]+(_[a-z]+)*$/i.test(id)) return id.charAt(0).toUpperCase() + id.slice(1).replace(/_/g, ' ');
+  return id;
 }
+
+/** How an interface gets its address: dhcp -> DHCP, pppoe -> PPPoE. */
+export const PROTO_LABEL: Record<string, string> = {
+  dhcp: 'DHCP',
+  static: 'Static IP',
+  pppoe: 'PPPoE',
+  dhcpv6: 'DHCPv6',
+  none: 'Unmanaged',
+};
 
 /** "12h", "30m", "2d", "3600" (seconds) -> seconds. Null for "infinite" or garbage. */
 export function parseLeasetime(v: string): number | null {

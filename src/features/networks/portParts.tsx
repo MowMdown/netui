@@ -272,7 +272,7 @@ export function PortEditor({
       <div class="px-5">
         {stale && (
           <div class="mt-4">
-            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load latest</Button>}>
+            <Banner tone="warn" role="status" actions={<Button onClick={reset}>Load Latest</Button>}>
               The port setup was changed on the router while you were editing.
             </Banner>
           </div>
@@ -303,7 +303,7 @@ export function PortEditor({
                 </Banner>
               </div>
             )}
-            <FormSection title="Native network">
+            <FormSection title="Native Network">
               <Field label="Untagged traffic" stacked hint="Devices plugged into this port join this network.">
                 {(id) => (
                   <select id={id} class="input" value={draft.native} onChange={(e) => update({ native: e.currentTarget.value })}>

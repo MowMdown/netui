@@ -2,7 +2,7 @@
 // its address and the mode. Loaded when it opens.
 
 import { useMemo } from 'preact/hooks';
-import { useWifiScan, useWifiState } from '../../api/queries';
+import { useUci, useWifiScan, useWifiState } from '../../api/queries';
 import { useApply } from '../../api/useApply';
 import { usePackages } from '../../api/packages';
 import type { UciConfig } from '../../api/types';
@@ -18,6 +18,7 @@ import { IconEthernet, IconGlobe, IconLock, IconPhone, IconRefresh, IconWifi } f
 import { Banner, Button, Field, FormSection, Spinner, ToggleRow } from '../../components/ui';
 import { MODE_TEXT, PLAN } from './MultiWan';
 import { InstallAddon } from '../../components/InstallAddon';
+import { readMesh } from '../../model/mesh';
 
 const SOURCE_TEXT: Record<Wan2Source, { label: string; hint: string }> = {
   port: { label: 'Ethernet port', hint: 'A second modem or router on a spare port.' },
@@ -124,11 +125,16 @@ export function MultiWanDrawer({
 }) {
   const apply = useApply();
   const { sw } = useSwitch();
+  const sqm = useUci('sqm');
   const m = useMemo(() => readMultiWan(network, mwan3, wireless), [network, mwan3, wireless]);
   // Unknown (an older router, or still loading): say nothing.
-  const tether = usePackages().data?.addons.usbtether?.installed;
+  const addons = usePackages().data?.addons;
+  const tether = addons?.usbtether?.installed;
+  const pairing = addons?.usbpair?.installed;
   const ports = sw ? wan2Ports(sw, m.port) : [];
   const radios = radioBands(wireless);
+  const mesh = wireless ? readMesh(wireless, network) : undefined;
+  const meshOn = mesh?.enabled ? mesh.radio : undefined;
   const source = useMemo(
     () => (sw ? multiWanDraft(m, ports.filter((p) => !p.carrier).map((p) => p.name), radios.map((r) => r.name)) : undefined),
     [m, sw],
@@ -139,7 +145,7 @@ export function MultiWanDrawer({
   const valid = Object.keys(errors).length === 0;
   const chosen = ports.find((p) => p.name === draft.port);
   const submit = () =>
-    void apply.start(multiWanOps(draft, { network, firewall, mwan3, sw, wireless }), { ...PLAN, onConfirmed: onClose });
+    void apply.start(multiWanOps(draft, { network, firewall, mwan3, sw, wireless, sqm: sqm.data }), { ...PLAN, onConfirmed: onClose });
   const text = (key: 'address' | 'prefix' | 'gateway' | 'dns', label: string, hint?: string) => (
     <Field label={label} stacked error={errors[key]} hint={hint}>
       {(id) => <input id={id} class="input font-mono" value={draft[key]} onInput={(e) => update({ [key]: e.currentTarget.value.trim() })} />}
@@ -148,7 +154,7 @@ export function MultiWanDrawer({
 
   return (
     <Drawer
-      title="Second internet connection (WAN2)"
+      title="Second Internet Connection (WAN2)"
       subtitle="Failover or load balancing with mwan3"
       icon={<IconGlobe size={20} />}
       onClose={onClose}
@@ -204,7 +210,7 @@ export function MultiWanDrawer({
           </FormSection>
         )}
         {draft.source === 'wifi' && (
-          <FormSection title="WiFi network">
+          <FormSection title="WiFi Network">
             <NetworkPicker radios={radios} draft={draft} update={update} />
             <Field label="Network name" stacked error={errors.ssid}>
               {(id) => <input id={id} class="input" value={draft.ssid} onInput={(e) => update({ ssid: e.currentTarget.value })} />}
@@ -220,6 +226,12 @@ export function MultiWanDrawer({
                 </select>
               )}
             </Field>
+            {meshOn && draft.radio === meshOn && (
+              <Banner tone="warn" role="status">
+                This radio carries the wireless mesh. Joining another network moves it to that network’s channel, which cuts
+                off access points connected through the mesh. Choose another radio if you can.
+              </Banner>
+            )}
             <Field label="Security" stacked>
               {(id) => (
                 <select id={id} class="input" value={draft.security} onChange={(e) => update({ security: e.currentTarget.value as StaSecurity })}>
@@ -243,13 +255,19 @@ export function MultiWanDrawer({
         {draft.source === 'usb' && (
           <FormSection title="USB">
             <p class="py-2 text-sm text-muted">
-              Plug a phone into the USB port and turn on USB tethering (on an iPhone: Personal Hotspot, then tap Trust), or plug
-              in a USB mobile hotspot. It connects by itself whenever it is plugged in.
+              Plug a phone into the USB port and turn on USB tethering, or plug in a USB mobile hotspot. It connects by itself
+              whenever it is plugged in.
             </p>
             {tether === false && (
               <Banner tone="warn" role="status" actions={<InstallAddon addon="usbtether" />}>
                 USB tethering needs its drivers: install them first.
               </Banner>
+            )}
+            {pairing === false && (
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2 text-sm text-muted">
+                <span>Does your phone ask you to trust this device? It needs the pairing add-on (about 7.5 MB).</span>
+                <InstallAddon addon="usbpair" />
+              </div>
             )}
           </FormSection>
         )}
@@ -271,7 +289,7 @@ export function MultiWanDrawer({
             </>
           )}
         </FormSection>
-        <FormSection title="How to use it">
+        <FormSection title="How to Use It">
           <div role="radiogroup" aria-label="Mode" class="space-y-2 py-2">
             {(Object.keys(MODE_TEXT) as MultiWanMode[]).map((k) => (
               <label key={k} class="flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-[:checked]:border-accent">
@@ -286,7 +304,7 @@ export function MultiWanDrawer({
           {draft.source === 'wifi' && draft.mode === 'failover' && (
             <ToggleRow
               label="Stay idle while WAN1 works"
-              hint={`The repeater connects only when WAN1 goes down, and goes idle once WAN1 is back. Switching over takes about a minute.${
+              hint={`The repeater connects only when WAN1 goes down, and goes idle once WAN1 is back. Switching over takes about a minute, and the WiFi on that radio restarts briefly each time.${
                 radios.find((r) => r.name === draft.radio)?.band === '5g'
                   ? ' On 5 GHz, if that network uses a radar (DFS) channel, your 5 GHz WiFi is off for about a minute each time it switches.'
                   : ''

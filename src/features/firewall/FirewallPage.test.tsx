@@ -25,13 +25,14 @@ describe('Firewall & Security', () => {
     const row = (await screen.findByText('Web server')).closest('tr')!;
     expect(row.textContent).toContain('8080');
     expect(row.textContent).toContain('10.231.1.128:80');
-    expect(row.textContent).toContain('laptop');
+    // The device's name comes with the client list, which may arrive after the forwards.
+    await waitFor(() => expect(row.textContent).toContain('laptop'));
   });
 
   it('creates a port forward into the LAN zone', async () => {
     await openTab('Port Forwarding');
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
-    const drawer = await screen.findByRole('complementary', { name: 'Create Port Forward' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Port Forward' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Add Port Forward' });
     type(drawer, 'Name', 'Game');
     pick(drawer, 'Protocol', 'udp');
     type(drawer, 'External port', '27015');
@@ -55,8 +56,8 @@ describe('Firewall & Security', () => {
 
   it('shows errors only after the first submit of a new rule', async () => {
     await openTab('Port Forwarding');
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
-    const drawer = await screen.findByRole('complementary', { name: 'Create Port Forward' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Port Forward' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Add Port Forward' });
     expect(within(drawer).queryAllByRole('alert')).toHaveLength(0);
 
     type(drawer, 'Device IP', '10.231.1.2');
@@ -98,7 +99,7 @@ describe('Firewall & Security', () => {
   });
 
   it('blocks LAN from the internet from the zone matrix', async () => {
-    renderApp('#/settings/security');
+    renderApp('#/settings/security/policies');
     fireEvent.click(await screen.findByRole('button', { name: 'LAN to Internet: Allow' }));
     const dialog = await screen.findByRole('dialog', { name: 'LAN → Internet' });
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Block' }));
@@ -111,7 +112,7 @@ describe('Firewall & Security', () => {
   });
 
   it('keeps internet sources locked and asks before closing the router', async () => {
-    renderApp('#/settings/security');
+    renderApp('#/settings/security/policies');
     fireEvent.click(await screen.findByRole('button', { name: 'Internet to LAN: Custom' }));
     const locked = await screen.findByRole('dialog', { name: 'Internet → LAN' });
     expect(locked.textContent).toContain('Port Forwarding');
@@ -134,7 +135,7 @@ describe('Firewall & Security', () => {
   });
 
   it('turns off ping from the internet', async () => {
-    renderApp('#/settings/security');
+    renderApp('#/settings/security/policies');
     fireEvent.click(await screen.findByRole('switch', { name: 'Respond to ping from the internet' }));
     await applyReviewed();
     expect(ofType('rule').find((r) => r.name === 'Allow-Ping')!.enabled).toBe('0');
@@ -142,8 +143,8 @@ describe('Firewall & Security', () => {
 
   it('creates a scheduled block rule for a client', async () => {
     await openTab('Traffic Rules');
-    fireEvent.click(await screen.findByRole('button', { name: /Create New/ }));
-    const drawer = await screen.findByRole('complementary', { name: 'Create Traffic Rule' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Traffic Rule' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Add Traffic Rule' });
     type(drawer, 'Name', 'Laptop bedtime');
     pick(drawer, 'Source', 'devices');
     fireEvent.click(within(drawer).getByRole('checkbox', { name: /laptop/ }));
@@ -190,5 +191,30 @@ describe('Firewall & Security', () => {
       expect.objectContaining({ name: 'netui: filter lan', src: 'lan', dest: 'wan', dest_port: ['53', '853'], target: 'REJECT' }),
     );
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Content filter for LAN' })).toHaveProperty('value', 'family'));
+  });
+
+  it('switches off the router-DNS redirect of a filtered network, and on again', async () => {
+    router.configs.firewall!.netui_dns_lan = {
+      '.name': 'netui_dns_lan',
+      '.type': 'redirect',
+      '.anonymous': false,
+      '.index': 99,
+      name: 'netui: router DNS (lan)',
+      src: 'lan',
+      src_dport: '53',
+      dest_port: '53',
+      proto: ['tcp', 'udp'],
+      target: 'DNAT',
+      family: 'any',
+    };
+    await openTab('Ad Blocking & Filtering');
+    pick(document.body, 'Content filter for LAN', 'family');
+    await applyReviewed();
+    expect(router.configs.firewall!.netui_dns_lan).toMatchObject({ enabled: '0' });
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Content filter for LAN' })).toHaveProperty('value', 'family'));
+    pick(document.body, 'Content filter for LAN', 'none');
+    await applyReviewed();
+    expect(router.configs.firewall!.netui_dns_lan!.enabled).toBeUndefined();
   });
 });

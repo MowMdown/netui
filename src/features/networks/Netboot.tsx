@@ -7,7 +7,7 @@ import { useApply } from '../../api/useApply';
 import { netbootOps, readNetboot, validateServer } from '../../model/netboot';
 import { useDraft } from '../../lib/useDraft';
 import { Card, Field, ToggleRow } from '../../components/ui';
-import { SaveRow } from '../internet/Services';
+import { SaveRow } from '../../components/SaveRow';
 
 const PLAN = { returnTo: '/settings/networks' };
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
-import { firstError, useDevices, useInterfaces, useUci } from '../../api/queries';
+import { firstError, useDevices, useInterfaces, useMwanStatus, useUci } from '../../api/queries';
 import { str } from '../../api/uci';
 import { normalizeWan, wanExposure, wanL3Device } from '../../model/internet';
 import { lanUplink, uplinkOnline, wanNetworks } from '../../model/network';
@@ -10,7 +10,7 @@ import { Card, LoadError, Page, Spinner } from '../../components/ui';
 import { DdnsCard, SqmCard, UpnpCard } from './Services';
 import { LanUplinkCard, WanDrawer, WanStatusCard } from './Wan';
 import { MultiWanCard } from './MultiWan';
-import { readMultiWan, STA, WAN2 } from '../../model/multiwan';
+import { readMultiWan, STA, WAN1, WAN2 } from '../../model/multiwan';
 import type { UciConfig } from '../../api/types';
 
 /** What WAN2 is, for Smart Queues' WAN2 limits; undefined without one. */
@@ -64,12 +64,20 @@ export function InternetPage() {
   const sqmWan2 = useMemo(() => {
     const label = wan2Label(network.data);
     const s = network.data?.[WAN2];
-    if (!label || !s || !m2?.enabled) return undefined;
+    // undefined while multi-WAN is still loading (Smart Queues then leaves WAN2's queue alone), null without WAN2.
+    if (mwan3.isPending || !network.data) return undefined;
+    if (!label || !s || !m2?.enabled) return null;
     // A repeater has no device in network; its wifi-iface names it (older setups: once connected).
     const device = str(s.device) ?? str(wireless.data?.[STA]?.ifname) ?? '';
     const l3 = wanL3Device({ section: WAN2, proto: str(s.proto) ?? 'dhcp', device }, ifaces.data);
-    return l3 ? { label, l3 } : undefined;
-  }, [network.data, wireless.data, ifaces.data, m2?.enabled]);
+    return l3 ? { label, l3 } : null;
+  }, [network.data, wireless.data, ifaces.data, m2?.enabled, mwan3.isPending]);
+  // mwan3's view of WAN1 (its tracking pings), as the router's standby script sees it; netifd's without it.
+  const mwanStatus = useMwanStatus(!!m2?.enabled);
+  const wan1Online =
+    mwanStatus.data?.interfaces?.[WAN1]?.status !== undefined
+      ? mwanStatus.data.interfaces[WAN1]!.status === 'online'
+      : !!live?.up && !!live.route?.some((r) => r.target === '0.0.0.0' && r.mask === 0);
   const live2 = ifaces.data?.interface.find((i) => i.interface === WAN2);
   const live2v6 = ifaces.data?.interface.find((i) => i.interface === `${WAN2}_6`);
   const viaLan = ifaces.data ? lanUplink(ifaces.data, wanNetworks(firewall.data)) : undefined;
@@ -111,17 +119,18 @@ export function InternetPage() {
                 network={network.data}
                 firewall={firewall.data}
                 wireless={wireless.data}
-                wan1Online={!!live?.up && !!live.route?.some((r) => r.target === '0.0.0.0' && r.mask === 0)}
+                wan1Online={wan1Online}
               />
             </Suspense>
           )}
           <MultiWanCard network={network.data} firewall={firewall.data} />
           <Suspense fallback={null}>
-            <SpeedTestCard />
+            <SpeedTestCard fw={firewall.data} sqm={sqm.data} />
           </Suspense>
           {sqm.data && l3 && <SqmCard cfg={sqm.data} wanL3={l3} fw={firewall.data} wan2={sqmWan2} />}
           <Suspense fallback={null}>
-            {firewall.data && <OffloadCard fw={firewall.data} sqm={sqm.data} />}
+            {/* An access point only bridges: it routes nothing to offload. */}
+            {firewall.data && !viaLan && <OffloadCard fw={firewall.data} sqm={sqm.data} />}
           </Suspense>
           {upnpd.data && <UpnpCard cfg={upnpd.data} />}
           {ddns.data && wan && <DdnsCard cfg={ddns.data} wan={wan.section} wan6={wan.v6?.section} />}

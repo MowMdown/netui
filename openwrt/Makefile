@@ -14,7 +14,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=netui
 # CI passes the release tag without its "v" (scripts/build-package.sh).
-NETUI_VERSION ?= 0.5.1
+NETUI_VERSION ?= 0.6.1
 PKG_VERSION:=$(NETUI_VERSION)
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
@@ -70,14 +70,14 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/netui-passwd $(1)/usr/sbin/
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
-	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-ssh ./files/usr/share/rpcd/ucode/netui-adguard ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
+	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-ssh ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic ./files/usr/share/rpcd/ucode/netui-adguard $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/libexec/netui $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/usr/libexec/netui/adguard $(1)/usr/libexec/netui/
 	$(INSTALL_BIN) ./files/etc/init.d/netui-adguard $(1)/etc/init.d/
 	$(INSTALL_DIR) $(1)/usr/share/netui
 	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh $(1)/usr/share/netui/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
-	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc ./files/usr/share/ucode/netui/bridge.uc $(1)/usr/share/ucode/netui/
+	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc ./files/usr/share/ucode/netui/bridge.uc ./files/usr/share/ucode/netui/tailscale.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/netui $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DATA) ./files/lib/upgrade/netui.sh $(1)/lib/upgrade/

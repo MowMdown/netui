@@ -36,9 +36,19 @@ export type MultiWanMode = 'failover' | 'balance';
 
 export const POLICY: Record<MultiWanMode, string> = { failover: 'wan_wanb', balance: 'balanced' };
 /**
+ * mwan3's mark mask, set by netui with WAN2. Whenever mwan3 stops (every
+ * restart, so every multi-WAN apply), it flushes every routing table up to
+ * its interface limit: with the stock 0x3F00 that is tables 1-60, which holds
+ * Tailscale's table 52 (and an older VPN service's 51): their routes were
+ * gone until they restarted (seen on the bench gateway). Four bits allow 12
+ * interfaces (netui uses four: wan, wan6, wanb, wanb6) and flush tables 1-12
+ * only. All bits set is mwan3's "use the main table" mark (vpnClient).
+ */
+export const MMX_MASK = '0x0f00';
+/**
  * When a WAN goes down, mwan3 forgets the connections that were using it, so
  * they start again on the other WAN. Without it, a connection kept open (a
- * DNS server's DNS-over-HTTPS to its upstream, seen on the Flint 2) stays on
+ * DNS server's DNS-over-HTTPS to its upstream, seen on a test router) stays on
  * the dead WAN, and DNS is down until it times out.
  */
 export const FLUSH_CONNTRACK = ['ifdown', 'disconnected'];
@@ -50,7 +60,7 @@ export const RULES = ['default_rule_v4'];
  * IPv6 runs over WAN1 only, with the normal routing. mwan3's stock IPv6
  * interfaces (wan6, wanb6) are off, and a policy without a working member
  * marks traffic unreachable: the stock default_rule_v6 (and https, which has
- * no family) would cut off every device's IPv6 (seen on the Flint 2: !N from
+ * no family) would cut off every device's IPv6 (seen on a test router: !N from
  * the router). So default_rule_v6 uses mwan3's "default" (the main table) and
  * https is IPv4 only. Left alone when wan6 is on in mwan3 (set up in LuCI).
  */

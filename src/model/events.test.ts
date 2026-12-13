@@ -98,6 +98,18 @@ describe('splitLine', () => {
   });
 });
 
+describe('programs that log everything to stderr', () => {
+  it('keep their ordinary lines out of the errors, and their failures in', () => {
+    const [fail, info] = parseEvents([
+      entry(1, 'tailscaled[4083]: 2026/12/12 22:48:07 Switching ipn state Starting -> Running (WantRunning=true, nm=true)', { priority: 27 }),
+      entry(2, 'tailscaled[4083]: 2026/12/12 22:48:08 control: dial failed: connection refused', { priority: 27 }),
+    ]);
+    expect(info!.severity).toBe('info');
+    expect(fail!.severity).toBe('error');
+    expect(parseEvents([entry(3, 'someprog[1]: started', { priority: 27 })])[0]!.severity).toBe('error');
+  });
+});
+
 describe('parseEvents on the recorded DL-WRX36 log', () => {
   const events = parseEvents(real.log, context());
 
@@ -125,7 +137,7 @@ describe('parseEvents on the recorded DL-WRX36 log', () => {
       severity: 'warning',
       important: true,
       ip: '192.168.1.137',
-      text: `Admin login from ${PC_NAME} (192.168.1.137) (SSH, no password set)`,
+      text: `Admin login over SSH from ${PC_NAME} (192.168.1.137), with no password set`,
     });
   });
 
@@ -159,7 +171,7 @@ describe('parseEvents on the recorded DL-WRX36 log', () => {
   it('falls back to hostnames and MACs without a client list', () => {
     const bare = parseEvents(real.log);
     expect(byKind(bare, 'dhcp-lease')[0]!.text).toBe(`Assigned 192.168.1.137 to ${PC_NAME}`);
-    expect(byKind(bare, 'admin-login')[0]!.text).toBe('Admin login from 192.168.1.137 (SSH, no password set)');
+    expect(byKind(bare, 'admin-login')[0]!.text).toBe('Admin login over SSH from 192.168.1.137, with no password set');
     expect(byKind(bare, 'wifi-up')[0]!.text).toBe('WiFi phy0-ap0 is on');
   });
 });
@@ -196,18 +208,18 @@ describe('parseEvents on the synthetic supplement', () => {
 
   it('honours a custom uplink interface', () => {
     const custom = parseEvents([entry(1, "netifd: Interface 'wwan' is now up")], { wanNetworks: new Set(['wwan']) });
-    expect(custom[0]!.text).toBe('Internet connected (wwan)');
+    expect(custom[0]!.text).toBe('Internet connected (WWAN)');
   });
 
   it('reports logins and failed logins over ssh and LuCI', () => {
     expect(text('admin-login-failed')).toEqual([
-      `Failed admin login from ${PC_NAME} (192.168.1.137) (LuCI)`,
-      `Failed admin login from ${PC_NAME} (192.168.1.137) (SSH, root)`,
+      `Failed admin login to LuCI from ${PC_NAME} (192.168.1.137)`,
+      `Failed admin login over SSH from ${PC_NAME} (192.168.1.137) as root`,
     ]);
     expect(text('admin-login')).toEqual([
-      `Admin login from ${PC_NAME} (192.168.1.137) (SSH)`,
-      `Admin login from ${PC_NAME} (192.168.1.137) (SSH)`,
-      `Admin login from ${PC_NAME} (192.168.1.137) (LuCI)`,
+      `Admin login over SSH from ${PC_NAME} (192.168.1.137)`,
+      `Admin login over SSH from ${PC_NAME} (192.168.1.137)`,
+      `Admin login to LuCI from ${PC_NAME} (192.168.1.137)`,
     ]);
   });
 

@@ -32,7 +32,7 @@ describe('System', () => {
     const name = (await screen.findByLabelText('Device name')) as HTMLInputElement;
     expect(name.value).toBe('OpenWrt');
     type(document.body, 'Device name', 'gateway');
-    type(document.body, 'Timezone', 'Europe/Amsterdam');
+    type(document.body, 'Time zone', 'Europe/Amsterdam');
     fireEvent.click(screen.getByRole('switch', { name: 'Act as NTP server for clients' }));
     fireEvent.click(screen.getByRole('button', { name: 'Apply Changes' }));
 
@@ -48,7 +48,7 @@ describe('System', () => {
   it('rejects a timezone that is not in the list', async () => {
     renderApp('#/settings/system');
     await screen.findByLabelText('Device name');
-    type(document.body, 'Timezone', 'Mars/Olympus');
+    type(document.body, 'Time zone', 'Mars/Olympus');
     expect(await screen.findByText('Pick a timezone from the list.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Apply Changes' }) as HTMLButtonElement).disabled).toBe(true);
   });
@@ -80,8 +80,8 @@ describe('firmware file', () => {
   async function upload(answer: unknown) {
     router.overrides.push((c) => (c.object === 'system' && c.method === 'validate_firmware_image' ? answer : undefined));
     renderApp('#/settings/system');
-    fireEvent.click(await screen.findByRole('button', { name: 'Install it by hand' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Install a firmware file' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Install It by Hand' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Install a Firmware File' });
     const input = within(dialog).getByLabelText('Firmware file');
     Object.defineProperty(input, 'files', { value: [image], configurable: true });
     await act(async () => {
@@ -155,10 +155,10 @@ describe('router password', () => {
   it('says root has none and sets one', async () => {
     seedNoRootPassword(router);
     renderApp('#/settings/system');
-    const card = (await screen.findByRole('heading', { name: 'Router password' })).closest('section')!;
+    const card = (await screen.findByRole('heading', { name: 'Router Password' })).closest('section')!;
     expect((await within(card).findByText(/Not set/)).textContent).toMatch(/ssh/);
     fireEvent.click(within(card).getByRole('button', { name: 'Set Password' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Router password' });
+    const dialog = await screen.findByRole('dialog', { name: 'Router Password' });
     type(dialog, 'New password', 'router pass 1');
     type(dialog, 'Again', 'router pass 2');
     expect(within(dialog).getByText('The passwords do not match.')).toBeTruthy();

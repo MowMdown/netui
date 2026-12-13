@@ -37,7 +37,7 @@ function Rows({ rows }: { rows: { key: string; label: preact.ComponentChildren; 
               {formatBytes(r.rx)} down · {formatBytes(r.tx)} up
             </span>
           </div>
-          <Meter value={(r.rx + r.tx) / max} />
+          <Meter value={(r.rx + r.tx) / max} tone="both" />
         </li>
       ))}
     </ul>
@@ -62,7 +62,7 @@ export function UsageInsights() {
   if (config.isPending) return <Spinner />;
   if (!config.data) {
     return (
-      <AddonCard addon="usage" title="Usage history">Keep per-device and per-application usage by month.</AddonCard>
+      <AddonCard addon="usage" title="Usage History">Keep per-device and per-application usage by month.</AddonCard>
     );
   }
   const own = new Set(Object.values(devices.data ?? {}).flatMap((d) => (d.macaddr ? [d.macaddr.toLowerCase()] : [])));
@@ -76,10 +76,10 @@ export function UsageInsights() {
     <div class="space-y-4">
       <Card>
         <div class="flex flex-wrap items-end justify-between gap-4">
-          <div class="grid flex-1 grid-cols-2 gap-4 md:grid-cols-4">
+          <div class="grid min-w-full flex-1 grid-cols-2 gap-4 sm:min-w-0 md:grid-cols-4">
             <Stat label="Downloaded" value={data ? formatBytes(data.rx) : '—'} />
             <Stat label="Uploaded" value={data ? formatBytes(data.tx) : '—'} />
-            <Stat label="Devices" value={data ? hosts.length : '—'} />
+            <Stat label="Clients" value={data ? hosts.length : '—'} />
             <Stat label="Applications" value={data?.apps.length ?? '—'} />
           </div>
           <label class="text-xs text-muted">
@@ -104,7 +104,7 @@ export function UsageInsights() {
         !usage.error && <Spinner />
       ) : (
         <div class="grid gap-4 lg:grid-cols-2">
-          <Card title="Top devices">
+          <Card title="Top Clients">
             {hosts.length === 0 ? (
               <Empty>No traffic counted in this period yet.</Empty>
             ) : (
@@ -131,7 +131,7 @@ export function UsageInsights() {
               />
             )}
           </Card>
-          <Card title="Top applications">
+          <Card title="Top Applications">
             {data.apps.length === 0 ? (
               <Empty>No traffic counted in this period yet.</Empty>
             ) : (

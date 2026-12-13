@@ -24,7 +24,13 @@ export function zoneLabel(z: Zone | string | undefined, zones: Zone[]): string {
   const zone = typeof z === 'string' ? zones.find((x) => x.name === z) : z;
   if (!zone) return String(z);
   // The VPN client's zone masquerades like WAN; call it what it is.
-  if (zone.section === clientSection.zone || zone.name === CLIENT_IFACE) return 'VPN';
+  if (zone.section === clientSection.zone || zone.name === CLIENT_IFACE) return 'VPN Service';
+  // netui's VPN server zone ("vpn"): remote devices coming in, not the way out.
+  const server = /^netui_(.+)_zone$/.exec(zone.section ?? '');
+  if (server && server[1] !== 'tailscale') {
+    const servers = zones.filter((x) => /^netui_(.+)_zone$/.test(x.section ?? '') && x.section !== 'netui_tailscale_zone' && x.section !== clientSection.zone);
+    return servers.length > 1 ? `VPN Server (${server[1]})` : 'VPN Server';
+  }
   if (!zone.internet) return networkLabel(zone.name);
   // More than one uplink zone: name the others, so no two read "Internet".
   const another = zones.some((x) => x !== zone && x.internet && x.name !== CLIENT_IFACE && x.section !== clientSection.zone);
@@ -135,7 +141,7 @@ function CellDialog({
         )}
         {c.rules.length > 0 && (
           <div>
-            <h3 class="pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Rules for this pair</h3>
+            <h3 class="pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Rules for This Pair</h3>
             <ul class="divide-y divide-line rounded-md border border-line">
               {c.rules.map((r) => (
                 <li key={r.section} class="flex h-9 items-center gap-2 px-3">
@@ -166,7 +172,7 @@ function RouterAccess({ fw }: { fw: UciConfig }) {
         disabled={apply.busy}
         onChange={(on) => void apply.start(pingOps(fw, on), PLAN)}
       />
-      <h3 class="pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Other rules opening the router to the internet</h3>
+      <h3 class="pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">Other Rules Opening the Router to the Internet</h3>
       {others.length === 0 ? (
         <p class="text-muted">None.</p>
       ) : (

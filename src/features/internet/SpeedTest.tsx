@@ -1,14 +1,16 @@
 import { useState } from 'preact/hooks';
 import { useInterfaces, useThroughput } from '../../api/queries';
 import { findUplink } from '../../model/network';
-import { TimeSeriesChart } from '../../components/TimeSeriesChart';
+import { THROUGHPUT_SERIES, TimeSeriesChart } from '../../components/TimeSeriesChart';
 import { useSpeedTest } from '../../api/speedtest';
-import type { SpeedTestResult } from '../../api/types';
+import type { SpeedTestResult, UciConfig } from '../../api/types';
 import { formatBitrate } from '../../lib/format';
 import { relativeTime } from '../../model/events';
-import { bloated, bufferbloat, type Bufferbloat } from '../../model/bufferbloat';
+import { bloated, bufferbloat, type Bufferbloat, type Rise } from '../../model/bufferbloat';
+import { readOffload } from '../../model/offload';
+import { shapingOn } from '../../model/offloadBypasses';
 import { IconArrowDown, IconArrowUp } from '../../components/icons';
-import { Banner, Button, Card, Spinner, Stat } from '../../components/ui';
+import { Banner, Button, Card, Pill, Spinner, Stat } from '../../components/ui';
 import { AddonCard } from '../../components/InstallAddon';
 
 /** Bits per second in (what the plugin stores). */
@@ -22,7 +24,7 @@ const when = (r: SpeedTestResult) =>
 
 const GRADE_TONE: Record<string, string> = { 'A+': 'text-ok', A: 'text-ok', B: 'text-ok', C: 'text-warn', D: 'text-bad', F: 'text-bad' };
 
-const rise = (ms: number | null) => (ms == null ? '–' : `+${Math.round(ms)} ms`);
+const rise = (ms: Rise) => (ms == null ? '–' : ms === 'lost' ? 'ping lost' : `+${Math.round(ms)} ms`);
 
 function BloatStat({ b }: { b: Bufferbloat | null }) {
   if (!b) return <Stat label="Bufferbloat" value="–" hint="Not measured" />;
@@ -41,11 +43,6 @@ const PHASE: Record<string, string> = {
   upload: 'Measuring upload…',
   both: 'Measuring download and upload…',
 };
-
-const SERIES = [
-  { label: 'Download', color: '--accent' },
-  { label: 'Upload', color: '--violet' },
-];
 
 /** Live WAN rates while a test runs (the dashboard's traffic graph). */
 function LiveSpeed({ phase }: { phase?: string | null }) {
@@ -70,7 +67,7 @@ function LiveSpeed({ phase }: { phase?: string | null }) {
         <Stat
           label="Upload now"
           value={
-            <span class="inline-flex items-center gap-1 text-violet">
+            <span class="inline-flex items-center gap-1 text-live">
               <IconArrowUp size={16} />
               {live(tp.latest?.tx)}
             </span>
@@ -78,14 +75,23 @@ function LiveSpeed({ phase }: { phase?: string | null }) {
         />
       </div>
       <div class="mt-3">
-        <TimeSeriesChart data={tp.data} series={SERIES} height={170} formatValue={(v) => formatBitrate(v, 0)} />
+        <TimeSeriesChart data={tp.data} series={THROUGHPUT_SERIES} height={170} formatValue={(v) => formatBitrate(v, 0)} />
       </div>
       <p class="mt-1 text-xs text-muted">All traffic on the internet port, updated every 3 s.</p>
     </div>
   );
 }
 
-export function SpeedTestCard() {
+/** What to do about bufferbloat, given what is on now. */
+function bloatAdvice(fw?: UciConfig, sqm?: UciConfig): string {
+  if (fw && readOffload(fw) === 'hardware')
+    return 'Smart Queues fixes most of this, but hardware offloading skips it: set Acceleration to Software first.';
+  if (shapingOn(sqm)) return 'Smart Queues is on: lower its download and upload limits a little and test again.';
+  return 'Smart Queues fixes most of this.';
+}
+
+/** fw and sqm: the Internet page's firewall and Smart Queues config, for the advice on bufferbloat. */
+export function SpeedTestCard({ fw, sqm }: { fw?: UciConfig; sqm?: UciConfig }) {
   const { status, start } = useSpeedTest();
   const [error, setError] = useState<string | null>(null);
   const s = status.data;
@@ -93,7 +99,7 @@ export function SpeedTestCard() {
   if (!s) return null;
   if (!s.available) {
     return (
-      <AddonCard addon="speedtest" title="Speed test">Test the internet speed from the router, without WiFi in the way.</AddonCard>
+      <AddonCard addon="speedtest" title="Speed Test">Test the internet speed from the router, without WiFi in the way.</AddonCard>
     );
   }
   const [last, ...earlier] = s.history;
@@ -109,7 +115,7 @@ export function SpeedTestCard() {
 
   return (
     <Card
-      title="Speed test"
+      title="Speed Test"
       actions={
         <Button variant="primary" disabled={s.running} onClick={() => void run()}>
           {s.running ? (
@@ -117,7 +123,7 @@ export function SpeedTestCard() {
               <Spinner /> Testing…
             </>
           ) : (
-            'Run speed test'
+            'Run Speed Test'
           )}
         </Button>
       }
@@ -151,7 +157,7 @@ export function SpeedTestCard() {
               <Stat
                 label="Upload"
                 value={
-                  <span class="inline-flex items-center gap-1 text-violet">
+                  <span class="inline-flex items-center gap-1 text-live">
                     <IconArrowUp size={16} />
                     {mbps(last.upload)}
                   </span>
@@ -164,7 +170,10 @@ export function SpeedTestCard() {
             {bloat && bloated(bloat) && (
               <div class="mt-3">
                 <Banner tone="warn">
-                  Ping rises a lot while the line is busy, so calls and games lag during downloads. Smart Queues fixes most of this.
+                  {bloat.download === 'lost' || bloat.upload === 'lost'
+                    ? 'Ping went unanswered while the line was busy, so calls and games stall during downloads.'
+                    : 'Ping rises a lot while the line is busy, so calls and games lag during downloads.'}{' '}
+                  {bloatAdvice(fw, sqm)}
                 </Banner>
               </div>
             )}
@@ -180,9 +189,11 @@ export function SpeedTestCard() {
             </p>
           )
         )}
+        {/* The whole history, the latest included: a table that starts at the second test reads as one missing. */}
         {earlier.length > 0 && (
           <div class="overflow-x-auto">
-            <table class="table" aria-label="Earlier speed tests">
+            <h3 class="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">History</h3>
+            <table class="table" aria-label="Speed test history">
               <thead>
                 <tr>
                   <th>When</th>
@@ -193,9 +204,16 @@ export function SpeedTestCard() {
                 </tr>
               </thead>
               <tbody>
-                {earlier.slice(0, 9).map((r) => (
+                {s.history.slice(0, 10).map((r, i) => (
                   <tr key={r.at}>
-                    <td>{when(r)}</td>
+                    <td>
+                      {when(r)}
+                      {i === 0 && (
+                        <span class="ml-2">
+                          <Pill>Latest</Pill>
+                        </span>
+                      )}
+                    </td>
                     <td class="tabular-nums">{mbps(r.download)}</td>
                     <td class="tabular-nums">{mbps(r.upload)}</td>
                     <td class="tabular-nums">{Math.round(r.ping)} ms</td>

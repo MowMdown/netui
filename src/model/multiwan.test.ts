@@ -61,9 +61,16 @@ describe('multi-WAN', () => {
     const zone = Object.values(next.firewall).find((z) => z.name === 'wan')!;
     expect(zone.network).toContain('wanb');
     expect(next.mwan3.https!.use_policy).toBe('wan_wanb');
-    // Connections on a WAN that goes down start again on the other one.
+    // Connections start again on WAN2 when WAN1 goes down. mwan3 flushes the
+    // whole table, so the backup going away in failover flushes nothing.
     expect(next.mwan3.wan!.flush_conntrack).toEqual(['ifdown', 'disconnected']);
-    expect(next.mwan3.wanb!.flush_conntrack).toEqual(['ifdown', 'disconnected']);
+    expect(next.mwan3.wanb!.flush_conntrack).toBeUndefined();
+    // mwan3 flushes routing tables up to its interface limit when it stops:
+    // a 4-bit mask keeps it to tables 1-12, clear of Tailscale's 52.
+    expect(b.configs.mwan3!.globals!.mmx_mask).toBe('0x3F00');
+    expect(next.mwan3.globals!.mmx_mask).toBe('0x0f00');
+    const balanced = apply(b.configs, multiWanOps({ ...draft, mode: 'balance' }, b.ctx));
+    expect(balanced.mwan3.wanb!.flush_conntrack).toEqual(['ifdown', 'disconnected']);
     // IPv6 stays on WAN1's normal routing: mwan3's IPv6 members are off.
     expect(next.mwan3.https!.family).toBe('ipv4');
     if (b.configs.mwan3!.default_rule_v6) expect(next.mwan3.default_rule_v6!.use_policy).toBe('default');
@@ -139,7 +146,7 @@ describe('multi-WAN', () => {
     const b = bench('plain');
     const on = apply(b.configs, multiWanOps({ ...repeater, standby: true }, b.ctx));
     expect(on.wireless.wanb_sta).toMatchObject({ netui_standby: '1' });
-    // Set up on: the router idles it (disabled=1) once it reaches the internet.
+    // Set up on: the router idles it at runtime once it reaches the internet, never in the config.
     expect(on.wireless.wanb_sta!.disabled).toBeUndefined();
     const ctx = { ...b.ctx, network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless };
     const m = readMultiWan(on.network, on.mwan3, on.wireless);
@@ -152,10 +159,11 @@ describe('multi-WAN', () => {
     expect(wan2State(m, false, false, true, false)).toBe('standby');
     expect(wan2State(m, false, false, false, true)).toBe('waking');
     expect(wan2State(m, true, false, true, true)).toBe('online');
-    // Idled by the router (disabled=1): an edit leaves that to the router.
+    // Left disabled by an earlier version that idled it in the config: an edit enables it again.
     on.wireless.wanb_sta!.disabled = '1';
     const again = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, standby: true, ssid: 'Cafe 2' }, ctx));
-    expect(again.wireless.wanb_sta).toMatchObject({ netui_standby: '1', ssid: 'Cafe 2', disabled: '1' });
+    expect(again.wireless.wanb_sta).toMatchObject({ netui_standby: '1', ssid: 'Cafe 2' });
+    expect(again.wireless.wanb_sta!.disabled).toBeUndefined();
     // Off (or load balancing): connected all the time.
     const off = apply({ network: on.network, firewall: on.firewall, mwan3: on.mwan3, wireless: on.wireless }, multiWanOps({ ...repeater, mode: 'balance', standby: true }, ctx));
     expect(off.wireless.wanb_sta!.disabled).toBeUndefined();
@@ -194,6 +202,23 @@ describe('multi-WAN', () => {
     const ops = removeMultiWanOps({ ...bench('plain').ctx, sqm });
     expect(ops).toContainEqual({ op: 'delete', config: 'sqm', section: 'netui_wan2' });
     expect(removeMultiWanOps({ ...bench('plain').ctx, sqm: {} }).some((o) => o.config === 'sqm')).toBe(false);
+  });
+
+  it("moves WAN2's Smart Queues queue along when WAN2 changes device", () => {
+    const sqm = { netui_wan2: { '.name': 'netui_wan2', '.type': 'queue', '.anonymous': false, '.index': 1, interface: 'lan4', enabled: '1' } } as never;
+    const sqmSet = (ops: ReturnType<typeof multiWanOps>) => ops.find((o) => o.config === 'sqm');
+    const b = bench('plain');
+    expect(sqmSet(multiWanOps({ ...draft, port: 'lan3' }, { ...b.ctx, sqm }))).toEqual({
+      op: 'set',
+      config: 'sqm',
+      section: 'netui_wan2',
+      values: { interface: 'lan3' },
+    });
+    expect(sqmSet(multiWanOps(repeater, { ...b.ctx, sqm }))).toMatchObject({ values: { interface: 'wanb-sta' } });
+    expect(sqmSet(multiWanOps({ ...draft, source: 'usb', port: '' }, { ...b.ctx, sqm }))).toMatchObject({ values: { interface: 'usbwan' } });
+    // Same device, or no queue: nothing.
+    expect(sqmSet(multiWanOps(draft, { ...b.ctx, sqm }))).toBeUndefined();
+    expect(sqmSet(multiWanOps({ ...draft, port: 'lan3' }, b.ctx))).toBeUndefined();
   });
 
   it('maps scanned security to a client setting', () => {

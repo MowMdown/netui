@@ -22,7 +22,7 @@ describe('secure access', () => {
     renderApp('#/');
     const banner = (await screen.findByText(/This connection is not encrypted/)).closest('div')!;
     expect(within(banner).getByRole('link', { name: 'Open netui over HTTPS' }).getAttribute('href')).toMatch(/^https:\/\/localhost\//);
-    fireEvent.click(within(banner).getByRole('button', { name: 'Not now' }));
+    fireEvent.click(within(banner).getByRole('button', { name: 'Not Now' }));
     expect(screen.queryByText(/This connection is not encrypted/)).toBeNull();
   });
 
@@ -35,7 +35,7 @@ describe('secure access', () => {
 
   it('offers HTTPS on the System page, and the add-on where it is missing', async () => {
     renderApp('#/settings/system');
-    const card = (await screen.findByText('Secure access (HTTPS)')).closest('section, div.rounded-xl, div')!;
+    const card = (await screen.findByText('Secure Access (HTTPS)')).closest('section, div.rounded-xl, div')!;
     expect(await within(card.parentElement!).findByRole('button', { name: 'Open over HTTPS' })).toBeTruthy();
   });
 
