@@ -1,0 +1,10 @@
+#!/bin/sh
+# netui: a WiFi repeater as WAN2 was created (boot, a WiFi reload, a wake):
+# park it if it does not connect within 30 s, so it does not keep its
+# radio's access points down. See /usr/share/netui/repeater.sh.
+[ "$ACTION" = add ] || exit 0
+. /usr/share/netui/repeater.sh
+[ "$INTERFACE" = "$dev" ] || exit 0
+configured || exit 0
+(check_lost) </dev/null >/dev/null 2>&1 &
+exit 0

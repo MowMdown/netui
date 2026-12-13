@@ -70,16 +70,16 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-ssh ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/netui
-	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh $(1)/usr/share/netui/
+	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh ./files/usr/share/netui/repeater.sh $(1)/usr/share/netui/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
 	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc ./files/usr/share/ucode/netui/bridge.uc ./files/usr/share/ucode/netui/tailscale.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/netui $(1)/lib/upgrade/keep.d/
 	$(INSTALL_DATA) ./files/lib/upgrade/netui.sh $(1)/lib/upgrade/
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
-	$(INSTALL_BIN) ./files/etc/hotplug.d/net/30-netui-usbwan $(1)/etc/hotplug.d/net/
+	$(INSTALL_BIN) ./files/etc/hotplug.d/net/30-netui-usbwan ./files/etc/hotplug.d/net/31-netui-repeater $(1)/etc/hotplug.d/net/
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
-	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/30-netui-standby $(1)/etc/hotplug.d/iface/
+	$(INSTALL_BIN) ./files/etc/hotplug.d/iface/30-netui-standby ./files/etc/hotplug.d/iface/31-netui-repeater $(1)/etc/hotplug.d/iface/
 	# Fork-only files (openwrt/fork/files), kept apart so upstream merges stay clean.
 	$(CP) ./fork/files/. $(1)/
 endef
@@ -107,6 +107,18 @@ if [ -z "$${IPKG_INSTROOT}" ]; then
 	/etc/init.d/rpcd restart
 	uci -q get rpcd.netui >/dev/null || echo "netui: run 'netui-passwd' to create the login, then open http://<router>/netui/"
 fi
+exit 0
+endef
+
+# A WiFi repeater parked because its network was gone gets its client back.
+define Package/netui/prerm
+#!/bin/sh
+[ "$$1" = upgrade ] || [ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -s /var/run/netui-repeater-lost ] || exit 0
+kill "$$(cat /var/run/netui-repeater-search.pid 2>/dev/null)" 2>/dev/null
+phy=$$(cat /var/run/netui-standby 2>/dev/null)
+rm -f /var/run/netui-repeater-lost /var/run/netui-standby /var/run/netui-repeater-search.pid
+[ -n "$$phy" ] && ubus call wpa_supplicant phy_set_state "{\"phy\":\"$$phy\",\"stop\":false}"
 exit 0
 endef
 

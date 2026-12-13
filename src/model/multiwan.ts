@@ -96,11 +96,12 @@ export interface MultiWan {
 }
 
 /** WAN2 right now, standby included. */
-export type Wan2State = 'online' | 'standby' | 'checking' | 'waking' | 'connecting' | 'offline';
+export type Wan2State = 'online' | 'standby' | 'searching' | 'checking' | 'waking' | 'connecting' | 'offline';
 
 export const WAN2_STATE: Record<Wan2State, { label: string; tone: 'ok' | 'warn' | 'neutral' | 'bad' }> = {
   online: { label: 'Online', tone: 'ok' },
   standby: { label: 'Standby', tone: 'neutral' },
+  searching: { label: 'Searching', tone: 'warn' },
   checking: { label: 'Checking', tone: 'warn' },
   waking: { label: 'Waking up', tone: 'warn' },
   connecting: { label: 'Connecting', tone: 'warn' },
@@ -123,9 +124,12 @@ export function wan2State(
   pending: boolean | undefined,
   wan1Online: boolean,
   linkUp?: boolean,
+  /** A repeater whose client is gone while it is not idle on standby: the router parked it, its network not found (netui-repeater). */
+  parked?: boolean,
 ): Wan2State {
   if (online) return 'online';
   if (standbyIdle(m, online, wan1Online, linkUp)) return 'standby';
+  if (parked) return 'searching';
   if (m.standby) return wan1Online ? 'checking' : 'waking';
   return pending ? 'connecting' : 'offline';
 }
