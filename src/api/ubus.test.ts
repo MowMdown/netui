@@ -17,6 +17,8 @@ import {
   read,
   req,
   resetBusy,
+  saveSession,
+  signOut,
   setKeepSignedIn,
 } from './ubus';
 import { createQueryClient } from './queries';
@@ -200,6 +202,63 @@ describe('call', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(listener).toHaveBeenCalledOnce();
     off();
+  });
+
+  /** A router that refuses system.info as "Access denied" once `refuse()` is called, and answers the rest at once. */
+  function slowRefusal() {
+    let refuse!: () => void;
+    const refused = new Promise<void>((r) => (refuse = r));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(init.body as string) as Body;
+        if (body.params[2] !== 'info') return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: [0] }));
+        await refused;
+        return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32002, message: 'Access denied' } }));
+      }),
+    );
+    return refuse;
+  }
+
+  it('reports no expiry for polls answered or started after Sign Out', async () => {
+    seedSession();
+    const refuse = slowRefusal();
+    const listener = vi.fn();
+    const off = onSessionExpired(listener);
+
+    // A poll in flight when the user signs out: the router ends the session at once and refuses it.
+    const late = call('system', 'info');
+    await signOut();
+    refuse();
+    await expect(late).rejects.toBeInstanceOf(SessionExpiredError);
+    // A poll that starts before the page has switched to the sign-in screen.
+    await expect(call('system', 'info')).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(listener).not.toHaveBeenCalled();
+
+    // The next session is watched again.
+    saveSession({ id: SID, username: 'netui', timeoutMs: 300_000, expiresAt: Date.now() + 300_000 });
+    sessionStorage.clear();
+    await expect(call('system', 'info')).rejects.toBeInstanceOf(SessionExpiredError);
+    expect(listener).toHaveBeenCalledOnce();
+    off();
+  });
+
+  it('keeps a new session when a refusal for the old one arrives late', async () => {
+    seedSession();
+    const refuse = slowRefusal();
+    const listener = vi.fn();
+    const off = onSessionExpired(listener);
+
+    const late = call('system', 'info');
+    const fresh = { id: 'b'.repeat(32), username: 'netui', timeoutMs: 300_000, expiresAt: Date.now() + 300_000 };
+    saveSession(fresh);
+    refuse();
+    await expect(late).rejects.toBeInstanceOf(SessionExpiredError);
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(getSession()?.id).toBe(fresh.id);
+    off();
+    sessionStorage.clear();
   });
 
   it('slides the expiry forward on success', async () => {

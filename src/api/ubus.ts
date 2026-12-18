@@ -152,8 +152,11 @@ export function setKeepSignedIn(keep: boolean): void {
 /** Receives an optional explanation to show on the login screen. */
 type ExpiredListener = (notice?: string) => void;
 const expiredListeners = new Set<ExpiredListener>();
+/** From Sign Out until the next session: a call refused or attempted then is no expiry to report. */
+let signedOut = false;
 
 export function saveSession(s: Session): void {
+  signedOut = false;
   sessionStorage.setItem(STORAGE_KEY, JSON.stringify(s));
 }
 
@@ -186,6 +189,7 @@ export function clearSession(): void {
  */
 export async function signOut(): Promise<void> {
   const s = getSession();
+  signedOut = true;
   clearSession();
   if (!s) return;
   try {
@@ -207,8 +211,16 @@ export function expireSession(notice?: string): void {
   for (const l of expiredListeners) l(notice);
 }
 
-function sessionLost(cause: unknown, defer: boolean): SessionExpiredError {
-  if (!defer) expireSession();
+/**
+ * `sent`: the session the refused request went out with. Only that session
+ * can be lost: a poll answered after Sign Out (which ends the session on the
+ * router at once), or after a new sign-in replaced it, must neither show
+ * "session expired" nor drop the new session.
+ */
+function sessionLost(cause: unknown, defer: boolean, sent?: Session): SessionExpiredError {
+  const current = sent && getSession();
+  const stale = signedOut || (!!current && current.id !== sent?.id);
+  if (!defer && !stale) expireSession();
   return new SessionExpiredError({ cause });
 }
 
@@ -219,7 +231,7 @@ function sessionLost(cause: unknown, defer: boolean): SessionExpiredError {
  */
 async function authFailure(s: Session, cause: unknown, defer: boolean, object: string, method: string): Promise<Error> {
   if (s.readOnly && (await sessionAlive(s.id))) return new ReadOnlyError(object, method);
-  return sessionLost(cause, defer);
+  return sessionLost(cause, defer, s);
 }
 
 async function sessionAlive(sid: string): Promise<boolean> {
