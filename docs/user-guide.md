@@ -119,6 +119,11 @@ your router has no HTTPS yet: use **http://192.168.1.1/netui/** and add it
 under **Settings → System → Secure Access**.) Sign in as `netui` with the
 password you just chose.
 
+While a netui page is open you stay signed in. Once nothing is using it (a
+tab in the background, a computer asleep), netui signs you out after 5
+minutes. On your own computer, tick **Keep me signed in** when you sign in to
+make that up to a day; the browser remembers the tick.
+
 ![The dashboard](screenshots/dashboard.png)
 
 The bar on the left (along the bottom on a phone) has the main sections:

@@ -119,6 +119,36 @@ export interface Session {
   readOnly?: boolean;
 }
 
+/**
+ * How long a session may sit unused before rpcd ends it, in seconds. Open
+ * pages poll, so this is the time a tab can spend in the background (polling
+ * stops there) or a computer asleep. rpcd fixes it when the session is made,
+ * so "Keep me signed in" is chosen at sign-in and remembered per browser.
+ * 300 s is rpcd's default.
+ */
+export const SESSION_TIMEOUT_S = 300;
+export const KEEP_SIGNED_IN_TIMEOUT_S = 86_400;
+/** The longest a session can last unused: a handoff link cannot claim more (api/apply.ts). */
+export const MAX_SESSION_TIMEOUT_MS = KEEP_SIGNED_IN_TIMEOUT_S * 1000;
+const KEEP_KEY = 'netui.keepSignedIn';
+
+export function getKeepSignedIn(): boolean {
+  try {
+    return localStorage.getItem(KEEP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setKeepSignedIn(keep: boolean): void {
+  try {
+    if (keep) localStorage.setItem(KEEP_KEY, '1');
+    else localStorage.removeItem(KEEP_KEY);
+  } catch {
+    // Private mode: the choice applies to this sign-in only.
+  }
+}
+
 /** Receives an optional explanation to show on the login screen. */
 type ExpiredListener = (notice?: string) => void;
 const expiredListeners = new Set<ExpiredListener>();
@@ -502,9 +532,10 @@ async function readOnly(sid: string): Promise<boolean> {
   }
 }
 
-export async function login(username: string, password: string): Promise<Session> {
+/** `idleSeconds`: the idle timeout; rpcd's own default (300 s) when omitted. */
+export async function login(username: string, password: string, idleSeconds?: number): Promise<Session> {
   const raw = await post(
-    makeRequest(NULL_SESSION, 'session', 'login', { username, password }),
+    makeRequest(NULL_SESSION, 'session', 'login', { username, password, ...(idleSeconds ? { timeout: idleSeconds } : {}) }),
     DEFAULT_TIMEOUT_MS,
   );
   const r = decode(raw as RpcResponse, 'session', 'login');

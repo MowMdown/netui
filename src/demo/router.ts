@@ -306,7 +306,9 @@ export class DemoRouter {
     if (!user || !str(args.password)) return [UbusStatus.PERMISSION_DENIED];
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
     this.sessions.set(id, { username, readOnly: user.role === 'viewer' });
-    return [0, { ubus_rpc_session: id, timeout: 3600, expires: 3600, acls: {}, data: { username } }];
+    // Demo sessions never expire; answer with the timeout asked for, like rpcd.
+    const timeout = typeof args.timeout === 'number' && args.timeout > 0 ? args.timeout : 3600;
+    return [0, { ubus_rpc_session: id, timeout, expires: timeout, acls: {}, data: { username } }];
   }
 
   /** A session made without the login screen, so visitors land on the dashboard. */

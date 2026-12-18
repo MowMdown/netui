@@ -11,11 +11,13 @@ import {
   batch,
   call,
   getSession,
+  getKeepSignedIn,
   login,
   onSessionExpired,
   read,
   req,
   resetBusy,
+  setKeepSignedIn,
 } from './ubus';
 import { createQueryClient } from './queries';
 
@@ -92,6 +94,26 @@ describe('login', () => {
     expect(s.readOnly).toBe(false);
     expect(getSession()?.id).toBe(SID);
     expect(s.expiresAt).toBeGreaterThan(Date.now() + 298_000);
+  });
+
+  it('asks rpcd for the chosen idle timeout and keeps the session that long', async () => {
+    mockRouter(([, , method, args]) => {
+      if (method === 'access') return [0, { access: true }];
+      expect(args).toEqual({ username: 'netui', password: 'pw', timeout: 3600 });
+      return [0, { ubus_rpc_session: SID, timeout: 3600, expires: 3599 }];
+    });
+    const s = await login('netui', 'pw', 3600);
+    expect(s.timeoutMs).toBe(3_600_000);
+    expect(s.expiresAt).toBeGreaterThan(Date.now() + 3_598_000);
+  });
+
+  it('remembers "Keep me signed in" per browser, off by default', () => {
+    localStorage.removeItem('netui.keepSignedIn');
+    expect(getKeepSignedIn()).toBe(false);
+    setKeepSignedIn(true);
+    expect(getKeepSignedIn()).toBe(true);
+    setKeepSignedIn(false);
+    expect(localStorage.getItem('netui.keepSignedIn')).toBeNull();
   });
 
   it('marks a viewer login read-only', async () => {
