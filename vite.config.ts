@@ -41,6 +41,12 @@ const LAZY =
 // its own chunk, so the entry does not carry ~45 KB of fixtures.
 const DEMO = /src\/demo\/|test\/fixtures\//;
 
+// Tests expect US English dates and numbers ("Nov 14, 2026", "16,293"); the
+// UI itself formats in the browser's locale. Node takes its default locale
+// from the environment at startup, so set it here, before Vitest forks its
+// workers, whatever the machine's locale (issue #23).
+if (process.env.VITEST) process.env.LC_ALL = 'en_US.UTF-8';
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const routerUrl = env.ROUTER_URL || 'http://192.168.1.1';
