@@ -21,6 +21,18 @@ import { readfile, writefile, mkdir, unlink, chmod, popen, lsdir, access, rename
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
+// One call on a connection of its own, closed again. ucode's ubus module
+// (since 2026-10) frees a connection only on disconnect(): without it rpcd
+// keeps one socket per call until ubusd runs out of descriptors.
+function ubus_call(object, method, args) {
+	const u = connect();
+	if (!u)
+		return null;
+	const r = u.call(object, method, args ?? {});
+	u.disconnect();
+	return r;
+}
+
 const REGISTRY = '/etc/netui/devices.json';
 const RUN = '/var/run/netui';
 // Discovery's memory of probed LAN hosts: { ip: { mac, at, agent: info | null } }.
@@ -207,7 +219,7 @@ function own_addresses() {
 // LAN hosts worth probing: DHCP leases plus the LAN's neighbor table. Never
 // the WAN side: that is someone else's network.
 function lan_hosts() {
-	const lan = connect()?.call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
+	const lan = ubus_call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
 	const hosts = {};
 	for (let line in split(readfile('/tmp/dhcp.leases') ?? '', '\n')) {
 		const f = split(line, ' ');
@@ -242,7 +254,7 @@ function ip_num(ip) {
 
 // Test for an address in the LAN's IPv4 subnet (always true if it is unknown).
 function lan_subnet() {
-	const a = connect()?.call('network.interface.lan', 'status')?.['ipv4-address']?.[0];
+	const a = ubus_call('network.interface.lan', 'status')?.['ipv4-address']?.[0];
 	const base = ip_num(a?.address), bits = +(a?.mask ?? 0);
 	if (base == null || bits < 1 || bits > 32)
 		return () => true;
@@ -297,7 +309,7 @@ function candidates(dev, neighbors) {
 	add(lease?.ip);
 	add(dev.ip);
 	if (neighbors) {
-		const lan = connect()?.call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
+		const lan = ubus_call('network.interface.lan', 'status')?.l3_device ?? 'br-lan';
 		for (let line in split(sh(`ip -4 neigh show dev ${shellquote(lan)} 2>/dev/null`), '\n')) {
 			const m = match(line, /^([0-9.]+) .*lladdr ([0-9a-f:]+)/);
 			if (m && m[2] == dev.mac)
@@ -1311,7 +1323,7 @@ const methods = {
 			else {
 				dev.root_password = random_secret(20);
 				// The gateway's LAN address: the default route of an access point that keeps a fixed address.
-				const gw_ip = connect()?.call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
+				const gw_ip = ubus_call('network.interface.lan', 'status')?.['ipv4-address']?.[0]?.address;
 				const args = {
 					gateway: me, gateway_ip: gw_ip, username: dev.username, password: dev.password, root_password: dev.root_password, key: dev.key,
 				};

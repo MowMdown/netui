@@ -43,6 +43,18 @@ import { readfile, writefile, mkdir, unlink, access, popen, lsdir, chmod } from 
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
+// One call on a connection of its own, closed again. ucode's ubus module
+// (since 2026-10) frees a connection only on disconnect(): without it rpcd
+// keeps one socket per call until ubusd runs out of descriptors.
+function ubus_call(object, method, args) {
+	const u = connect();
+	if (!u)
+		return null;
+	const r = u.call(object, method, args ?? {});
+	u.disconnect();
+	return r;
+}
+
 const STATE = '/etc/netui-agent/adopted.json';
 // Monitor-only adoption: what it added and how to take it away (monitor save).
 const MONITOR = '/usr/libexec/netui-agent/monitor';
@@ -263,7 +275,7 @@ function switch_state(sw, mac) {
 const methods = {
 	info: {
 		call: function() {
-			const board = connect()?.call('system', 'board') ?? {};
+			const board = ubus_call('system', 'board') ?? {};
 			const state = adopted();
 			return {
 				agent: AGENT_VERSION,

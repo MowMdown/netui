@@ -4,7 +4,7 @@
 set -e
 SRC=${1:-/src}
 
-mkdir -p /var/run/ubus /var/lock /usr/share/ucode/netui /etc/netui
+mkdir -p /var/run/ubus /var/lock /usr/share/ucode/netui /etc/netui /usr/share/rpcd/ucode
 cp "$SRC"/openwrt/files/usr/share/rpcd/ucode/* /usr/share/rpcd/ucode/
 cp "$SRC"/openwrt/files/usr/share/ucode/netui/* /usr/share/ucode/netui/
 mkdir -p /usr/share/netui

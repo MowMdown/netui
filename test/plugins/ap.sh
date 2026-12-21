@@ -9,7 +9,7 @@ SRC=${1:-/src}
 KEY=k1234567890abcdefghijklmnopqrstuv
 PW=a-long-enough-password
 
-mkdir -p /var/run/ubus /var/lock /usr/share/ucode/netui /usr/libexec/netui-agent /etc/netui-agent
+mkdir -p /var/run/ubus /var/lock /usr/share/ucode/netui /usr/libexec/netui-agent /etc/netui-agent /usr/share/rpcd/ucode
 sed -e 's/@VERSION@/0.0.0-test/' "$SRC"/openwrt/agent/files/usr/share/rpcd/ucode/netui-agent >/usr/share/rpcd/ucode/netui-agent
 cp "$SRC"/openwrt/agent/files/usr/share/rpcd/acl.d/netui-agent.json /usr/share/rpcd/acl.d/
 cp "$SRC"/openwrt/agent/files/usr/libexec/netui-agent/* /usr/libexec/netui-agent/
