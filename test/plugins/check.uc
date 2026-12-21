@@ -498,24 +498,6 @@ if (!readfile('/usr/sbin/tailscale')) {
 else
 	printf('skip  Tailscale sign-in (a real tailscale is installed)\n');
 
-// --- No descriptor left behind ----------------------------------------------
-// Newer ucode frees a ubus connection only on disconnect(): a plugin that
-// connects per call without it leaves rpcd one socket more each time, until
-// ubusd runs out of descriptors (seen on an access point polled for `info`).
-
-function fds() {
-	return length(lsdir(`/proc/${pid}/fd`) ?? []);
-}
-for (let c in [['netui.agent', 'info'], ['netui.agent', 'bridge'], ['netui.services', 'clock'], ['netui.services', 'firewall'],
-	['netui.traffic', 'bridge'], ['netui.traffic', 'connections'], ['netui.devices', 'list']]) {
-	call(c[0], c[1]);
-	const before = fds();
-	for (let i = 0; i < 20; i++)
-		call(c[0], c[1]);
-	const after = fds();
-	check(after <= before, `${c[0]} ${c[1]} keeps no descriptor open`, `${before} -> ${after} after 20 calls`);
-}
-
 // --- rpcd survived all of it -------------------------------------------------
 
 check(rpcd_pid() == pid, 'rpcd never restarted');

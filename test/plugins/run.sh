@@ -20,6 +20,12 @@ ubusd &
 sleep 1
 rpcd &
 sleep 2
+# What rpcd holds before any test, once the calls that open what stays have
+# run (the netlink socket): test/plugins/leaks.uc compares at the end.
+ubus call netui.traffic bridge >/dev/null 2>&1
+ubus call netui.agent bridge >/dev/null 2>&1
+p=$(pidof rpcd)
+printf '{"fds":%d}\n' "$(ls -l /proc/$p/fd | grep -- '->' | grep -cvE '\.uc$|/usr/share/rpcd/ucode/')" >/var/run/netui-leaks.start
 
 status=0
 ucode "$SRC/test/plugins/check.uc" || status=1
@@ -29,4 +35,6 @@ if [ -d /shared ]; then
 	echo
 	ucode "$SRC/test/plugins/relay.uc" || status=1
 fi
+echo
+ucode "$SRC/test/plugins/leaks.uc" "$SRC" || status=1
 exit $status

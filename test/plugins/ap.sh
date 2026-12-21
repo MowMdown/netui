@@ -30,7 +30,9 @@ INIT
 chmod +x /etc/init.d/uhttpd
 
 # What adopting it leaves: the gateway's login and the shared key.
-uci -q batch <<UCI
+adopted() {
+	uci -q delete rpcd.netui_gw || true
+	uci -q batch <<UCI
 set rpcd.netui_gw=login
 set rpcd.netui_gw.username=netui_gw
 set rpcd.netui_gw.password='$(uhttpd -m "$PW")'
@@ -38,7 +40,9 @@ add_list rpcd.netui_gw.read=netui-agent
 add_list rpcd.netui_gw.write=netui-agent
 commit rpcd
 UCI
-printf '{"gateway":"02:4e:55:00:00:fe","username":"netui_gw","key":"%s"}\n' "$KEY" >/etc/netui-agent/adopted.json
+	printf '{"gateway":"02:4e:55:00:00:fe","username":"netui_gw","key":"%s"}\n' "$KEY" >/etc/netui-agent/adopted.json
+}
+adopted
 rm -f /etc/uhttpd.crt /etc/uhttpd.key
 
 # For the gateway's update of netui-agent (it signs in over SSH as root): an
@@ -85,6 +89,16 @@ rpcd &
 sleep 2
 /etc/init.d/uhttpd restart
 
+# rpcd's descriptors, child processes and memory (KiB), for test/plugins/leaks.uc;
+# noted once before any test, after the call that opens what stays.
+held() {
+	p=$(pidof rpcd)
+	echo "$(ls /proc/$p/fd | wc -l) $(grep -lE "^[0-9]+ \(.*\) . $p " /proc/[0-9]*/stat 2>/dev/null | wc -l)" \
+		"$(awk '/VmRSS/ { print $2 }' /proc/$p/status) $(ls -l /proc/$p/fd | grep -- '->' | grep -cvE '\.uc$|/usr/share/rpcd/ucode/')"
+}
+ubus call netui.agent bridge >/dev/null 2>&1
+held | awk '{ printf "{\"fds\":%d,\"children\":%d,\"others\":%d}\n", $1, $2, $4 }' >/shared/held.start
+
 IP=$(ip -4 -o addr show dev eth0 | awk '{print $4}' | cut -d/ -f1 | head -1)
 HEX=$(printf '%02x%02x%02x%02x' $(echo "$IP" | tr . ' '))
 cert() {
@@ -120,6 +134,9 @@ while :; do
 			goodsum) site two ;;
 			# The access point runs an older netui-agent than the site has, again.
 			older) echo 0.0.1-r1 >/etc/netui-agent/version ;;
+			# Adopted again (after the gateway forgot it and released its login).
+			adopted) adopted ;;
+			held) held >/shared/held ;;
 		esac
 		case "$todo" in legacy | stuck | replaced) /etc/init.d/uhttpd restart ;; esac
 		sleep 1
