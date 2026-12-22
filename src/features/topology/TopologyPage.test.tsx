@@ -71,6 +71,30 @@ describe('Topology', () => {
     await waitFor(() => expect(location.hash).toBe('#/settings/wifi'));
   });
 
+  it('gives a radio with nothing on it no column, only a line on the gateway', async () => {
+    const off = wireless();
+    off.radio0!.disabled = '1';
+    resetRouter({ wireless: off });
+    const main = await openTopology();
+    const gateway = await within(main).findByRole('link', { name: 'Gateway dashboard' });
+    await within(gateway).findByText('Radio not in use: 2.4 GHz');
+    expect(within(main).getByRole('link', { name: '5 GHz radio settings' })).toBeTruthy();
+    expect(within(main).queryByRole('link', { name: '2.4 GHz radio settings' })).toBeNull();
+    expect(main.querySelector('[data-node="radio:radio0"]')).toBeNull();
+  });
+
+  it('names every radio on the gateway when none is in use', async () => {
+    const off = wireless();
+    off.radio0!.disabled = '1';
+    off.radio1!.disabled = '1';
+    resetRouter({ wireless: off });
+    const main = await openTopology();
+    await within(main).findByText('Radios not in use: 2.4 GHz, 5 GHz');
+    expect(within(main).queryByRole('link', { name: /radio settings$/ })).toBeNull();
+    // The other branches are still there.
+    expect(main.querySelector('[data-node="wired"]')).toBeTruthy();
+  });
+
   it('shows an access point online through the LAN although its WAN port has no cable', async () => {
     asAccessPoint(router);
     const main = await openTopology();

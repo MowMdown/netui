@@ -34,7 +34,8 @@ import { Dot, LoadError, Page, Pill, Spinner, cx } from '../../components/ui';
 // line or a VPN service, one column per way out, each saying what it carries),
 // the gateway, then a column
 // per branch (the wired ports, each radio, each access point) with its devices
-// listed under it. On a phone the same tree runs down the left edge. The links
+// listed under it. A radio with nothing on it is no branch: the gateway names
+// it in one line. On a phone the same tree runs down the left edge. The links
 // are measured from the laid-out nodes (data-node), so the layout stays plain
 // HTML.
 
@@ -412,6 +413,24 @@ function UplinkNode({
   );
 }
 
+/**
+ * A node on the center line (wide screens) with its label beside it. The label
+ * is part of the layout, so one that wraps makes room for itself instead of
+ * running out of the top of the page; the spacer, as wide as the label, keeps
+ * the node centered.
+ */
+function Trunk({ href, label, bead, children }: { href: string; label: string; bead: ComponentChildren; children: ComponentChildren }) {
+  return (
+    <div class="flex items-center gap-3 self-start md:self-center">
+      <span class="hidden w-64 shrink-0 md:block" aria-hidden="true" />
+      <Link href={href} aria-label={label} class="group flex min-w-0 items-center gap-3">
+        {bead}
+        <span class="min-w-0 md:w-64 md:shrink-0">{children}</span>
+      </Link>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // The links, measured from the nodes once they are laid out.
 
@@ -564,6 +583,9 @@ export function TopologyPage() {
     return out;
   }, [aps.data, bridge.data]);
   const { internet, gateway } = topo;
+  // A radio with nothing on it gets no column: a line on the gateway names it.
+  const radios = topo.radios.filter((r) => !r.idle);
+  const idleRadios = topo.radios.filter((r) => r.idle);
 
   const box = useRef<HTMLDivElement>(null);
   const wires = useWires(
@@ -575,7 +597,7 @@ export function TopologyPage() {
           ...(wan2 ? [{ from: 'wan2', to: 'gateway', up: wan2.online, busy: wan2.online, color: 'var(--accent)' }] : []),
           ...(vpn ? [{ from: 'vpn', to: 'gateway', up: vpn.connected, busy: vpn.connected, color: 'var(--accent)' }] : []),
           { from: 'gateway', to: 'wired', up: true, busy: wiredCount > 0, color: 'var(--live)' },
-          ...topo.radios.map((r) => ({
+          ...radios.map((r) => ({
             from: 'gateway',
             to: `radio:${r.section}`,
             up: r.enabled,
@@ -663,33 +685,32 @@ export function TopologyPage() {
                   </div>
                 ) : (
                   /* On wide screens the nodes stand on the center line, their labels beside them. */
-                  <Link
+                  <Trunk
                     href="/settings/internet"
-                    aria-label="Internet settings"
-                    class="group relative flex items-center gap-3 self-start md:self-center"
+                    label="Internet settings"
+                    bead={<Bead node="internet" icon={<IconGlobe size={22} />} tone={internet.online ? 'up' : 'down'} live size="lg" />}
                   >
-                    <Bead node="internet" icon={<IconGlobe size={22} />} tone={internet.online ? 'up' : 'down'} live size="lg" />
-                    <span class="min-w-0 md:absolute md:top-1/2 md:left-full md:ml-3 md:w-64 md:-translate-y-1/2">
-                      <span class="block font-semibold group-hover:text-accent">Internet</span>
-                      <span class={cx('inline-flex items-center gap-1.5 text-xs font-medium', internet.online ? 'text-ok' : 'text-bad')}>
-                        <Dot tone={internet.online ? 'ok' : 'bad'} pulse={internet.online} />
-                        <span>{internet.online ? 'Online' : 'Offline'}</span>
-                      </span>
-                      <span class="block text-xs break-words text-muted">{internetLine}</span>
+                    <span class="block font-semibold group-hover:text-accent">Internet</span>
+                    <span class={cx('inline-flex items-center gap-1.5 text-xs font-medium', internet.online ? 'text-ok' : 'text-bad')}>
+                      <Dot tone={internet.online ? 'ok' : 'bad'} pulse={internet.online} />
+                      <span>{internet.online ? 'Online' : 'Offline'}</span>
                     </span>
-                  </Link>
+                    <span class="block text-xs break-words text-muted">{internetLine}</span>
+                  </Trunk>
                 )}
 
-                <Link href="/" aria-label="Gateway dashboard" class="group relative flex items-center gap-3 self-start md:self-center">
-                  <Bead node="gateway" icon={<IconRouter size={24} />} tone="up" main size="lg" />
-                  <span class="min-w-0 md:absolute md:top-1/2 md:left-full md:ml-3 md:w-64 md:-translate-y-1/2">
-                    <span class="block font-semibold group-hover:text-accent">{gateway.name ?? 'Gateway'}</span>
-                    <span class="block text-xs text-muted">
-                      {[gateway.model, gateway.firmware && `OpenWrt ${gateway.firmware}`].filter(Boolean).join(' · ')}
-                    </span>
-                    {gateway.uptime != null && <span class="block text-xs text-muted">Up {formatDuration(gateway.uptime)}</span>}
+                <Trunk href="/" label="Gateway dashboard" bead={<Bead node="gateway" icon={<IconRouter size={24} />} tone="up" main size="lg" />}>
+                  <span class="block font-semibold group-hover:text-accent">{gateway.name ?? 'Gateway'}</span>
+                  <span class="block text-xs text-muted">
+                    {[gateway.model, gateway.firmware && `OpenWrt ${gateway.firmware}`].filter(Boolean).join(' · ')}
                   </span>
-                </Link>
+                  {gateway.uptime != null && <span class="block text-xs text-muted">Up {formatDuration(gateway.uptime)}</span>}
+                  {idleRadios.length > 0 && (
+                    <span class="block text-xs text-faint">
+                      {idleRadios.length === 1 ? 'Radio' : 'Radios'} not in use: {idleRadios.map((r) => r.band).join(', ')}
+                    </span>
+                  )}
+                </Trunk>
 
                 <div class="flex flex-col gap-5 pl-6 sm:pl-12 md:flex-row md:items-start md:justify-center md:gap-8 md:pl-0">
                   <Lane
@@ -709,7 +730,7 @@ export function TopologyPage() {
                       <WiredPorts ports={topo.ports} wired={wiredClients} apOnPort={apOnPort} />
                     )}
                   </Lane>
-                  {topo.radios.map((r) => (
+                  {radios.map((r) => (
                     <RadioLane key={r.section} r={r} />
                   ))}
                   {apList.map(({ d, clients: cs }) => (
