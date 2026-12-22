@@ -800,6 +800,17 @@ and the main router then loses its connection to that access point; the
 firmware update reminds you. If it happened anyway, **Update netui-agent**
 still works: it does not need that connection.
 
+The main router signs in to an access point with an SSH key of its own, which
+the access point keeps among the keys allowed to sign in as root (one line,
+marked `netui-gateway`). So updating also works if you turned off signing in
+with a password on the access point. An access point's page says whether it
+has the key, under **Settings**. One with a current netui-agent gets it by
+itself; an older one gets it the first time you update it. Only if you turned
+password sign-in off on an access point that still runs an older netui-agent
+(before 0.7.3) do you have to help once: **Show Key** on its page gives you
+the line to add there (in LuCI under **System → Administration → SSH-Keys**).
+Forgetting an access point takes the key out again.
+
 **Backups.** **Settings → System → Backup → Download** saves every setting in
 one file. Do this before big changes, and keep the file somewhere safe: it
 contains your WiFi passwords. **Restore…** puts a backup back; the router

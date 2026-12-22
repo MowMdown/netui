@@ -547,6 +547,12 @@ export interface ManagedDevice {
    * (no sync, no settings, no restart; its login there is read-only). Absent from older gateways.
    */
   monitor?: boolean;
+  /**
+   * It has the gateway's SSH key among root's authorized keys: updating
+   * netui-agent signs in with that, also where signing in with a password is
+   * off. Absent from gateways before 0.7.3.
+   */
+  ssh_key?: boolean;
   /** The gateway's job that installs the newest netui-agent on it (netui.devices update); absent when none ran since the gateway started. */
   update?: AgentUpdate;
 }
@@ -618,6 +624,11 @@ export interface SyncOutcome extends DevicePluginError {
 
 export interface SyncResult {
   devices: Record<string, SyncOutcome>;
+}
+
+/** `netui.devices ssh_key`: the gateway's SSH public key for one access point, as a line for its authorized keys. */
+export interface GatewaySshKey extends DevicePluginError {
+  key?: string;
 }
 
 export interface DeviceCredentials extends DevicePluginError {

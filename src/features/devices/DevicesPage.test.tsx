@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/preact';
 import { resetRouter, router } from '../../../test/fakeRouter';
 import { recorded, seedDevices } from '../../../test/fakeReads/devices';
@@ -569,6 +569,66 @@ describe('access point ports in the drawer', () => {
   });
 });
 
+describe("the gateway's SSH key on an access point", () => {
+  // Its part of the panel loads on demand: here it is there at once, so "says
+  // nothing" below is not just "has not loaded yet".
+  beforeAll(async () => {
+    await import('./SshKey');
+  });
+
+  const open = async (device: typeof recorded.device) => {
+    seedDevices(router, { managed: [device] });
+    renderApp(`#/devices/${device.mac}`);
+    return screen.findByRole('complementary', { name: 'Office AP' });
+  };
+
+  it('says so when the access point has it', async () => {
+    const drawer = await open({ ...recorded.device, ssh_key: true });
+    expect(await within(drawer).findByText(/updates netui-agent on it with its own SSH key, also when signing in with a password is off/)).toBeTruthy();
+    expect(within(drawer).queryByRole('button', { name: 'Show Key' })).toBeNull();
+    expect(calls('ssh_key')).toEqual([]);
+  });
+
+  it('shows the key to add by hand to one whose older netui-agent cannot take it', async () => {
+    // As recorded the access point runs 0.2.0-dev.
+    const drawer = await open({ ...recorded.device, ssh_key: false });
+    expect(await within(drawer).findByText(/If signing in with a password is off there, add the key by hand/)).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Show Key' }));
+    const key = (await within(drawer).findByRole('textbox', { name: "This router's SSH key" })) as HTMLTextAreaElement;
+    expect(key.value).toMatch(/^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43} netui-gateway$/);
+    expect(key.readOnly).toBe(true);
+    expect(drawer.textContent).toContain('/etc/dropbear/authorized_keys on Office AP');
+    expect(calls('ssh_key')).toEqual([{ mac: recorded.device.mac }]);
+  });
+
+  it('says a current netui-agent gets it by itself', async () => {
+    const drawer = await open({ ...recorded.device, agent: '99.0.0-r1', ssh_key: false });
+    expect(await within(drawer).findByText(/netui adds it the next time it connects to it/)).toBeTruthy();
+  });
+
+  it('says nothing on a gateway without one, or for a monitored access point', async () => {
+    const drawer = await open(recorded.device);
+    await within(drawer).findByRole('button', { name: 'Show SSH Password' });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(drawer.textContent).not.toMatch(/SSH key/);
+    expect(within(drawer).queryByRole('button', { name: 'Show Key' })).toBeNull();
+  });
+
+  it('is not offered to a monitored access point', async () => {
+    const drawer = await open({ ...recorded.device, monitor: true, ssh_key: false });
+    await within(drawer).findByText(/Monitored only/);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(within(drawer).queryByRole('button', { name: 'Show Key' })).toBeNull();
+  });
+
+  it('is not handed to a read-only login', async () => {
+    seedDevices(router, { managed: [{ ...recorded.device, ssh_key: false }] });
+    renderApp(`#/devices/${recorded.device.mac}`, undefined, { readOnly: true });
+    const drawer = await screen.findByRole('complementary', { name: 'Office AP' });
+    expect(((await within(drawer).findByRole('button', { name: 'Show Key' })) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('an older netui-agent', () => {
   // As recorded the access point runs 0.2.0-dev, older than any netui since.
   const banner = () => screen.findByText(/runs an older netui-agent than this router's netui/);
@@ -582,7 +642,7 @@ describe('an older netui-agent', () => {
     expect(note.textContent).toContain('update it before this router’s firmware');
     fireEvent.click(within(note).getByRole('button', { name: 'Update netui-agent' }));
     const dialog = await screen.findByRole('dialog', { name: 'Update netui-agent on Office AP?' });
-    expect(dialog.textContent).toContain('over SSH with the root password netui set there');
+    expect(dialog.textContent).toContain('over SSH with its own SSH key (or, where it does not have that yet, the root password netui set there)');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(calls('update')).toEqual([{ mac: recorded.device.mac }]));
     expect(await screen.findByText(/Updating netui-agent on Office AP/)).toBeTruthy();

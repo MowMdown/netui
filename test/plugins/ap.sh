@@ -51,13 +51,17 @@ rm -f /etc/uhttpd.crt /etc/uhttpd.key
 # was given instead of installing it.
 mkdir -p /etc/dropbear /www/dl
 printf 'ap-root-password\nap-root-password\n' | passwd root >/dev/null 2>&1
+# sshd [options]: the SSH server, started again with the host key it has.
 sshd() {
 	[ -f /var/run/dropbear.pid ] && kill "$(cat /var/run/dropbear.pid)" 2>/dev/null
+	sleep 1
+	dropbear -p 22 "$@" -r /etc/dropbear/dropbear_ed25519_host_key -P /var/run/dropbear.pid
+}
+rekey() {
 	rm -f /etc/dropbear/dropbear_ed25519_host_key
 	dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >/dev/null 2>&1
-	sleep 1
-	dropbear -p 22 -r /etc/dropbear/dropbear_ed25519_host_key -P /var/run/dropbear.pid
 }
+rekey
 sshd
 site() {
 	echo "netui-agent, as far as this test goes: $1" >/www/dl/netui-agent.apk
@@ -128,7 +132,25 @@ while :; do
 				cert -addext "subjectAltName=DNS:$IP" -addext "subjectAltName=DNS:0x$HEX"
 				;;
 			# Another SSH host key than the gateway kept.
-			rekey) sshd ;;
+			rekey) rekey; sshd ;;
+			# Signing in with a password is off (dropbear's PasswordAuth and
+			# RootPasswordAuth 'off'), and on again.
+			nopw) sshd -s -g ;;
+			pw) sshd ;;
+			# Someone's own key among root's authorized keys.
+			userkey) echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHNvbWVvbmVzLW93bi1rZXktb24tdGhlLWFwLTAwMDAw someone@laptop' >>/etc/dropbear/authorized_keys ;;
+			# The gateway's key is gone from them (someone removed the line).
+			nokey) /usr/libexec/netui-agent/gateway-key remove ;;
+			# Its netui-agent seals the SSH host keys it names with something
+			# else than its key (as anyone answering in its place would), and
+			# is itself again. rpcd loads the plugin again on SIGHUP.
+			badseal) sed -i "s/seal('netui-hostkeys'/seal('netui-hostkeyz'/" /usr/share/rpcd/ucode/netui-agent; kill -HUP "$(pidof rpcd)"; sleep 2 ;;
+			goodseal) sed -i "s/seal('netui-hostkeyz'/seal('netui-hostkeys'/" /usr/share/rpcd/ucode/netui-agent; kill -HUP "$(pidof rpcd)"; sleep 2 ;;
+			# What root's authorized keys and the SSH host keys are now.
+			keys)
+				cat /etc/dropbear/authorized_keys >/shared/keys 2>/dev/null || : >/shared/keys
+				/usr/libexec/netui-agent/gateway-key hostkeys >/shared/hostkeys
+				;;
 			# A download site whose package is not the one its checksums name.
 			badsum) echo more >>/www/dl/netui-agent.apk; echo more >>/www/dl/netui-agent.ipk ;;
 			goodsum) site two ;;

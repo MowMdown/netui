@@ -116,6 +116,8 @@ function call(object, method, args) {
 const AP = '02:4e:55:00:00:03';
 const NOBODY = '02:4e:55:00:00:99';
 const KEY = 'k1234567890abcdefghijklmnopqrstuv';
+// (Letters and digits only: what netui-agent takes for a nonce.)
+const NONCE = 'n0nceForTheLeakTest0123456789';
 const AK = '/etc/dropbear/authorized_keys';
 const K1 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGx0Zm9vYmFyYmF6cXV4 leak@test';
 const USER = 'netui_leak';
@@ -157,12 +159,27 @@ plan('netui.agent info', 10, () => call('netui.agent', 'info'));
 plan('netui.agent ports', 10, () => { adopted(); call('netui.agent', 'ports'); });
 plan('netui.agent bridge', 10, () => call('netui.agent', 'bridge'));
 plan('netui.agent backup', 10, () => call('netui.agent', 'backup'));
-plan('netui.agent prove', 10, () => { adopted(); call('netui.agent', 'prove', { nonce: 'n0nce-for-the-leak-test-0123456789' }); });
-plan('netui.agent cert', 10, () => { adopted(); call('netui.agent', 'cert', { nonce: 'n0nce-for-the-leak-test-0123456789' }); });
+plan('netui.agent prove', 10, () => { adopted(); call('netui.agent', 'prove', { nonce: NONCE }); });
+plan('netui.agent cert', 10, () => { adopted(); call('netui.agent', 'cert', { nonce: NONCE }); });
 plan('netui.agent set_key', 10, () => {
 	adopted({});
 	call('netui.agent', 'set_key', { key: KEY });
 	call('netui.agent', 'set_key', { key: KEY });
+});
+// One the access point's key seals, and one it does not.
+const G1 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdhdGV3YXkta2V5LW9uZS1mb3ItdGhlLWNoZWNrcy0x';
+const sha = (text) => {
+	writefile('/tmp/netui-leaks.hash', text);
+	const out = substr(sh('sha256sum </tmp/netui-leaks.hash'), 0, 64);
+	unlink('/tmp/netui-leaks.hash');
+	return out;
+};
+const SEALED = sha(`netui-ssh:${KEY}:${sha(`netui-ssh:${KEY}:${NONCE}:${G1}`)}`);
+plan('netui.agent ssh_key', 10, () => {
+	adopted();
+	mkdir('/etc/dropbear', 0o700);
+	call('netui.agent', 'ssh_key', { key: G1, nonce: NONCE, tag: SEALED });
+	call('netui.agent', 'ssh_key', { key: G1, nonce: NONCE, tag: 'not it' });
 });
 plan('netui.agent release', 10, () => { adopted(); call('netui.agent', 'release'); });
 plan('netui.agent adopt (refused)', 10, () => call('netui.agent', 'adopt', { gateway: 'gw', username: 'BAD NAME', password: 'short' }));
@@ -204,6 +221,7 @@ plan('netui.devices batch', AP_IP ? 5 : 10, () => {
 });
 plan('netui.devices sync', 3, () => { registry(); call('netui.devices', 'sync', { mac: target }); });
 plan('netui.devices rename', 10, () => { registry(); call('netui.devices', 'rename', { mac: target, name: 'Test AP' }); });
+plan('netui.devices ssh_key', 10, () => { registry(); call('netui.devices', 'ssh_key', { mac: target }); call('netui.devices', 'ssh_key', { mac: NOBODY }); });
 plan('netui.devices credentials', 10, () => { registry(); call('netui.devices', 'credentials', { mac: target }); });
 plan('netui.devices update', 3, () => {
 	registry();

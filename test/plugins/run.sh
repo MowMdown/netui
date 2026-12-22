@@ -16,6 +16,12 @@ cp "$SRC"/openwrt/agent/files/usr/share/rpcd/acl.d/netui-agent.json /usr/share/r
 mkdir -p /usr/libexec/netui-agent
 cp "$SRC"/openwrt/agent/files/usr/libexec/netui-agent/* /usr/libexec/netui-agent/
 
+# An SSH server, as every router has one: netui-agent gives the gateway's SSH
+# key only to a router where dropbear is what answers SSH (check.uc).
+mkdir -p /etc/dropbear
+[ -f /etc/dropbear/dropbear_ed25519_host_key ] || dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >/dev/null 2>&1
+dropbear -p 127.0.0.1:2299 -r /etc/dropbear/dropbear_ed25519_host_key -P /var/run/netui-test-dropbear.pid
+
 ubusd &
 sleep 1
 rpcd &
@@ -28,7 +34,7 @@ p=$(pidof rpcd)
 printf '{"fds":%d}\n' "$(ls -l /proc/$p/fd | grep -- '->' | grep -cvE '\.uc$|/usr/share/rpcd/ucode/')" >/var/run/netui-leaks.start
 
 status=0
-ucode "$SRC/test/plugins/check.uc" || status=1
+ucode "$SRC/test/plugins/check.uc" "$SRC" || status=1
 # With an access point to relay to (scripts/test-plugins.sh starts one in a
 # second container, test/plugins/ap.sh).
 if [ -d /shared ]; then
