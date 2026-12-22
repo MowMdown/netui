@@ -19,9 +19,11 @@
 //   it again. Switching off therefore changes nothing in its config.
 
 import type { UciConfig, UciValue } from '../api/types';
-import { diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
-import { dnsmasqSection } from './dns';
+import { sectionsOfType, str, type UciOp } from '../api/uci';
+import { dohActive, dohDhcpCleanOps, PORT } from './dohDnsmasq';
 import { forceZones, packageForceOps, wantsForce } from './contentFilter';
+
+export { dohDhcpCleanOps } from './dohDnsmasq';
 
 export interface DohProvider {
   id: string;
@@ -66,7 +68,6 @@ export const DOH_PROVIDERS: DohProvider[] = [
 
 /** Bootstrap for a custom URL: two well-known public resolvers. */
 const CUSTOM_BOOTSTRAP = '1.1.1.1,8.8.8.8';
-const PORT = '5053';
 
 export interface Doh {
   /** Running: dnsmasq points at the proxy. */
@@ -82,7 +83,7 @@ export interface Doh {
 /** `filtered`: some network has Content Filtering (force DNS is then the user's wish, not the state). */
 export function normalizeDoh(cfg: UciConfig, dhcp: UciConfig | undefined, filtered = false): Doh {
   return {
-    active: list(dhcp && dnsmasqSection(dhcp)?.doh_server).length > 0,
+    active: dohActive(dhcp),
     urls: sectionsOfType(cfg, 'https-dns-proxy')
       .map((s) => str(s.resolver_url))
       .filter((u): u is string => !!u),
@@ -124,39 +125,6 @@ export function validateDoh(d: DohDraft): Partial<Record<keyof DohDraft, string>
 }
 
 const urlOf = (d: DohDraft) => DOH_PROVIDERS.find((p) => p.id === d.provider)?.url ?? d.customUrl.trim();
-
-/** Domains the proxy answers itself so browsers keep using the router's DNS (force_dns). */
-const CANARIES = ['/mask.icloud.com/', '/mask-h2.icloud.com/', '/use-application-dns.net/'];
-
-/**
- * Ops that return dnsmasq's section to its state before the proxy: the
- * user's servers (current and backed up) without the proxy's own entries,
- * noresolv as backed up, and none of the proxy's bookkeeping options.
- */
-export function dohDhcpCleanOps(dhcp: UciConfig, cfg: UciConfig): UciOp[] {
-  const s = dnsmasqSection(dhcp);
-  if (!s) return [];
-  const doh = list(s.doh_server);
-  const ports = new Set([
-    PORT,
-    '5054',
-    ...sectionsOfType(cfg, 'https-dns-proxy').map((x) => str(x.listen_port)),
-    ...doh.map((v) => v.split('#')[1]),
-  ]);
-  const own = (v: string) => {
-    const m = /^(?:127\.0\.0\.1|::1)#(\d+)$/.exec(v);
-    return doh.includes(v) || CANARIES.includes(v) || (!!m && ports.has(m[1]));
-  };
-  const servers = [...new Set([...list(s.server), ...list(s.doh_backup_server)])].filter((v) => v && !own(v));
-  const nr = str(s.doh_backup_noresolv);
-  return diffSection('dhcp', s['.name'], s, {
-    server: servers,
-    noresolv: nr === undefined ? str(s.noresolv) : nr === '-1' ? '' : nr,
-    doh_server: [],
-    doh_backup_server: [],
-    doh_backup_noresolv: '',
-  });
-}
 
 /**
  * Config ops for a draft. Switching off only cleans up dnsmasq's section (the

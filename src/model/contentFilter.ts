@@ -36,7 +36,8 @@
 
 import type { UciConfig, UciSection, UciValue } from '../api/types';
 import { bool, diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
-import { dnsmasqSection, findDhcpOption, setDhcpOption } from './dns';
+import { findDhcpOption, setDhcpOption } from './dns';
+import { dohActive, dohDhcpCleanOps } from './dohDnsmasq';
 import { isTunnelNetwork, networkLabel, type Subnet } from './network';
 import { inSubnet, parseCidr } from '../lib/ip';
 import { policyMatrix, zoneList, zoneOfNetwork } from './policy';
@@ -207,8 +208,7 @@ function forcing(zone: string | undefined, s: DnsForcers | undefined, dhcp: UciC
     if (forceZones('adblock-fast', a).includes(zone)) out.push({ name: 'ad blocking', ops: off('adblock-fast') });
   }
   const d = s.doh?.config;
-  // Running: dnsmasq points at the proxy (as model/doh.ts reads it; not imported, to keep it out of this page).
-  if (d && bool(d.force_dns, true) && list(dnsmasqSection(dhcp)?.doh_server).length > 0) {
+  if (d && bool(d.force_dns, true) && dohActive(dhcp)) {
     if (forceZones('https-dns-proxy', d).includes(zone)) out.push({ name: 'DNS over HTTPS', ops: off('https-dns-proxy') });
   }
   return out;
@@ -326,5 +326,10 @@ export function filterOps(
   // The last filter gone: what netui turned off for the filters comes back.
   const others = sectionsOfType(ctx.fw, 'rule').some((r) => (str(r.name) ?? '').startsWith(FILTER_PREFIX) && !f.rules.includes(r['.name']));
   if (level === 'none' && !others) ops.push(...restoreForcing(ctx.forcers));
+  // Any change to the proxy's config makes procd restart it while it runs, and
+  // a restart backs up dnsmasq's servers again: put them back as before the
+  // proxy in the same apply, as the DNS over HTTPS card does (model/doh.ts).
+  const doh = ctx.forcers?.doh;
+  if (doh && dohActive(ctx.dhcp) && ops.some((o) => o.config === 'https-dns-proxy')) ops.push(...dohDhcpCleanOps(ctx.dhcp, doh));
   return ops;
 }
