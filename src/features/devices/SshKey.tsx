@@ -9,10 +9,10 @@ import { IconCopy } from '../../components/icons';
 /**
  * This router's SSH key for a managed access point (one for each): it signs
  * in with it to update netui-agent, so that works where signing in with a
- * password is off.
- * A current netui-agent takes the key from the gateway by itself; for one
- * that cannot (older, and passwords off), the line to add by hand. Loaded on
- * demand. Renders nothing for a gateway that has no such key (before 0.7.3).
+ * password is off. A current netui-agent takes the key from the gateway by
+ * itself; for one that cannot (older, and passwords off), the line to add by
+ * hand. Loaded on demand. Renders nothing for a gateway that has no such key
+ * (before 0.7.3).
  */
 export function SshKey({ device }: { device: ManagedDevice }) {
   const readOnly = !!getSession()?.readOnly;
@@ -27,9 +27,19 @@ export function SshKey({ device }: { device: ManagedDevice }) {
         This router updates netui-agent on it with its own SSH key, also when signing in with a password is off there.
       </p>
     );
+  // Its SSH server is not one the key works with: adding it by hand would not help either.
+  if (device.ssh_no === 'no ssh')
+    return (
+      <p class="py-2.5 text-muted">
+        It cannot take this router's SSH key: dropbear is not its SSH server, or cannot use this kind of key. Updating
+        netui-agent signs in with the root password netui set.
+      </p>
+    );
 
-  // A current agent gets the key the next time the gateway logs in to it.
-  const soon = device.online && olderAgents([device], AGENT_SSH).length === 0;
+  // Adopted before access points got a key at adoption: nothing to check the gateway's request with.
+  const legacy = device.ssh_no === 'no key' || device.verified === false;
+  // A current agent gets the key the next time the gateway talks to it.
+  const soon = !legacy && device.online && olderAgents([device], AGENT_SSH).length === 0;
   const show = async () => {
     setError(null);
     try {
@@ -38,14 +48,18 @@ export function SshKey({ device }: { device: ManagedDevice }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   };
+  // Only a page open over HTTPS may write to the clipboard.
+  const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
 
   return (
     <div class="py-2.5">
       <div class="flex items-center justify-between gap-4">
         <p class="text-muted">
-          {soon
-            ? "It does not have this router's SSH key yet. netui adds it the next time it connects to it."
-            : "It does not have this router's SSH key yet: updating netui-agent signs in with the root password netui set, and adds the key. If signing in with a password is off there, add the key by hand."}
+          {legacy
+            ? "It does not have this router's SSH key, and cannot take it over the network: it was adopted by an older netui. Forget it and adopt it again for that. Until then updating netui-agent signs in with the root password netui set; if signing in with a password is off there, add the key by hand."
+            : soon
+              ? "It does not have this router's SSH key yet. netui adds it the next time it connects to it."
+              : "It does not have this router's SSH key yet: updating netui-agent signs in with the root password netui set, and adds the key. If signing in with a password is off there, add the key by hand."}
         </p>
         {!line && (
           <Button disabled={readOnly} onClick={() => void show()}>
@@ -75,9 +89,13 @@ export function SshKey({ device }: { device: ManagedDevice }) {
             value={line}
             onFocus={(e) => e.currentTarget.select()}
           />
-          <Button onClick={() => void navigator.clipboard?.writeText(line).then(() => setCopied(true))}>
-            <IconCopy size={14} /> {copied ? 'Copied' : 'Copy'}
-          </Button>
+          {clipboard ? (
+            <Button onClick={() => void clipboard.writeText(line).then(() => setCopied(true))}>
+              <IconCopy size={14} /> {copied ? 'Copied' : 'Copy'}
+            </Button>
+          ) : (
+            <p class="text-xs text-muted">Click the key to select all of it, then copy it.</p>
+          )}
         </div>
       )}
     </div>

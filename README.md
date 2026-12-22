@@ -244,9 +244,9 @@ On the gateway, open **Devices**: the router appears under *Ready to adopt*
 lease renews; **Scan Again** checks now). Click **Adopt**, name it, and give
 its current root password (empty on a fresh install). netui then gives it a
 dedicated login and a new random root password (shown on its details page),
-adds an SSH key of the gateway's to root's authorized keys there (one line
-marked `netui-gateway`, for updating netui-agent), and copies the gateway's
-WiFi networks to it. From then on every WiFi change
+and copies the gateway's WiFi networks to it. With netui-agent 0.7.3 and later
+it also adds an SSH key of the gateway's to root's authorized keys there (one
+line marked `netui-gateway`, for updating netui-agent). From then on every WiFi change
 on the gateway is copied to all access points.
 
 To find an access point at the same address every time, use **Keep this
@@ -464,11 +464,15 @@ like the one `netui-passwd` creates.
   in with an SSH key of its own (Ed25519, one for each access point, made on
   the gateway and kept in `/etc/netui/ssh` for root only), so this also works
   where signing in with a password is off on the access point. The access
-  point (netui-agent 0.7.3 and later, with dropbear as its SSH server) takes
-  the public half over the relay, as one line marked `netui-gateway` in
+  point (netui-agent 0.7.3 and later, with dropbear as its SSH server, built
+  with Ed25519 as all but the smallest images are) takes the public half over
+  the relay, as one line marked `netui-gateway` in
   `/etc/dropbear/authorized_keys`; the request carries a seal made with the
   key the access point got at adoption, so a session of the gateway's login
-  alone cannot plant an SSH key there. In its answer, sealed the same way, the
+  alone cannot plant an SSH key there. (An access point adopted before netui
+  0.4.1 got its key later, through that login: with netui-agent 0.7.3 such a
+  key no longer counts for this, and the access point's page says to adopt it
+  again.) In its answer, sealed the same way, the
   access point names its SSH host keys, and the gateway signs in only to a
   device that has one of them. Forgetting the access point, putting back its
   settings or removing netui-agent takes the line out again, and forgetting

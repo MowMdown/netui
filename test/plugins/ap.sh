@@ -137,6 +137,8 @@ while :; do
 			# RootPasswordAuth 'off'), and on again.
 			nopw) sshd -s -g ;;
 			pw) sshd ;;
+			# No SSH server runs (until `pw` starts it again).
+			nosshd) kill "$(cat /var/run/dropbear.pid)" 2>/dev/null; rm -f /var/run/dropbear.pid ;;
 			# Someone's own key among root's authorized keys.
 			userkey) echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHNvbWVvbmVzLW93bi1rZXktb24tdGhlLWFwLTAwMDAw someone@laptop' >>/etc/dropbear/authorized_keys ;;
 			# The gateway's key is gone from them (someone removed the line).

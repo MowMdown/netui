@@ -354,6 +354,9 @@ if (readfile(TEST_SSHD)) {
 	check(ssh_key(G1)?.error == 'no ssh' && readfile(AK) == MINE, 'nor where dropbear is not what answers SSH', readfile(AK));
 	// Someone else's process by that name, with a host key of its own choosing, is not it.
 	system('cp /usr/sbin/dropbear /tmp/dropbear; dropbearkey -t ed25519 -f /tmp/netui-check.hostkey >/dev/null 2>&1; /tmp/dropbear -p 127.0.0.1:2298 -r /tmp/netui-check.hostkey -P /tmp/netui-check-dropbear.pid; sleep 1');
+	const impostor = trim(readfile('/tmp/netui-check-dropbear.pid') ?? '');
+	check(length(impostor) && index(sh('pidof dropbear'), impostor) >= 0 && sh(`readlink /proc/${impostor}/exe`) == '/tmp/dropbear',
+		'(another program runs under the name dropbear, with a host key of its own)', sh('pidof dropbear'));
 	check(ssh_key(G1)?.error == 'no ssh' && system(`${GK} hostkeys >/dev/null`) == 3, 'and another program that calls itself dropbear does not count');
 	system('kill $(cat /tmp/netui-check-dropbear.pid); rm -f /tmp/dropbear /tmp/netui-check.hostkey /tmp/netui-check-dropbear.pid');
 	system(`dropbear -p 127.0.0.1:2299 -r /etc/dropbear/dropbear_ed25519_host_key -P ${TEST_SSHD}; sleep 1`);
@@ -388,6 +391,10 @@ check(system(`${GK} remove`) == 0 && readfile(AK) == null, 'a file that held not
 check(system(`${GK} remove`) == 0 && readfile(AK) == null, 'and removing it twice is fine');
 check(system(`${GK} set '${K2}'`) == 2 && system(`${GK} set '${G1} x'`) == 2 && system(`${GK} set`) == 2 && readfile(AK) == null, 'gateway-key set takes a bare Ed25519 key only');
 check(system(`${GK} set '${G1}'`) == 0 && readfile(AK) == `${G1} netui-gateway\n` && mode(AK) == '-rw-------', 'and makes the file where there was none');
+// A line someone added by hand, with what an editor on another system leaves at its end.
+writefile(AK, `${MINE}${G1} netui-gateway\r\n`);
+check(system(`${GK} set '${G2}'`) == 0 && readfile(AK) == `${MINE}${G2} netui-gateway\n`, "the gateway's line is known with a carriage return after it too", readfile(AK));
+writefile(AK, `${G1} netui-gateway\n`);
 
 // A file that could not be written out whole (a full disk) never replaces
 // the keys someone signs in with: here a grep that writes one line and stops.
@@ -399,6 +406,10 @@ check(system(`PATH=/tmp/netui-shim:$PATH ${GK} set '${G2}'`) == 1 && readfile(AK
 	'a key file that was not written out whole is not put in place of the keys there', readfile(AK));
 check(system(`PATH=/tmp/netui-shim:$PATH ${GK} remove`) == 1 && readfile(AK) == `${MINE}${G1} netui-gateway\n` && !length(sh(`ls ${AK}.* 2>/dev/null`)),
 	'nor when the key is taken out', readfile(AK));
+// Nor one whose lines could not be counted (the file could not be read).
+writefile('/tmp/netui-shim/grep', '#!/bin/sh\ncase "$1" in -c) exit 2 ;; *) exec /bin/grep "$@" ;; esac\n');
+check(system(`PATH=/tmp/netui-shim:$PATH ${GK} set '${G2}'`) == 1 && readfile(AK) == `${MINE}${G1} netui-gateway\n` && !length(sh(`ls ${AK}.* 2>/dev/null`)),
+	'nor when the keys there could not be read', readfile(AK));
 system('rm -rf /tmp/netui-shim');
 
 // Root's authorized keys as a link to a file elsewhere: that file is written, the link stays.

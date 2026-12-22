@@ -586,7 +586,9 @@ function public_view(dev, live, ip) {
 		// The gateway talks to it over HTTPS checked against its pinned certificate.
 		secure: !!dev.key && !!access(pin_of(dev)),
 		// It has this router's SSH key: updates sign in with it, not a password.
-		ssh_key: !!dev.ssh_key && dev.ssh_key == known_ssh_key(dev),
+		ssh_key: !!dev.ssh_key && !dev.ssh_no && dev.ssh_key == known_ssh_key(dev),
+		// Or why it cannot take one: "no ssh" or "no key" (see send_ssh_key).
+		...(dev.ssh_no ? { ssh_no: dev.ssh_no } : {}),
 		// Watched, never changed (see the top of this file).
 		monitor: !!dev.monitor,
 	};
@@ -712,6 +714,28 @@ function seal(label, key, text) {
 	return inner ? sha256(`${label}:${key}:${inner}`) : null;
 }
 
+// In the registry: the public key the access point is known to have
+// (ssh_key), or why it said it cannot take one (ssh_no).
+function note_ssh_key(dev, pub, no) {
+	if (dev.ssh_key == pub && dev.ssh_no == no)
+		return;
+	const reg = load_registry();
+	const d = reg.devices[dev.mac];
+	if (d) {
+		if (pub)
+			d.ssh_key = pub;
+		else
+			delete d.ssh_key;
+		if (no)
+			d.ssh_no = no;
+		else
+			delete d.ssh_no;
+		save_registry(reg);
+	}
+	dev.ssh_key = pub;
+	dev.ssh_no = no;
+}
+
 // Give the access point this router's SSH key over the channel just opened
 // or still open, and keep the SSH host keys it names. Sealed both ways with
 // the key the access point got at adoption: a session alone cannot plant an
@@ -730,6 +754,15 @@ function send_ssh_key(dev, ip, sid, tls) {
 		return false;
 	const nonce = random_secret(32);
 	const r = ubus_at(ip, sid, 'netui.agent', 'ssh_key', { key: pub, nonce, tag: seal('netui-ssh', dev.key, `${nonce}:${pub}`) }, null, tls);
+	// It says it cannot take one: dropbear is not its SSH server or cannot
+	// use such a key ("no ssh"), or it has no key from adoption to check the
+	// seal with ("no key"). Kept for the panel, and so that it is asked
+	// again at a login only. What this router knows it to have stays as it
+	// is: this answer is nobody's proof.
+	if (r.status == 0 && index(['no ssh', 'no key'], r.data?.error) >= 0) {
+		note_ssh_key(dev, dev.ssh_key, r.data.error);
+		return false;
+	}
 	const keys = r.data?.hostkeys;
 	if (r.status != 0 || !r.data?.result || type(keys) != 'array' || length(keys) > 8 ||
 	    length(filter(keys, (k) => type(k) != 'string' || !match(k, HOST_KEY))))
@@ -747,14 +780,7 @@ function send_ssh_key(dev, ip, sid, tls) {
 			rename(`${file}.new`, file);
 		}
 	}
-	if (dev.ssh_key != pub) {
-		const reg = load_registry();
-		if (reg.devices[dev.mac]) {
-			reg.devices[dev.mac].ssh_key = pub;
-			save_registry(reg);
-		}
-		dev.ssh_key = pub;
-	}
+	note_ssh_key(dev, pub, null);
 	return true;
 }
 
@@ -766,7 +792,7 @@ function catch_up_ssh_key(dev, ch) {
 	if (!dev.key || dev.monitor || length(mac_hex(dev)) != 12)
 		return;
 	const pub = known_ssh_key(dev);
-	if (pub && dev.ssh_key == pub)
+	if ((pub && dev.ssh_key == pub) || dev.ssh_no)
 		return;
 	if (!version_at_least(agent_version(dev), AGENT_SSH))
 		return;
@@ -1452,6 +1478,14 @@ const methods = {
 			const info = ubus_at(a.ip, sid, 'netui.agent', 'info', {}, 6, tls);
 			if (info.status != 0)
 				return { error: 'netui-agent is not installed on that device' };
+			// One this router manages already, with netui-agent being updated on
+			// it: the job would sign in with the SSH key made for this adoption,
+			// and leave the one from before on it.
+			const before = load_registry().devices[info.data?.mac ?? ''];
+			if (before && length(mac_hex(before)) == 12 && update_of(before)?.state == 'running') {
+				ubus_at(a.ip, sid, 'session', 'destroy', {}, 3, tls);
+				return { error: 'netui-agent is being updated on it: adopt it when that is done' };
+			}
 
 			const me = trim(readfile('/sys/class/net/br-lan/address') ?? '');
 			const monitor = !!a.monitor;

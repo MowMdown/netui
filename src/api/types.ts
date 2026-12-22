@@ -553,6 +553,12 @@ export interface ManagedDevice {
    * off. Absent from gateways before 0.7.3.
    */
   ssh_key?: boolean;
+  /**
+   * Why it cannot take that key, as its netui-agent said: "no ssh" (dropbear
+   * is not its SSH server, or cannot use an Ed25519 key) or "no key" (adopted
+   * before access points got a key at adoption).
+   */
+  ssh_no?: string;
   /** The gateway's job that installs the newest netui-agent on it (netui.devices update); absent when none ran since the gateway started. */
   update?: AgentUpdate;
 }

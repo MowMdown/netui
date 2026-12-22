@@ -25,7 +25,7 @@ status)
 	if [ -f /etc/netui-agent/monitor/undo.sh ]; then
 		echo "Monitored only: the gateway reads this router's state and changes nothing. 'sh /etc/netui-agent/monitor/undo.sh' removes its login."
 	fi
-	if grep -q -s -E '^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway$' /etc/dropbear/authorized_keys; then
+	if grep -q -s -E '^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway[[:space:]]*$' /etc/dropbear/authorized_keys; then
 		echo "The gateway's SSH key is among root's authorized keys (/etc/dropbear/authorized_keys, the line marked netui-gateway): it signs in with it to update netui-agent."
 	fi
 	if [ -f "$BEFORE/config/network" ]; then

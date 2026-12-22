@@ -20,7 +20,8 @@ FILE=/etc/dropbear/authorized_keys
 MARK=netui-gateway
 # An Ed25519 public key in SSH's encoding: always these 68 characters.
 KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}'
-MARKED="^ssh-ed25519 [A-Za-z0-9+/]+=* $MARK\$"
+# (Also with blanks or a carriage return after it: a line added by hand.)
+MARKED="^ssh-ed25519 [A-Za-z0-9+/]+=* $MARK[[:space:]]*\$"
 # A link to a file elsewhere (/root/.ssh, say): that file is written, the
 # link stays.
 linked=
@@ -49,6 +50,10 @@ write() {
 	tmp="$FILE.netui.$$"
 	kept=0
 	[ -f "$FILE" ] && kept=$(grep -c -v -E "$MARKED" "$FILE")
+	# A file that could not be read has no count: it stays as it is.
+	case "$kept" in
+		'' | *[!0-9]*) return 1 ;;
+	esac
 	: >"$tmp" || return 1
 	if [ "$kept" -gt 0 ]; then
 		grep -v -E "$MARKED" "$FILE" >>"$tmp" || { rm -f "$tmp"; return 1; }

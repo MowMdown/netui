@@ -163,6 +163,9 @@ define Package/netui-agent/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	/etc/init.d/rpcd restart
+	# The copy of restore.sh kept with the settings from before adoption: this
+	# version's, which also takes the gateway's SSH key out.
+	[ -f /etc/netui-agent/before/restore.sh ] && cp /usr/libexec/netui-agent/restore /etc/netui-agent/before/restore.sh
 	[ -f /etc/netui-agent/adopted.json ] || echo "netui-agent: run 'netui-agent prepare', then adopt this router from the gateway's Devices page"
 fi
 exit 0
@@ -181,12 +184,12 @@ define Package/netui-agent/postrm
 # The gateway's SSH key among root's authorized keys (the gateway signed in
 # with it to update this package): it goes with the package.
 keys=/etc/dropbear/authorized_keys
-mark='^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway$$'
+mark='^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway[[:space:]]*$$'
 if [ -f "$$keys" ] && grep -q -E "$$mark" "$$keys"; then
 	left=$$(grep -c -v -E "$$mark" "$$keys")
 	grep -v -E "$$mark" "$$keys" >"$$keys.netui"
-	if [ "$$(wc -l <"$$keys.netui")" -ne "$$left" ]; then
-		# Not written out whole (a full disk): the file stays as it is.
+	if [ -z "$$left" ] || [ "$$(wc -l <"$$keys.netui")" != "$$left" ]; then
+		# Not read or not written out whole (a full disk): the file stays as it is.
 		rm -f "$$keys.netui"
 	elif [ -L "$$keys" ]; then
 		cat "$$keys.netui" >"$$keys"

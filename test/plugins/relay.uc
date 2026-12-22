@@ -122,7 +122,10 @@ check(listed()?.ssh_key === true, 'list says it has the key');
 check(length(readfile(HOSTKEY) ?? '') && readfile(HOSTKEY) == ap_hostkeys(), 'and the gateway keeps the SSH host keys the access point named', readfile(HOSTKEY));
 check(substr(sh(`ls -l ${HOSTKEY}`), 0, 10) == '-rw-------' && substr(sh(`ls -l ${SSH_ID}`), 0, 10) == '-rw-------', 'both for root only');
 check(ap('nokey') && ap_keys() == `${USERKEY}\n`, '(the key is removed on the access point)');
-check(relayed().ok && ap_keys() == `${USERKEY}\n`, 'an access point known to have the key is not asked again over an open session');
+// (Not just because it was asked a moment ago.)
+sh('rm -f /var/run/netui/ssh-asked.*');
+check(relayed().ok && ap_keys() == `${USERKEY}\n` && !length(sh('ls /var/run/netui/ssh-asked.* 2>/dev/null')),
+	'an access point known to have the key is not asked again over an open session');
 new_login();
 check(relayed().ok && ap_keys() == `${USERKEY}\n${own_key()} netui-gateway\n`, 'the next login puts a key that went missing back');
 version('0.0.0-test');
@@ -313,6 +316,21 @@ check(ap('goodseal'), '(and sealed with its key again)');
 new_login();
 r = relayed();
 check(r.ok && readfile(HOSTKEY) == ap_hostkeys() && listed()?.ssh_key === true, 'with its seal they are', r.error ?? readfile(HOSTKEY));
+
+// An access point that cannot take the key (dropbear is not its SSH server)
+// says so: the panel passes it on, and it is asked again at a login only.
+check(ap('nosshd'), '(no SSH server runs on the access point)');
+new_login();
+r = relayed();
+check(r.ok && listed()?.ssh_no == 'no ssh' && listed()?.ssh_key === false, 'an access point that cannot take the key says so, and list passes that on',
+	r.error ?? sprintf('%J', listed()));
+sh('rm -f /var/run/netui/ssh-asked.*');
+version('0.7.3');
+check(relayed().ok && !length(sh('ls /var/run/netui/ssh-asked.* 2>/dev/null')), 'and it is not asked again over the open session');
+check(ap('pw'), '(the SSH server runs again)');
+new_login();
+r = relayed();
+check(r.ok && listed()?.ssh_key === true && listed()?.ssh_no == null, 'at the next login it takes the key', r.error ?? sprintf('%J', listed()));
 
 check(ap('older'), '(the access point runs an older netui-agent again)');
 sh(`rm /shared/installed; true`);

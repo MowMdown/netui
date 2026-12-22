@@ -606,7 +606,40 @@ describe("the gateway's SSH key on an access point", () => {
     expect(await within(drawer).findByText(/netui adds it the next time it connects to it/)).toBeTruthy();
   });
 
-  it('says nothing on a gateway without one, or for a monitored access point', async () => {
+  it('says why for one that cannot take it at all, and offers nothing that would not help', async () => {
+    const drawer = await open({ ...recorded.device, agent: '99.0.0-r1', ssh_key: false, ssh_no: 'no ssh' });
+    expect(await within(drawer).findByText(/It cannot take this router's SSH key: dropbear is not its SSH server/)).toBeTruthy();
+    expect(within(drawer).queryByRole('button', { name: 'Show Key' })).toBeNull();
+  });
+
+  it('sends one adopted by an older netui to adopt again, and still shows the key', async () => {
+    const drawer = await open({ ...recorded.device, agent: '99.0.0-r1', ssh_key: false, ssh_no: 'no key' });
+    expect(await within(drawer).findByText(/cannot take it over the network: it was adopted by an older netui/)).toBeTruthy();
+    expect(drawer.textContent).not.toContain('netui adds it the next time');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Show Key' }));
+    const key = (await within(drawer).findByRole('textbox', { name: "This router's SSH key" })) as HTMLTextAreaElement;
+    // jsdom has no clipboard, like a page open over plain HTTP: the key is there to select.
+    expect(within(drawer).queryByRole('button', { name: /Copy$/ })).toBeNull();
+    expect(drawer.textContent).toContain('Click the key to select all of it');
+    key.focus();
+    expect(key.selectionEnd).toBe(key.value.length);
+  });
+
+  it('copies the key where the page may', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    try {
+      const drawer = await open({ ...recorded.device, ssh_key: false });
+      fireEvent.click(await within(drawer).findByRole('button', { name: 'Show Key' }));
+      fireEvent.click(await within(drawer).findByRole('button', { name: 'Copy' }));
+      await within(drawer).findByRole('button', { name: 'Copied' });
+      expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/^ssh-ed25519 \S+ netui-gateway$/));
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
+  it('says nothing on a gateway without one', async () => {
     const drawer = await open(recorded.device);
     await within(drawer).findByRole('button', { name: 'Show SSH Password' });
     await new Promise((r) => setTimeout(r, 50));

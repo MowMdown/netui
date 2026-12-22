@@ -39,12 +39,12 @@ done
 # The gateway's SSH key (see gateway-key, which may be gone by now): the
 # other keys stay, and a file left empty goes.
 keys=/etc/dropbear/authorized_keys
-mark='^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway$'
+mark='^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway[[:space:]]*$'
 if [ -f "$keys" ] && grep -q -E "$mark" "$keys"; then
 	left=$(grep -c -v -E "$mark" "$keys")
 	grep -v -E "$mark" "$keys" >"$keys.netui"
-	if [ "$(wc -l <"$keys.netui")" -ne "$left" ]; then
-		# Not written out whole (a full disk): the file stays as it is.
+	if [ -z "$left" ] || [ "$(wc -l <"$keys.netui")" != "$left" ]; then
+		# Not read or not written out whole (a full disk): the file stays as it is.
 		rm -f "$keys.netui"
 	elif [ -L "$keys" ]; then
 		cat "$keys.netui" >"$keys"
