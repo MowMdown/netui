@@ -445,6 +445,16 @@ trackers**, keep the suggested list, and apply; the lists download in about a
 minute. If a website stops working, put its name under **Never block**.
 (An add-on.)
 
+**Send devices' DNS to the router** (on the Ad Blocking card, and on the
+DNS over HTTPS card) is on by default: devices set to their own DNS server
+get the router's answers, so ads stay blocked on them too, and encrypted DNS
+over TLS is blocked. A phone's **Private DNS** set to a server name then
+stops working. Turn the switch off to leave such devices alone; every other
+device still uses the router. It covers the firewall zone the card names
+(`lan` unless you changed it), not guest or other networks; **Force all
+devices to use the router's DNS** below covers every network, without
+blocking encrypted DNS.
+
 ![Ad blocking](screenshots/ad-blocking.png)
 
 **Content filtering** (same tab) is for families: per network, choose
@@ -481,13 +491,15 @@ answers DNS that devices send to any other server from the router, so local
 names, ad blocking and the VPN service's chosen sites hold for devices that
 were set to their own DNS server too. Encrypted DNS (DoT, DoH) and VPNs on
 the device are not caught, and networks with Content Filtering keep their
-filtering servers. If ad blocking or DNS over HTTPS already does this, netui
-says so.
+filtering servers. Ad blocking and DNS over HTTPS each have a switch of their
+own that does this and also blocks DNS over TLS (see above); netui says so
+here while one of them is on.
 
 **DNS over HTTPS** (**Settings → Routing & DNS → DNS**) encrypts the router's
 name lookups ("where is example.com?"), so your internet provider can no
 longer see or change them. Turn on **Encrypt DNS** and pick a provider; some
-also block malware or adult sites. (An add-on.)
+also block malware or adult sites. Its **Send devices' DNS to the router**
+switch works as on the Ad Blocking card. (An add-on.)
 
 **Policies** and **Traffic Rules** decide which networks may talk to which.
 The defaults are safe: leave them unless you know why you want a change.

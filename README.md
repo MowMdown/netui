@@ -370,7 +370,9 @@ A few notes:
   left alone.
 - **Ad blocking** blocks ads and trackers for every device through the
   router's DNS, from block lists you pick. Networks that use Content
-  Filtering keep Cloudflare's filter instead.
+  Filtering keep Cloudflare's filter instead. Like DNS over HTTPS, it
+  redirects devices' own DNS servers and blocks DNS over TLS unless that
+  switch is off.
 - **Guest portal** shows devices on one network (a guest network, not the
   LAN) a sign-in page before they get internet, with an optional session
   length and speed limit, and lists who is signed in. openNDS's
@@ -401,7 +403,8 @@ A few notes:
   from netui; one run from `/etc/cloudflared/config.yml` is shown and can be
   switched off and on.
 - **DNS over HTTPS**: netui switches https-dns-proxy on and off and picks the provider. LAN devices that use
-  their own DNS server are redirected to the router while it is on.
+  their own DNS server are redirected to the router while it is on, and DNS over TLS is blocked, unless
+  **Send devices' DNS to the router** is switched off (the package's `force_dns`).
 - **Usage history** keeps monthly usage per device and per application. By
   default nlbwmon keeps it in memory; the switch on the Usage history page
   moves it to flash so it survives a restart.
