@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useId } from 'preact/hooks';
+import { useEffect, useId } from 'preact/hooks';
 
 // Shared presentational primitives: flat cards with 1px borders, dense 13px
 // type, one brand blue for actions. Color carries meaning (status, live data),
@@ -23,6 +23,13 @@ export function Page({
   actions?: ComponentChildren;
   children: ComponentChildren;
 }) {
+  // The browser tab names the page; leaving it (sign-out) puts back the plain name.
+  useEffect(() => {
+    document.title = `${title} · netui`;
+    return () => {
+      document.title = 'netui';
+    };
+  }, [title]);
   return (
     <div class="flex min-h-full flex-col">
       <header class="flex min-h-14 flex-wrap items-center gap-3 px-4 pt-6 pb-4 md:px-8">
