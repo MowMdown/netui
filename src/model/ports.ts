@@ -104,8 +104,8 @@ export interface Switch {
   vlans: Vlan[];
   /** Set when the layout is outside what this page edits; ports are then read-only. */
   unsupported?: Unsupported;
-  /** An older switch chip: its CPU port, which leads to the router itself. */
-  chip?: { name: string; cpu: { num: number; device: string } };
+  /** An older switch chip: its CPU ports (one or two), which lead to the router itself. */
+  chip?: { name: string; cpus: { num: number; device: string }[] };
 }
 
 const naturalSort = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });

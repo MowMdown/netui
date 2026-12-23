@@ -40,7 +40,9 @@ function readInt(path) {
 // On an older switch chip the front ports are no network devices: the switch
 // alone knows their links, and (ar8xxx chips, its address table) which port
 // each device is on. The first switch in board.json, as the factory layout
-// names it. POSIX regexes: no (?:) groups.
+// names it, and its ports from there. Not `swconfig show`: it walks every
+// possible VLAN (4096 on an AR8327: 0.54 s on a TL-WR1043ND v2, where these
+// reads take 0.11 s together). POSIX regexes: no (?:) groups.
 function switch_state() {
 	let board = null;
 	try {
@@ -52,7 +54,11 @@ function switch_state() {
 	if (!name || !match(name, /^[A-Za-z0-9_-]+$/))
 		return { name: null };
 	const out = { name, ports: [], hosts: [] };
-	const p = popen(`/sbin/swconfig dev ${name} show 2>/dev/null`);
+	const nums = filter(map(board.switch[name]?.ports ?? [], (p) => p?.num), (n) => type(n) == 'int' && n >= 0 && n < 64);
+	let cmd = `/sbin/swconfig dev ${name} get arl_table 2>/dev/null`;
+	for (let n in nums)
+		cmd += `; /sbin/swconfig dev ${name} port ${n} get link 2>/dev/null`;
+	const p = popen(cmd);
 	if (!p)
 		return out;
 	const text = p.read('all') ?? '';
@@ -63,7 +69,7 @@ function switch_state() {
 			push(out.hosts, { mac: lc(m[2]), port: +m[1] });
 			continue;
 		}
-		m = match(line, /link: port:([0-9]+) link:(up|down)( speed:([0-9]+)base[^ ]*)?( (full|half)-duplex)?/);
+		m = match(line, /port:([0-9]+) link:(up|down)( speed:([0-9]+)base[^ ]*)?( (full|half)-duplex)?/);
 		if (m)
 			push(out.ports, { num: +m[1], up: m[2] == 'up', speed: m[4] ? +m[4] : null, duplex: m[6] });
 	}

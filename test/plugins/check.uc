@@ -116,7 +116,15 @@ for (let h in b.r?.hosts ?? [])
 	const fake = !access('/sbin/swconfig') && !access('/etc/board.json');
 	if (fake) {
 		writefile('/etc/board.json', readfile(`${SRC}/test/fixtures/ubus/ap/tl-wdr4300/board.json`));
-		writefile('/sbin/swconfig', `#!/bin/sh\n[ "$1 $2 $3" = "dev switch0 show" ] && cat ${SRC}/test/fixtures/ubus/ap/tl-wdr4300/swconfig.switch0.show.txt\n`);
+		// Answers the two reads the plugin makes from the recorded `show`.
+		const SHOW = `${SRC}/test/fixtures/ubus/ap/tl-wdr4300/swconfig.switch0.show.txt`;
+		writefile('/sbin/swconfig', `#!/bin/sh
+case "$1 $2 $3 $4 $5 $6" in
+"dev switch0 get arl_table  ") echo 'address resolution table'; grep '^Port [0-9]*: MAC' ${SHOW} ;;
+"dev switch0 port "*" get link") grep "link: port:$4 " ${SHOW} | sed 's/^[[:space:]]*link: //' ;;
+*) exit 1 ;;
+esac
+`);
 		system('chmod +x /sbin/swconfig');
 	}
 	const sw = call('netui.traffic', 'switch');
@@ -128,7 +136,8 @@ for (let h in b.r?.hosts ?? [])
 			'netui.traffic switch names the chip and its ports', `${sw.ms} ms, ${length(sw.r?.ports ?? [])} ports`);
 	if (fake) {
 		const p1 = filter(sw.r?.ports ?? [], (p) => p.num == 1)[0];
-		check(length(sw.r?.ports ?? []) == 7 && p1?.up === true && p1?.speed == 10 && p1?.duplex == 'full',
+		// One read for each port board.json names (six; the chip's seventh is unused).
+		check(length(sw.r?.ports ?? []) == 6 && p1?.up === true && p1?.speed == 10 && p1?.duplex == 'full',
 			'netui.traffic switch reads link, speed and duplex', sprintf('%J', p1));
 		const h = filter(sw.r?.hosts ?? [], (x) => x.mac == '90:82:c3:24:60:56');
 		check(length(sw.r?.hosts ?? []) == 12 && length(h) == 2 && h[1].port == 2,
