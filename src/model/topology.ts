@@ -28,6 +28,8 @@ export interface TopoPort {
   role: SwitchPort['role'];
   carrier: boolean;
   speed?: number;
+  /** Network device whose counters are its traffic (see SwitchPort.counters). */
+  counters?: string;
 }
 
 export interface TopoRadio {
@@ -144,7 +146,14 @@ export function buildTopology({ system, uplink, viaLan = false, sw, wifi, client
     );
 
   const ports: TopoPort[] = (sw?.ports ?? [])
-    .map((p) => ({ name: p.name, label: p.role === 'wan' ? 'WAN' : p.name, role: p.role, carrier: p.carrier, speed: p.speed }))
+    .map((p) => ({
+      name: p.name,
+      label: p.role === 'wan' ? 'WAN' : p.name,
+      role: p.role,
+      carrier: p.carrier,
+      speed: p.speed,
+      ...(p.counters ? { counters: p.counters } : {}),
+    }))
     .sort((a, b) => (a.role === 'wan' ? -1 : b.role === 'wan' ? 1 : 0));
 
   return {

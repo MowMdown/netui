@@ -19,6 +19,7 @@ import { clientRate, useClientDetails, useSwitch, type ClientRate } from '../../
 import { BRIDGE_FRESH_S, displayName } from '../../model/clients';
 import { readMultiWan, WAN2_STATE } from '../../model/multiwan';
 import { findUplink, lanUplink, networkLabel, normalizeSystem, wanNetworks } from '../../model/network';
+import { onSwitchPorts } from '../../model/switchChip';
 import { buildTopology, clientsOfAp, type TopoClient, type TopoPort, type TopoRadio } from '../../model/topology';
 import { interfaceUplink, topoVpn, topoWan2 } from '../../model/topologyUplinks';
 import { assignedDevices } from '../../model/wanRules';
@@ -502,7 +503,7 @@ export function TopologyPage() {
   const ifaces = useInterfaces();
   const board = useSystemBoard();
   const info = useSystemInfo();
-  const { sw, error: swError } = useSwitch();
+  const { sw, chip, error: swError } = useSwitch();
   const { clients, wifi } = useClientDetails();
   // Rates move with every reading (station, port and connection counters):
   // looked up fresh on each render, which every one of those polls causes.
@@ -576,12 +577,13 @@ export function TopologyPage() {
   const apOnPort = useMemo(() => {
     const byMac = new Map((aps.data ?? []).map((d) => [normalizeMac(d.mac), d]));
     const out = new Map<string, ManagedDevice[]>();
-    for (const h of bridge.data ?? []) {
+    // Behind an older switch chip, on the front port the chip learned it on.
+    for (const h of onSwitchPorts(bridge.data, sw, chip) ?? []) {
       const d = byMac.get(normalizeMac(h.mac));
       if (d && h.age <= BRIDGE_FRESH_S && !out.get(h.port)?.includes(d)) out.set(h.port, [...(out.get(h.port) ?? []), d]);
     }
     return out;
-  }, [aps.data, bridge.data]);
+  }, [aps.data, bridge.data, sw, chip]);
   const { internet, gateway } = topo;
   // A radio with nothing on it gets no column: a line on the gateway names it.
   const radios = topo.radios.filter((r) => !r.idle);

@@ -1,0 +1,120 @@
+// The gateway's ports on an older switch chip (swconfig): see model/ports.ts.
+// Its own chunk: only a router with such a chip loads it (useSwitch).
+
+import type { BoardJson, BoardSwitch, BridgeHost, SwitchState, UciConfig, UciSection } from '../api/types';
+import { list, sectionsOfType, str } from '../api/uci';
+import { wanNetworks } from './network';
+import { profileOf, type Switch, type SwitchPort, type Vlan } from './ports';
+
+const naturalSort = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
+/**
+ * `sw` (normalizeSwitch) with the chip's front ports in place of the network
+ * devices it found (eth0, eth0.1, eth0.2), and the chip's CPU port.
+ */
+export function chipSwitch(sw: Switch, network: UciConfig, firewall: UciConfig | undefined, board: BoardJson | undefined, live: SwitchState | undefined): Switch {
+  const swSection = sectionsOfType(network, 'switch')[0];
+  if (!swSection) return sw;
+  const wanDevs = new Map<string, string[]>();
+  for (const i of sectionsOfType(network, 'interface').filter((x) => wanNetworks(firewall, network).has(x['.name']))) {
+    const dev = str(i.device) ?? '';
+    wanDevs.set(dev, [...(wanDevs.get(dev) ?? []), i['.name']]);
+  }
+  const bridgePorts = sw.section ? list(network[sw.section]?.ports) : [];
+  const chip = switchChipPorts(network, swSection, board, live, bridgePorts, sw.vlans, wanDevs);
+  return { ...sw, ports: chip.ports, unsupported: 'swconfig', ...(chip.chip && { chip: chip.chip }) };
+}
+
+/**
+ * The front ports of an older switch chip (`config switch`): board.json's
+ * ports with a role, named as on the case (lan1..lan4, wan), each in the
+ * networks its switch VLAN's device (eth0.<vid>) carries. A layout board.json
+ * does not describe (no CPU port) has no ports netui can show.
+ */
+function switchChipPorts(
+  network: UciConfig,
+  swSection: UciSection,
+  board: BoardJson | undefined,
+  live: SwitchState | undefined,
+  bridgePorts: string[],
+  vlans: Vlan[],
+  wanDevs: Map<string, string[]>,
+): { ports: SwitchPort[]; chip?: Switch['chip'] } {
+  const name = str(swSection.name) ?? '';
+  const layout = board?.switch?.[name] as BoardSwitch | undefined;
+  const cpuPort = layout?.ports.find((p) => p.device);
+  if (!layout || !cpuPort) return { ports: [] };
+  const cpu = { num: cpuPort.num, device: cpuPort.device! };
+  // Each switch VLAN's front ports, and the device it reaches the router on:
+  // <cpu>.<vid> where the CPU port is tagged, the CPU port's device where not.
+  const svlans = sectionsOfType(network, 'switch_vlan')
+    .filter((s) => str(s.device) === name)
+    .map((s) => {
+      const vid = str(s.vid) ?? str(s.vlan) ?? '';
+      const tokens = list(s.ports);
+      const cpuToken = tokens.find((t) => parseInt(t, 10) === cpu.num);
+      return {
+        dev: cpuToken && !cpuToken.endsWith('t') ? cpu.device : `${cpu.device}.${vid}`,
+        ports: tokens.map((t) => ({ num: parseInt(t, 10), tagged: t.endsWith('t') })).filter((x) => x.num !== cpu.num),
+      };
+    });
+  const state = live?.name === name ? live : undefined;
+  const ports = layout.ports
+    .filter((p) => p.role)
+    .map((p): SwitchPort => {
+      const mine = svlans.filter((v) => v.ports.some((x) => x.num === p.num));
+      const native = mine.find((v) => v.ports.some((x) => x.num === p.num && !x.tagged));
+      const lanDev = mine.map((v) => v.dev).find((d) => bridgePorts.includes(d));
+      const wan = mine.flatMap((v) => wanDevs.get(v.dev) ?? []);
+      const role = lanDev ? 'lan' : wan.length ? 'wan' : 'unused';
+      const { profile, irregular } = lanDev ? profileOf(native?.dev ?? lanDev, vlans) : { profile: { tagged: [] }, irregular: false };
+      const link = state?.ports?.find((x) => x.num === p.num);
+      // Alone in its VLAN and in no other: that VLAN device's counters are its own.
+      const counters = mine.length === 1 && native && native.ports.length === 1 && native.dev !== cpu.device ? native.dev : undefined;
+      return {
+        name: p.role === 'lan' && p.index ? `lan${p.index}` : p.role!,
+        num: p.num,
+        carrier: !!link?.up,
+        ...(link?.speed ? { speed: link.speed } : {}),
+        ...(link?.duplex ? { duplex: link.duplex } : {}),
+        role,
+        ...(role === 'wan' ? { wanLabel: wan.includes('wanb') ? 'WAN2' : 'WAN' } : {}),
+        profile,
+        irregular,
+        ...(counters ? { counters } : {}),
+      };
+    })
+    .sort((a, b) => naturalSort(a.name, b.name));
+  return { ports, chip: { name, cpu } };
+}
+
+/**
+ * Where an older switch chip learned each device: MAC -> front port name,
+ * from its address table (ar8xxx chips; others list none). The bridge sees
+ * every device behind the chip on the CPU port's VLAN device (eth0.1).
+ */
+export function switchHostPorts(sw: Switch | undefined, live: SwitchState | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  if (!sw?.chip || live?.name !== sw.chip.name) return out;
+  const byNum = new Map(sw.ports.filter((p) => p.num !== undefined).map((p) => [p.num!, p.name]));
+  for (const h of live.hosts ?? []) {
+    const port = h.port === sw.chip.cpu.num ? undefined : byNum.get(h.port);
+    if (port && !out.has(h.mac)) out.set(h.mac, port);
+  }
+  return out;
+}
+
+/**
+ * The bridge table with each device behind an older switch chip moved from
+ * the CPU port's VLAN device (eth0.1) to the front port the chip learned it
+ * on, so it hangs under that port like on any other router.
+ */
+export function onSwitchPorts(hosts: BridgeHost[] | undefined, sw: Switch | undefined, live: SwitchState | undefined): BridgeHost[] | undefined {
+  const onPort = switchHostPorts(sw, live);
+  if (!hosts || !onPort.size || !sw?.chip) return hosts;
+  const cpu = sw.chip.cpu.device;
+  return hosts.map((h) => {
+    const port = h.port === cpu || h.port.startsWith(`${cpu}.`) ? onPort.get(h.mac.toLowerCase()) : undefined;
+    return port ? { ...h, port } : h;
+  });
+}

@@ -2,6 +2,9 @@
 //
 //   connections   { total, partial, text }
 //   bridge        { hosts: [{ mac, port, bridge, age, wifi }] }   (see netui/bridge.uc)
+//   switch        an older switch chip (swconfig): { name, ports: [{ num, up,
+//                 speed, duplex }], hosts: [{ mac, port }] }, or { name: null }
+//                 on a router without one
 //
 // text: /proc/net/nf_conntrack as is, whole lines, at most MAX_BYTES and
 // what TIME_MS allows; the browser parses it (src/model/conntrack.ts).
@@ -16,7 +19,7 @@
 
 'use strict';
 
-import { open, popen } from 'fs';
+import { open, popen, readfile } from 'fs';
 
 const TIME_MS = 1000;
 // Well inside ubus's message limit (1 MB); about 2,400 connections.
@@ -32,6 +35,39 @@ function readInt(path) {
 	const v = +trim(fd.read('all') ?? '');
 	fd.close();
 	return v;
+}
+
+// On an older switch chip the front ports are no network devices: the switch
+// alone knows their links, and (ar8xxx chips, its address table) which port
+// each device is on. The first switch in board.json, as the factory layout
+// names it. POSIX regexes: no (?:) groups.
+function switch_state() {
+	let board = null;
+	try {
+		board = json(readfile('/etc/board.json') ?? '{}');
+	}
+	catch (e) {
+	}
+	const name = board?.switch ? keys(board.switch)[0] : null;
+	if (!name || !match(name, /^[A-Za-z0-9_-]+$/))
+		return { name: null };
+	const out = { name, ports: [], hosts: [] };
+	const p = popen(`/sbin/swconfig dev ${name} show 2>/dev/null`);
+	if (!p)
+		return out;
+	const text = p.read('all') ?? '';
+	p.close();
+	for (let line in split(text, '\n')) {
+		let m = match(line, /^Port ([0-9]+): MAC ([0-9a-fA-F:]+)/);
+		if (m) {
+			push(out.hosts, { mac: lc(m[2]), port: +m[1] });
+			continue;
+		}
+		m = match(line, /link: port:([0-9]+) link:(up|down)( speed:([0-9]+)base[^ ]*)?( (full|half)-duplex)?/);
+		if (m)
+			push(out.ports, { num: +m[1], up: m[2] == 'up', speed: m[4] ? +m[4] : null, duplex: m[6] });
+	}
+	return out;
 }
 
 const methods = {
@@ -64,6 +100,12 @@ const methods = {
 		call: function() {
 			return bridge.hosts();
 		}
+	},
+
+	// The switch chip's ports (see switch_state). Read-only: link states and
+	// the MACs it learned, which the bridge table already shows.
+	switch: {
+		call: switch_state
 	},
 };
 

@@ -9,6 +9,7 @@ import type {
   BoardJson,
   BridgeHost,
   BridgeReply,
+  SwitchState,
   ConnectionsReply,
   ConntrackEntry,
   DeviceStatusMap,
@@ -61,6 +62,7 @@ export const keys = {
   leases: ['luci-rpc', 'getDHCPLeases'] as const,
   hints: ['luci-rpc', 'getHostHints'] as const,
   bridge: ['netui.traffic', 'bridge'] as const,
+  switchState: ['netui.traffic', 'switch'] as const,
   board: ['luci-rpc', 'getBoardJSON'] as const,
   wifiDevices: ['iwinfo', 'devices'] as const,
   wifiInfo: (dev: string) => ['iwinfo', 'info', dev] as const,
@@ -124,6 +126,19 @@ export const useBridgeHosts = () =>
       if ('error' in r) throw new Error(r.error);
       return r.hosts;
     },
+    refetchInterval: LIVE_MS,
+  });
+
+/**
+ * An older switch chip's port links and address table, polled with the bridge
+ * table. Only where board.json has a switch: the front ports are no network
+ * devices there.
+ */
+export const useSwitchState = (board: BoardJson | undefined) =>
+  useQuery({
+    queryKey: keys.switchState,
+    queryFn: () => read<SwitchState>('netui.traffic', 'switch'),
+    enabled: !!board?.switch,
     refetchInterval: LIVE_MS,
   });
 
