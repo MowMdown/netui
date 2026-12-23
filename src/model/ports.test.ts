@@ -328,11 +328,19 @@ describe('an older switch chip as the gateway', () => {
     // Only on the CPU port: the router itself.
     expect(onPort.has('64:70:02:c2:fc:22')).toBe(false);
     const host = (mac: string, port: string): BridgeHost => ({ mac, port, bridge: 'br-lan', age: 3, wifi: false });
+    // One the chip no longer lists (its cable was pulled: the chip forgets at
+    // once, the bridge keeps it for minutes) is gone.
     expect(
       onSwitchPorts([host('90:82:c3:24:60:56', 'eth0.1'), host('02:00:00:00:00:01', 'eth0.1'), host('90:82:c3:24:60:56', 'phy0-ap0')], sw, live)!.map(
-        (h) => h.port,
+        (h) => [h.mac, h.port],
       ),
-    ).toEqual(['lan1', 'eth0.1', 'phy0-ap0']);
+    ).toEqual([
+      ['90:82:c3:24:60:56', 'lan1'],
+      ['90:82:c3:24:60:56', 'phy0-ap0'],
+    ]);
+    // A chip without an address table says nothing: the bridge's entry stays.
+    const noTable = { ...live, hosts: [] };
+    expect(onSwitchPorts([host('02:00:00:00:00:01', 'eth0.1')], sw, noTable)!.map((h) => h.port)).toEqual(['eth0.1']);
   });
 
   it('leaves a router without a switch chip as it was', () => {

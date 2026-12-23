@@ -111,14 +111,24 @@ export function switchHostPorts(sw: Switch | undefined, live: SwitchState | unde
 /**
  * The bridge table with each device behind an older switch chip moved from
  * the CPU port's VLAN device (eth0.1) to the front port the chip learned it
- * on, so it hangs under that port like on any other router.
+ * on, so it hangs under that port like on any other router. A chip with an
+ * address table (it always lists the router itself) forgets a device the
+ * moment its port loses its link, while the bridge keeps it for minutes: one
+ * the chip no longer has is gone, as on a port without a link elsewhere.
  */
 export function onSwitchPorts(hosts: BridgeHost[] | undefined, sw: Switch | undefined, live: SwitchState | undefined): BridgeHost[] | undefined {
+  if (!hosts || !sw?.chip || live?.name !== sw.chip.name) return hosts;
   const onPort = switchHostPorts(sw, live);
-  if (!hosts || !onPort.size || !sw?.chip) return hosts;
+  const hasTable = (live.hosts?.length ?? 0) > 0;
+  if (!hasTable) return hosts;
   const onCpu = (port: string) => sw.chip!.cpus.some((c) => port === c.device || port.startsWith(`${c.device}.`));
-  return hosts.map((h) => {
-    const port = onCpu(h.port) ? onPort.get(h.mac.toLowerCase()) : undefined;
-    return port ? { ...h, port } : h;
-  });
+  const out: BridgeHost[] = [];
+  for (const h of hosts) {
+    if (!onCpu(h.port)) out.push(h);
+    else {
+      const port = onPort.get(h.mac.toLowerCase());
+      if (port) out.push({ ...h, port });
+    }
+  }
+  return out;
 }
