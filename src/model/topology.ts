@@ -10,7 +10,7 @@ import type { Switch, SwitchPort } from './ports';
 import type { WifiModel } from './wifi';
 import { byName, isPresent, radioLanes, topoClient, type TopoClient, type TopoRadio } from './topologyRadios';
 
-export { channelWidth, isPresent, type TopoClient, type TopoRadio } from './topologyRadios';
+export { channelWidth, deviceCount, isPresent, type TopoClient, type TopoRadio } from './topologyRadios';
 
 export interface TopoPort {
   name: string;

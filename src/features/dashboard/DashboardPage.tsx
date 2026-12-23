@@ -10,7 +10,7 @@ import { collapseRepeats, relativeTime, type NetEvent } from '../../model/events
 import { useSpeedTest } from '../../api/speedtest';
 import { useWayOut } from '../../model/wayOut';
 import { useClientDetails, useClients, useEvents, useSwitch } from '../../model/hooks';
-import { isPresent, radioLanes } from '../../model/topologyRadios';
+import { deviceCount, isPresent, radioLanes } from '../../model/topologyRadios';
 import { formatBitrate, formatBytes, formatDuration, formatPercent } from '../../lib/format';
 import { sample } from '../../lib/trail';
 import { THROUGHPUT_SERIES, TimeSeriesChart } from '../../components/TimeSeriesChart';
@@ -576,7 +576,7 @@ function WifiCard() {
                 <span class="min-w-0 flex-1 truncate text-xs text-muted">
                   {r.enabled ? [r.channel && `Ch ${r.channel}`, r.width].filter(Boolean).join(' · ') : 'Disabled'}
                 </span>
-                <span class="text-xs text-muted tabular-nums">{plural(r.clients.length, 'device')}</span>
+                <span class="text-xs text-muted tabular-nums">{plural(deviceCount(r.clients), 'device')}</span>
               </li>
             ))}
           </ul>

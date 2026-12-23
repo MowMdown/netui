@@ -295,7 +295,7 @@ function usePeriodUsage(mac: string): string | undefined {
 
 function Overview({ c }: { c: Client }) {
   const w = c.wireless;
-  const period = usePeriodUsage(c.mac);
+  const period = usePeriodUsage(frameMac(c));
   const e = experienceOf(c);
   const vendor = vendorLabel(c.mac);
   return (
@@ -581,7 +581,8 @@ export function ClientsPage() {
     )
     .sort((a, b) => Number(isOffline(a)) - Number(isOffline(b)));
   const count = (f: ClientFilter) => clients.filter((c) => matchesFilter(c, f)).length;
-  const current = selected ? clients.find((c) => c.mac === selected) : undefined;
+  // A repeater's WiFi address (usage history, older links) opens its row.
+  const current = selected ? clients.find((c) => c.mac === selected || c.linkMac === selected) : undefined;
   const online = clients.length - count('offline');
 
   return (

@@ -271,7 +271,12 @@ export function mergeClients(src: ClientSources): Client[] {
   for (const [raw, h] of Object.entries(src.hints ?? {})) {
     const mac = normalizeMac(raw);
     if (!mac || skip.has(mac)) continue;
-    const foreign = (ip: string) => (owners.get(ip) ?? mac) !== mac;
+    // Not when that other MAC is on WiFi itself (a computer on cable and WiFi
+    // answering for both).
+    const foreign = (ip: string) => {
+      const o = owners.get(ip) ?? mac;
+      return o !== mac && !byMac.get(o)?.wireless;
+    };
     const others = h.ipaddrs.some(foreign);
     const local = h.ipaddrs.filter(isIPv4).filter((ip) => subnetOf(ip) && !foreign(ip));
     const known = byMac.get(mac);

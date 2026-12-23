@@ -53,8 +53,13 @@ export function placeRepeaters(clients: Client[], src: RepeaterSources): Client[
     const owner = owners.get(e.ip);
     if (!m || !owner || owner === m || skip.has(m) || !local(e.ip)) continue;
     const station = rows.get(m);
-    // Only a MAC that is here now speaks for anyone.
+    // Only a MAC that is here now speaks for anyone, and only for a device
+    // the router does not hear itself: a computer on both cable and WiFi
+    // can answer for its WiFi address on the cable (Linux answers ARP on
+    // any interface), and is no repeater.
     if (!station || !(station.wireless || station.wired)) continue;
+    const held = rows.get(owner);
+    if (held && (held.wireless || held.wired)) continue;
     speaks.set(m, [...(speaks.get(m) ?? []), { ip: e.ip, mac: owner, age: e.age }]);
   }
   if (!speaks.size) return clients;

@@ -154,6 +154,27 @@ describe('placeRepeaters', () => {
     expect(rows.get(LAPTOP)!.via).toMatchObject({ mac: M, name: M });
   });
 
+  it('is not fooled by a computer on cable and WiFi answering for its WiFi address on the cable', () => {
+    const WIRED = '00:00:5e:00:53:c1';
+    const WIFI = '02:00:5e:00:53:c2';
+    const src: ClientSources = {
+      leases: { dhcp6_leases: [], dhcp_leases: [lease(WIRED, '192.0.2.71', 'laptop'), lease(WIFI, '192.0.2.72', 'laptop')] },
+      hints: { [WIRED.toUpperCase()]: { ipaddrs: ['192.0.2.71', '192.0.2.72'], ip6addrs: ['fe80::71'] } },
+      subnets,
+      assoc: [{ ifname: 'phy1-ap0', band: '5 GHz', stations: [station(WIFI)] }],
+      bridge: [{ mac: WIRED, port: 'lan1', bridge: 'br-lan', age: 2 }],
+      wifiPorts: { ap: new Set(['phy1-ap0']), mesh: new Set() },
+    };
+    const flux = [
+      { ip: '192.0.2.71', mac: WIRED, age: 1 },
+      { ip: '192.0.2.72', mac: WIRED, age: 1 },
+    ];
+    const rows = new Map(placeRepeaters(mergeClients(src), { leases: src.leases, neigh: flux, subnets }).map((c) => [c.mac, c]));
+    expect(rows.get(WIRED)).toMatchObject({ ip: '192.0.2.71', ip6: ['fe80::71'], wired: { port: 'lan1' } });
+    expect(rows.get(WIRED)!.repeater).toBeUndefined();
+    expect(rows.get(WIFI)!.via).toBeUndefined();
+  });
+
   it('ignores a MAC that is not here now', () => {
     const rows = place(sources({ assoc: [] }));
     expect(rows.get(R)!.repeater).toBeUndefined();

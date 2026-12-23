@@ -20,7 +20,7 @@ import { BRIDGE_FRESH_S, displayName } from '../../model/clients';
 import { readMultiWan, WAN2_STATE } from '../../model/multiwan';
 import { findUplink, lanUplink, networkLabel, normalizeSystem, wanNetworks } from '../../model/network';
 import { onSwitchPorts } from '../../model/switchChip';
-import { buildTopology, clientsOfAp, type TopoClient, type TopoPort, type TopoRadio } from '../../model/topology';
+import { buildTopology, clientsOfAp, deviceCount, type TopoClient, type TopoPort, type TopoRadio } from '../../model/topology';
 import { interfaceUplink, topoVpn, topoWan2 } from '../../model/topologyUplinks';
 import { assignedDevices } from '../../model/wanRules';
 import { normalizeMac } from '../../lib/mac';
@@ -102,9 +102,6 @@ function ChipRate({ r }: { r: ClientRate | undefined }) {
     </span>
   );
 }
-
-/** Devices in a list, those behind its repeaters included. */
-const deviceCount = (list: TopoClient[]): number => list.reduce((n, c) => n + 1 + (c.behind?.length ?? 0), 0);
 
 function ClientChip({ c, hidePort, hideRate, behind }: { c: TopoClient; hidePort?: boolean; hideRate?: boolean; behind?: string }) {
   const r = useContext(Rates)(c.mac);

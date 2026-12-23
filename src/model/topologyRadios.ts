@@ -60,6 +60,9 @@ export function topoClient(c: Client, present: Client[]): TopoClient {
   };
 }
 
+/** Devices in a list, those behind its repeaters included. */
+export const deviceCount = (list: TopoClient[]): number => list.reduce((n, c) => n + 1 + (c.behind?.length ?? 0), 0);
+
 /**
  * Each radio with the devices on it; stations matched to no radio (not by
  * ifname, nor as the only radio on their band) go to otherWireless.
