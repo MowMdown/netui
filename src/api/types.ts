@@ -464,6 +464,17 @@ export interface ConnectionsReply {
  */
 export interface BridgeReply {
   hosts: BridgeHost[];
+  /** The gateway's IPv4 neighbor table; absent from an access point and when it could not be read. */
+  neigh?: NeighborEntry[];
+}
+
+/** An IPv4 address and the MAC it is reached at (netui.traffic bridge). */
+export interface NeighborEntry {
+  ip: string;
+  /** Lowercase, colon-separated. */
+  mac: string;
+  /** Whole seconds since the address last answered at this MAC. */
+  age: number;
 }
 
 /**

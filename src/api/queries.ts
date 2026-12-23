@@ -118,16 +118,20 @@ export const useHostHints = () =>
  * is on the network now (a lease only says who was there in the last hours).
  * Polled with the association lists.
  */
-export const useBridgeHosts = () =>
-  useQuery({
-    queryKey: keys.bridge,
-    queryFn: async (): Promise<BridgeHost[]> => {
-      const r = await read<BridgeReply | { error: string }>('netui.traffic', 'bridge');
-      if ('error' in r) throw new Error(r.error);
-      return r.hosts;
-    },
-    refetchInterval: LIVE_MS,
-  });
+const bridgeQuery = {
+  queryKey: keys.bridge,
+  queryFn: async (): Promise<BridgeReply> => {
+    const r = await read<BridgeReply | { error: string }>('netui.traffic', 'bridge');
+    if ('error' in r) throw new Error(r.error);
+    return r;
+  },
+  refetchInterval: LIVE_MS,
+};
+
+export const useBridgeHosts = () => useQuery({ ...bridgeQuery, select: (r: BridgeReply): BridgeHost[] => r.hosts });
+
+/** The gateway's IPv4 neighbor table, read with the bridge table (one call). */
+export const useNeighbors = () => useQuery({ ...bridgeQuery, select: (r: BridgeReply) => r.neigh });
 
 /**
  * An older switch chip's port links and address table, polled with the bridge

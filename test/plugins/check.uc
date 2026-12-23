@@ -108,6 +108,13 @@ check((type(b.r?.hosts) == 'array' || type(b.r?.error) == 'string') && b.ms < 10
 for (let h in b.r?.hosts ?? [])
 	check(match(h.mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && type(h.port) == 'string' && type(h.age) == 'int' && type(h.wifi) == 'bool',
 		`bridge entry ${h.mac} is complete`);
+// The IPv4 neighbor table with it (repeaters, issue #29): with rtnl, a list
+// of addresses at a MAC with whole seconds; never entries without a MAC.
+if (b.r?.hosts != null)
+	check(type(b.r.neigh) == 'array', 'netui.traffic bridge lists the neighbor table', `${length(b.r.neigh ?? [])} entries`);
+for (let n in b.r?.neigh ?? [])
+	check(match(n.mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) && match(n.ip, /^[0-9]+(\.[0-9]+){3}$/) && type(n.age) == 'int' && n.age >= 0,
+		`neighbor entry ${n.ip} is complete`);
 // An older switch chip's ports. A real one where the router has it; else
 // (the containers) a stand-in swconfig printing the TL-WDR4300's recorded
 // output with its board.json, both removed again.

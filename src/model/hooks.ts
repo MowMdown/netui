@@ -11,13 +11,14 @@ import {
   useInterfaces,
   useLeases,
   useManagedDevices,
+  useNeighbors,
   deviceBridges,
   fetchDeviceRadios,
   deviceKeys,
   useUci,
   useWifiState,
 } from '../api/queries';
-import { mergeClients, type ApBridge } from './clients';
+import { hasRepeater, mergeClients, type ApBridge } from './clients';
 import { normalizeWan, wanExposure } from './internet';
 import { normalizeBlockRules } from './firewall';
 import { normalizeLimits } from './speedLimit';
@@ -56,15 +57,18 @@ export function useNetworks() {
   return { networks, subnets, network, dhcp, firewall, ifaces, error: firstError(network, dhcp, firewall, ifaces) };
 }
 
-/** model/switchChip, loaded only on a router whose board.json has a switch chip. */
-function useChipModule(board: BoardJson | undefined) {
-  const [mod, setMod] = useState<typeof import('./switchChip')>();
-  const need = !!board?.switch;
+/** A lazy model chunk, loaded the first time it is needed. */
+function useLazyModule<T>(need: boolean, load: () => Promise<T>): T | undefined {
+  const [mod, setMod] = useState<T>();
   useEffect(() => {
-    if (need && !mod) void import('./switchChip').then(setMod);
+    if (need && !mod) void load().then(setMod);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [need, mod]);
   return need ? mod : undefined;
 }
+
+/** model/switchChip, loaded only on a router whose board.json has a switch chip. */
+const useChipModule = (board: BoardJson | undefined) => useLazyModule(!!board?.switch, () => import('./switchChip'));
 
 /** Ports and VLANs on the LAN bridge. Link state refreshes every 10 s. */
 export function useSwitch() {
@@ -109,6 +113,7 @@ function useSwitchChip() {
 export function useClients() {
   const leases = useLeases();
   const hints = useHostHints();
+  const neigh = useNeighbors();
   const devices = useDevices(false);
   const { subnets, dhcp, firewall } = useNetworks();
   const { model: wifi, wireless, live } = useWifiModel({ assoc: true });
@@ -150,6 +155,7 @@ export function useClients() {
     if (sw?.chip && chip) for (const p of sw.ports) if (!p.carrier) out.add(p.name);
     return out;
   }, [devices.data, sw, chip]);
+  const ownMacs = useMemo(() => (devices.data ? routerMacs(devices.data) : undefined), [devices.data]);
   const merged = useMemo(
     () =>
       mergeClients({
@@ -159,16 +165,33 @@ export function useClients() {
         assoc: [...(wifi?.assoc ?? []), ...apAssoc],
         blocks,
         limits,
-        routerMacs: devices.data ? routerMacs(devices.data) : undefined,
+        routerMacs: ownMacs,
         subnets,
         bridge: wifiPorts && bridgeHosts,
         wifiPorts,
         aps: apBridges,
         noLink,
       }),
-    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, devices.data, subnets, apAssoc, bridgeHosts, wifiPorts, apBridges, noLink],
+    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, ownMacs, subnets, apAssoc, bridgeHosts, wifiPorts, apBridges, noLink],
   );
-  const clients = useMemo(() => (infra.size ? merged.filter((c) => !infra.has(c.mac)) : merged), [merged, infra]);
+  // A repeater that puts the devices behind it under its own MAC (issue #29).
+  const repeaters = useLazyModule(
+    useMemo(() => hasRepeater(leases.data, neigh.data), [leases.data, neigh.data]),
+    () => import('./repeater'),
+  );
+  const placed = useMemo(
+    () =>
+      repeaters
+        ? repeaters.placeRepeaters(merged, {
+            leases: leases.data,
+            neigh: neigh.data,
+            routerMacs: ownMacs,
+            subnets,
+          })
+        : merged,
+    [repeaters, merged, leases.data, neigh.data, ownMacs, subnets],
+  );
+  const clients = useMemo(() => (infra.size ? placed.filter((c) => !infra.has(c.mac)) : placed), [placed, infra]);
   return {
     clients,
     subnets,
@@ -243,7 +266,7 @@ export interface ClientRate {
  */
 export function clientRate(c: Client): ClientRate | undefined {
   if (isOffline(c)) return undefined;
-  const st = c.wireless && stationRate(c.mac);
+  const st = c.wireless && stationRate(c.linkMac ?? c.mac);
   if (st && (st.down != null || st.up != null)) return { down: st.down, up: st.up, both: (st.down ?? 0) + (st.up ?? 0) };
   const port = !c.wireless && c.wired?.alone && !c.wired.ap ? portRate(c.wired.port) : undefined;
   // From the port's view tx is what goes to the device: its download.

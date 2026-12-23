@@ -1,7 +1,8 @@
 // netui.traffic: the router's connection table, bounded.
 //
 //   connections   { total, partial, text }
-//   bridge        { hosts: [{ mac, port, bridge, age, wifi }] }   (see netui/bridge.uc)
+//   bridge        { hosts: [{ mac, port, bridge, age, wifi }],    (see netui/bridge.uc)
+//                   neigh: [{ ip, mac, age }] }                    (see neighbors)
 //   switch        an older switch chip (swconfig): { name, ports: [{ num, up,
 //                 speed, duplex }], hosts: [{ mac, port }] }, or { name: null }
 //                 on a router without one
@@ -76,6 +77,42 @@ function switch_state() {
 	return out;
 }
 
+// Neighbor (ARP) state flags (linux/neighbour.h): entries that say nothing
+// about a device being there now.
+const NUD_INCOMPLETE = 0x01;
+const NUD_FAILED = 0x20;
+const NUD_NOARP = 0x40;
+const NUD_PERMANENT = 0x80;
+
+// The IPv4 neighbor table: which MAC each address is reached at, and how
+// long ago that was last confirmed (whole seconds; the kernel counts in
+// centiseconds). A repeater that puts every device behind it under its own
+// MAC shows up here as one MAC holding addresses leased to others, and this
+// is the only place that says whether such a device answered lately: the
+// bridge never hears its MAC. Null when the table cannot be read.
+function neighbors() {
+	let rtnl;
+	try {
+		rtnl = require('rtnl');
+	}
+	catch (e) {
+		return null;
+	}
+	const r = rtnl.request(rtnl.const.RTM_GETNEIGH, rtnl.const.NLM_F_DUMP, { family: rtnl.const.AF_INET });
+	// An empty table is null too, without an error (seen in a container).
+	if (r == null)
+		return rtnl.error() ? null : [];
+	const out = [];
+	for (let e in r) {
+		const mac = lc(e.lladdr ?? '');
+		if (!e.dst || length(mac) != 17 || (e.state & (NUD_INCOMPLETE | NUD_FAILED | NUD_NOARP | NUD_PERMANENT)))
+			continue;
+		const ci = e.cacheinfo ?? {};
+		push(out, { ip: e.dst, mac, age: min(ci.confirmed ?? 0, ci.updated ?? 0) / 100 });
+	}
+	return out;
+}
+
 const methods = {
 	connections: {
 		call: function() {
@@ -104,7 +141,11 @@ const methods = {
 	// and on which port.
 	bridge: {
 		call: function() {
-			return bridge.hosts();
+			const r = bridge.hosts();
+			const neigh = neighbors();
+			if (neigh != null)
+				r.neigh = neigh;
+			return r;
 		}
 	},
 

@@ -5,6 +5,7 @@ import { renderApp } from '../../../test/renderApp';
 import { wireless } from '../../../test/wireless';
 import { asAccessPoint } from '../../../test/accessPoint';
 import { wrxFixtures } from '../../../test/fixtures';
+import { repeaterOverride } from '../../../test/repeater';
 import { wirePath } from './TopologyPage';
 import type { UciConfig, UciGet } from '../../api/types';
 import mwan3Recorded from '../../../test/fixtures/ubus/bench-v2/gateway.uci.get.mwan3.json';
@@ -183,5 +184,15 @@ describe('Topology on a router with an older switch chip', () => {
     const lan1 = await within(main).findByRole('region', { name: 'Port lan1' });
     expect(await within(lan1).findByRole('link', { name: /laptop/ })).toBeTruthy();
     expect(within(main).queryByRole('region', { name: /wired devices$/i })).toBeNull();
+  });
+});
+
+describe('Topology with a repeater (issue #29)', () => {
+  it('hangs the devices behind a repeater under it, not on the wired side', async () => {
+    router.overrides.push(repeaterOverride);
+    const main = await openTopology();
+    const behind = await within(main).findByRole('list', { name: 'Behind extender' });
+    expect(within(behind).getByText('tablet')).toBeTruthy();
+    expect(within(main).getAllByText('tablet')).toHaveLength(1);
   });
 });
