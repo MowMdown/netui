@@ -302,7 +302,12 @@ export function Tabs<T extends string>({
   flush?: boolean;
 }) {
   return (
-    <div role="tablist" class={cx('flex gap-5 overflow-x-auto border-b border-line', !flush && 'px-5')}>
+    // The rule is an inset shadow, under the tabs: a tab reaching below the bar
+    // (to cover a border) made the scroll box scroll up and down too.
+    <div
+      role="tablist"
+      class={cx('flex gap-5 overflow-x-auto overflow-y-hidden shadow-[inset_0_-1px_0_var(--line)]', !flush && 'px-5')}
+    >
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -311,7 +316,7 @@ export function Tabs<T extends string>({
           aria-selected={t.value === value}
           onClick={() => onChange(t.value)}
           class={cx(
-            '-mb-px h-10 shrink-0 border-b-2 text-[13px] whitespace-nowrap transition-colors',
+            'h-10 shrink-0 border-b-2 text-[13px] whitespace-nowrap transition-colors',
             t.value === value ? 'border-accent font-medium text-fg' : 'border-transparent text-muted hover:text-fg',
           )}
         >
