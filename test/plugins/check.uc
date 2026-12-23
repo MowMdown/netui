@@ -122,6 +122,9 @@ for (let n in b.r?.neigh ?? [])
 	const SRC = ARGV[0] ?? '/src';
 	const fake = !access('/sbin/swconfig') && !access('/etc/board.json');
 	if (fake) {
+		// Since 25.12-SNAPSHOT /etc/board.json links to /tmp/sysinfo/board.json,
+		// which the router makes at boot; in a container the link dangles.
+		system('mkdir -p /tmp/sysinfo');
 		writefile('/etc/board.json', readfile(`${SRC}/test/fixtures/ubus/ap/tl-wdr4300/board.json`));
 		// Answers the two reads the plugin makes from the recorded `show`.
 		const SHOW = `${SRC}/test/fixtures/ubus/ap/tl-wdr4300/swconfig.switch0.show.txt`;
