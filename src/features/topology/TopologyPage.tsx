@@ -630,7 +630,9 @@ export function TopologyPage() {
             <Spinner />
           </div>
         ) : (
-          <div class="overflow-x-auto pb-4">
+          /* pt-2: room for the top row's status dots, which sit above their
+             circles; the scroll box clips at its own edge. */
+          <div class="overflow-x-auto pt-2 pb-4">
             <div ref={box} class="relative md:mx-auto md:w-max md:min-w-full">
               <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" fill="none" stroke-width="2" aria-hidden="true">
                 {wires.map((w) => (
