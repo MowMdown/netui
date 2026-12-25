@@ -9,6 +9,7 @@ import type {
   BoardJson,
   BridgeHost,
   BridgeReply,
+  SwitchState,
   ConnectionsReply,
   ConntrackEntry,
   DeviceStatusMap,
@@ -61,6 +62,7 @@ export const keys = {
   leases: ['luci-rpc', 'getDHCPLeases'] as const,
   hints: ['luci-rpc', 'getHostHints'] as const,
   bridge: ['netui.traffic', 'bridge'] as const,
+  switchState: ['netui.traffic', 'switch'] as const,
   board: ['luci-rpc', 'getBoardJSON'] as const,
   wifiDevices: ['iwinfo', 'devices'] as const,
   wifiInfo: (dev: string) => ['iwinfo', 'info', dev] as const,
@@ -116,14 +118,31 @@ export const useHostHints = () =>
  * is on the network now (a lease only says who was there in the last hours).
  * Polled with the association lists.
  */
-export const useBridgeHosts = () =>
+const bridgeQuery = {
+  queryKey: keys.bridge,
+  queryFn: async (): Promise<BridgeReply> => {
+    const r = await read<BridgeReply | { error: string }>('netui.traffic', 'bridge');
+    if ('error' in r) throw new Error(r.error);
+    return r;
+  },
+  refetchInterval: LIVE_MS,
+};
+
+export const useBridgeHosts = () => useQuery({ ...bridgeQuery, select: (r: BridgeReply): BridgeHost[] => r.hosts });
+
+/** The gateway's IPv4 neighbor table, read with the bridge table (one call). */
+export const useNeighbors = () => useQuery({ ...bridgeQuery, select: (r: BridgeReply) => r.neigh });
+
+/**
+ * An older switch chip's port links and address table, polled with the bridge
+ * table. Only where board.json has a switch: the front ports are no network
+ * devices there.
+ */
+export const useSwitchState = (board: BoardJson | undefined) =>
   useQuery({
-    queryKey: keys.bridge,
-    queryFn: async (): Promise<BridgeHost[]> => {
-      const r = await read<BridgeReply | { error: string }>('netui.traffic', 'bridge');
-      if ('error' in r) throw new Error(r.error);
-      return r.hosts;
-    },
+    queryKey: keys.switchState,
+    queryFn: () => read<SwitchState>('netui.traffic', 'switch'),
+    enabled: !!board?.switch,
     refetchInterval: LIVE_MS,
   });
 
@@ -248,6 +267,12 @@ function sampleDevices(data: DeviceStatusMap, at: number): void {
     s.add({ t: at, rxBytes: d.statistics.rx_bytes, txBytes: d.statistics.tx_bytes });
   }
   for (const f of subscribers) f();
+}
+
+/** Latest rate of a port's counters, bytes/s, from the port's view (rx = from the device behind it). */
+export function portRate(device: string): { rx: number | null; tx: number | null } | undefined {
+  const p = series.get(device)?.latest();
+  return p && { rx: p.rx, tx: p.tx };
 }
 
 /**
@@ -695,7 +720,7 @@ export async function fetchDeviceRadios(mac: string): Promise<DeviceRadio[]> {
     fetchDeviceBridge(mac).catch(() => undefined),
   ]);
   deviceBridges.set(mac, bridge);
-  return Promise.all(
+  const radios = await Promise.all(
     devices.map(async (ifname) => {
       const [info, assoc] = await Promise.all([
         relay<IwinfoInfo>(mac, 'iwinfo', 'info', { device: ifname }),
@@ -714,6 +739,10 @@ export async function fetchDeviceRadios(mac: string): Promise<DeviceRadio[]> {
       };
     }),
   );
+  // Per-station rates, as for this router's own radios (interface names can repeat between devices).
+  const at = Date.now();
+  sampleStations(radios.map((r) => ({ ifname: `${mac}/${r.ifname}`, stations: r.stations, at })));
+  return radios;
 }
 
 /**

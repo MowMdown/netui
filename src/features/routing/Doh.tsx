@@ -6,16 +6,21 @@ import { useApply } from '../../api/useApply';
 import { switchDoh } from '../../api/services';
 import { DOH_PROVIDERS, dohDraft, dohOps, dohSwitch, normalizeDoh, validateDoh, type DohDraft } from '../../model/doh';
 import { useDraft } from '../../lib/useDraft';
+import { sectionsOfType, str } from '../../api/uci';
+import { FILTER_PREFIX } from '../../model/contentFilter';
 import { Banner, Button, Card, Dot, Field, Pill, Spinner, ToggleRow } from '../../components/ui';
 import { AddonCard } from '../../components/InstallAddon';
+import { ForceDnsToggle } from '../../components/ForceDnsToggle';
 
 const PLAN = { returnTo: '/settings/routing' };
 
 /** DNS over HTTPS (https-dns-proxy). Without the package: what it does and how to get it. */
-export function DohCard({ dhcp }: { dhcp: UciConfig }) {
+export function DohCard({ dhcp, fw }: { dhcp: UciConfig; fw?: UciConfig }) {
   const cfg = useUci('https-dns-proxy');
+  // A network with Content Filtering keeps DNS over HTTPS from forcing its lookups to the router.
+  const filtered = !!fw && sectionsOfType(fw, 'rule').some((r) => (str(r.name) ?? '').startsWith(FILTER_PREFIX));
   const apply = useApply();
-  const doh = useMemo(() => (cfg.data ? normalizeDoh(cfg.data, dhcp) : undefined), [cfg.data, dhcp]);
+  const doh = useMemo(() => (cfg.data ? normalizeDoh(cfg.data, dhcp, filtered) : undefined), [cfg.data, dhcp, filtered]);
   const source = useMemo(() => (doh ? dohDraft(doh) : undefined), [doh]);
   const { draft, dirty, stale, reset, update } = useDraft<DohDraft>(source);
   const qc = useQueryClient();
@@ -31,7 +36,7 @@ export function DohCard({ dhcp }: { dhcp: UciConfig }) {
   // The draft follows a render later: not "not installed", just not ready.
   if (!doh || !draft) return null;
   const errors = validateDoh(draft);
-  const ops = dirty ? dohOps(draft, doh, cfg.data, dhcp) : [];
+  const ops = dirty ? dohOps(draft, doh, cfg.data, dhcp, filtered) : [];
   const flip = dirty ? dohSwitch(draft, doh) : undefined;
   const valid = Object.keys(errors).length === 0;
   const busy = apply.busy || switching !== null;
@@ -98,7 +103,7 @@ export function DohCard({ dhcp }: { dhcp: UciConfig }) {
       )}
       <ToggleRow
         label="Encrypt DNS"
-        hint="Names are looked up over an encrypted connection to the provider below, so your internet provider cannot see or change them. Devices that use their own DNS server are sent to the router instead."
+        hint="Names are looked up over an encrypted connection to the provider below, so your internet provider cannot see or change them."
         checked={draft.enabled}
         onChange={(enabled) => update({ enabled })}
       />
@@ -134,6 +139,7 @@ export function DohCard({ dhcp }: { dhcp: UciConfig }) {
               )}
             </Field>
           )}
+          <ForceDnsToggle checked={draft.force} filtered={filtered} zones={doh.forceZones} onChange={(force) => update({ force })} />
           {doh.urls.length > 1 && !dirty && (
             <p class="mt-2 text-xs text-muted">
               {doh.urls.length} providers are configured; choosing one here replaces them.

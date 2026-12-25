@@ -9,6 +9,7 @@ import type {
   AgentPorts,
   DeviceBackup,
   DeviceCredentials,
+  GatewaySshKey,
   DevicePluginError,
   DeviceStatusMap,
   ManagedDeviceList,
@@ -56,6 +57,16 @@ export interface AdoptOptions {
 export async function adoptDevice(ip: string, password: string, name: string, opts: AdoptOptions = {}) {
   const extra = opts.monitor ? { monitor: true, https: opts.https !== false } : {};
   return check(await call<AdoptResult>('netui.devices', 'adopt', { ip, password, name, ...extra })).device!;
+}
+
+/**
+ * Install the newest netui-agent on an access point: the gateway signs in to
+ * it over SSH as root, in a background job that `listDevices` reports as the
+ * device's `update`. Also reaches one whose netui-agent no longer answers
+ * the gateway.
+ */
+export async function updateAgent(mac: string) {
+  check(await call<DevicePluginError>('netui.devices', 'update', { mac }));
 }
 
 /** `restore`: the access point puts back the settings it had before adoption and restarts (see deviceBackup). */
@@ -154,6 +165,17 @@ export async function syncDeviceNetwork(mac: string, gw: GatewayVlans): Promise<
   if (!ops.length) return false;
   await applyOnDevice(mac, ops, NETWORK_SYNC_TIMEOUT_S);
   return true;
+}
+
+/**
+ * The gateway's SSH public key for an access point, as a line for root's
+ * authorized keys there ("ssh-ed25519 ... netui-gateway"). Managed access
+ * points get it from the gateway by themselves; this is for adding it by hand
+ * to one that cannot (an older netui-agent where signing in with a password
+ * is off).
+ */
+export async function gatewaySshKey(mac: string) {
+  return check(await call<GatewaySshKey>('netui.devices', 'ssh_key', { mac })).key!;
 }
 
 export async function deviceCredentials(mac: string) {

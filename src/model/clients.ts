@@ -1,4 +1,4 @@
-import type { AssocStation, BridgeHost, DhcpLeases, HostHints, UciConfig } from '../api/types';
+import type { AssocStation, BridgeHost, DhcpLeases, HostHints, NeighborEntry, UciConfig } from '../api/types';
 import { diffSection, list, sectionsOfType, str, type UciOp } from '../api/uci';
 import { inSubnet, isIPv4 } from '../lib/ip';
 import { isLocallyAdministered, normalizeMac } from '../lib/mac';
@@ -43,6 +43,11 @@ export interface WiredLink {
   age: number;
   /** On a port of this adopted access point. */
   ap?: { mac: string; name: string };
+  /**
+   * The only device heard on this router's port: the port's counters are its
+   * traffic. Not for swconfig VLAN devices ("eth0.1"), which carry a whole VLAN.
+   */
+  alone?: boolean;
 }
 
 /**
@@ -95,6 +100,19 @@ export interface Client {
   ip6?: string[];
   /** Has live connections in the router's connection table (set by the traffic model's hook). */
   active?: boolean;
+  /**
+   * A repeater that puts every device behind it under one MAC of its own
+   * (model/repeater.ts). The row is its DHCP identity; `linkMac` is the MAC
+   * the router hears it under (its WiFi address), when that differs.
+   */
+  repeater?: boolean;
+  linkMac?: string;
+  /**
+   * Behind such a repeater: the router hears this device only under the
+   * repeater's MAC, and its address answered there `age` seconds ago (at
+   * most BRIDGE_FRESH_S: older, it is away).
+   */
+  via?: { mac: string; name: string; age: number };
 }
 
 export interface ClientSources {
@@ -132,10 +150,35 @@ export interface ClientSources {
   wifiPorts?: { ap: Set<string>; mesh: Set<string> };
   /** Adopted access points; a device on a port one of them is on may be its WiFi station (see placeBehindAps). */
   aps?: ApBridge[];
+  /**
+   * Ports without a link now. The bridge remembers a device for five minutes
+   * after its cable was pulled; on a port with no link nothing is there.
+   */
+  noLink?: Set<string>;
 }
 
 /** The bridge forgets a silent device after 300 s; never trust an entry older than that. */
 export const BRIDGE_FRESH_S = 300;
+
+/** Which MAC holds the DHCP lease on each address. */
+export function leaseOwners(leases: DhcpLeases | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const l of leases?.dhcp_leases ?? []) {
+    const mac = normalizeMac(l.macaddr);
+    if (mac) out.set(l.ipaddr, mac);
+  }
+  return out;
+}
+
+/**
+ * Whether the neighbor table reaches some address leased to another MAC: a
+ * repeater that puts the devices behind it under its own MAC. Cheap, so the
+ * repeater model (a lazy chunk) is loaded only where there is one.
+ */
+export function hasRepeater(leases: DhcpLeases | undefined, neigh: NeighborEntry[] | undefined): boolean {
+  const owners = leaseOwners(leases);
+  return !!neigh?.some((e) => (owners.get(e.ip) ?? e.mac) !== e.mac);
+}
 
 /**
  * Merge every source by MAC. A client appears if it holds a lease, is
@@ -220,15 +263,27 @@ export function mergeClients(src: ClientSources): Client[] {
   }
 
   // Hints last: they fill in names and addresses but only create a client
-  // when the address is on a local subnet.
+  // when the address is on a local subnet. An address leased to another MAC
+  // is not this one's: a repeater that puts the devices behind it under its
+  // own MAC holds all their addresses in the neighbor table, and the hint's
+  // name is then any of theirs (model/repeater.ts places them).
+  const owners = leaseOwners(src.leases);
   for (const [raw, h] of Object.entries(src.hints ?? {})) {
     const mac = normalizeMac(raw);
     if (!mac || skip.has(mac)) continue;
-    const local = h.ipaddrs.filter(isIPv4).filter((ip) => subnetOf(ip));
+    // Not when that other MAC is on WiFi itself (a computer on cable and WiFi
+    // answering for both).
+    const foreign = (ip: string) => {
+      const o = owners.get(ip) ?? mac;
+      return o !== mac && !byMac.get(o)?.wireless;
+    };
+    const others = h.ipaddrs.some(foreign);
+    const local = h.ipaddrs.filter(isIPv4).filter((ip) => subnetOf(ip) && !foreign(ip));
     const known = byMac.get(mac);
     if (!known && local.length === 0) continue;
     const c = get(mac)!;
     c.ip ??= local[0];
+    if (others) continue;
     // Hints carry mDNS/DNS names ("tv.local", "tv.lan"); show the host part.
     c.name ??= h.name?.split('.')[0] || h.name;
     if (h.ip6addrs.length) c.ip6 = h.ip6addrs;
@@ -245,9 +300,15 @@ export function mergeClients(src: ClientSources): Client[] {
       const a = apByMac.get(h.mac.toLowerCase());
       if (a && h.age <= BRIDGE_FRESH_S) apsOn.set(h.port, [...(apsOn.get(h.port) ?? []), a]);
     }
+    // Devices heard on each port lately (once each, whatever the VLAN).
+    const heard = new Map<string, Set<string>>();
+    for (const h of src.bridge) {
+      if (h.age > BRIDGE_FRESH_S) continue;
+      heard.set(h.port, (heard.get(h.port) ?? new Set()).add(h.mac.toLowerCase()));
+    }
     const seen = new Map<Client, BridgeHost>();
     for (const h of src.bridge) {
-      if (h.age > BRIDGE_FRESH_S || ap.has(h.port)) continue;
+      if (h.age > BRIDGE_FRESH_S || ap.has(h.port) || src.noLink?.has(h.port)) continue;
       const c = byMac.get(normalizeMac(h.mac) ?? '');
       // The table also lists routers and switches that hold no lease; only
       // devices already known from another source become clients.
@@ -257,7 +318,11 @@ export function mergeClients(src: ClientSources): Client[] {
     }
     for (const [c, h] of seen) {
       const behind = apsOn.get(h.port);
-      const link = behind ? placeBehindAps(c, h, mesh.has(h.port), behind, skip) : { port: h.port, mesh: mesh.has(h.port), age: h.age };
+      const isMesh = mesh.has(h.port);
+      const alone = !isMesh && !h.port.includes('.') && heard.get(h.port)?.size === 1;
+      const link = behind
+        ? placeBehindAps(c, h, isMesh, behind, skip)
+        : { port: h.port, mesh: isMesh, age: h.age, ...(alone && { alone }) };
       if (link) c.wired = link;
     }
     for (const c of byMac.values()) c.bridgeKnown = true;
@@ -304,6 +369,12 @@ function compareClients(a: Client, b: Client): number {
   return (a.name ?? a.mac).localeCompare(b.name ?? b.mac, undefined, { sensitivity: 'base' });
 }
 
+/**
+ * The MAC the router hears the device under, which firewall rules (block,
+ * speed limit, pause) must match: a repeater's WiFi address, not its lease's.
+ */
+export const frameMac = (c: Client): string => c.linkMac ?? c.mac;
+
 export function displayName(c: Client): string {
   return c.name ?? c.mac;
 }
@@ -329,10 +400,11 @@ export function filterFromHistory(): ClientFilter {
  * that left keeps one for up to 12 hours. Without the bridge table (it could
  * not be read), live connections stand in; they too outlast a visit (an open
  * TCP connection stays in the table for up to two hours), so that is the
- * weaker answer.
+ * weaker answer. Behind a repeater (`via`): its address answered there in the
+ * last few minutes.
  */
 export function isOffline(c: Client): boolean {
-  if (c.wireless || c.wired) return false;
+  if (c.wireless || c.wired || c.via) return false;
   return c.bridgeKnown ? true : !c.active;
 }
 
@@ -346,7 +418,8 @@ export function matchesFilter(c: Client, f: ClientFilter): boolean {
     case 'all':
       return true;
     case 'wireless':
-      return !!c.wireless;
+      // Behind a repeater: through its WiFi, as the Dashboard counts it.
+      return !!c.wireless || !!c.via;
     case 'wired':
       return !!c.wired && !c.block?.enabled;
     case 'blocked':
