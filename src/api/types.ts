@@ -466,6 +466,30 @@ export interface ConnectionsReply {
  */
 export interface BridgeReply {
   hosts: BridgeHost[];
+  /** The gateway's IPv4 neighbor table; absent from an access point and when it could not be read. */
+  neigh?: NeighborEntry[];
+}
+
+/** An IPv4 address and the MAC it is reached at (netui.traffic bridge). */
+export interface NeighborEntry {
+  ip: string;
+  /** Lowercase, colon-separated. */
+  mac: string;
+  /** Whole seconds since the address last answered at this MAC. */
+  age: number;
+}
+
+/**
+ * `netui.traffic switch`: an older switch chip's front ports (swconfig), which
+ * are no network devices. `name` is null on a router without one. `hosts` is
+ * the chip's address table (ar8xxx chips only; empty elsewhere), port 0 or
+ * whichever is the CPU's included. Parsed from the same `swconfig show` as
+ * test/fixtures/ubus/ap/tl-wdr4300/swconfig.switch0.show.txt.
+ */
+export interface SwitchState {
+  name: string | null;
+  ports?: { num: number; up: boolean; speed: number | null; duplex?: 'full' | 'half' | null }[];
+  hosts?: { mac: string; port: number }[];
 }
 
 export interface BridgeHost {
@@ -533,10 +557,11 @@ export interface ManagedDevice {
   /** Current address (DHCP lease by MAC), else the last one seen. */
   ip?: string;
   online: boolean;
-  hostname?: string;
+  /** null while offline, like `agent`. */
+  hostname?: string | null;
   release?: string;
   /** netui-agent version, only while online. */
-  agent?: string;
+  agent?: string | null;
   /** Unix seconds. */
   adopted_at?: number;
   /** It proves its identity before the gateway sends it anything (false: an older agent). Absent from older gateways. */
@@ -548,6 +573,31 @@ export interface ManagedDevice {
    * (no sync, no settings, no restart; its login there is read-only). Absent from older gateways.
    */
   monitor?: boolean;
+  /**
+   * It has the gateway's SSH key among root's authorized keys: updating
+   * netui-agent signs in with that, also where signing in with a password is
+   * off. Absent from gateways before 0.7.3.
+   */
+  ssh_key?: boolean;
+  /**
+   * Why it cannot take that key, as its netui-agent said: "no ssh" (dropbear
+   * is not its SSH server, or cannot use an Ed25519 key) or "no key" (adopted
+   * before access points got a key at adoption).
+   */
+  ssh_no?: string;
+  /** The gateway's job that installs the newest netui-agent on it (netui.devices update); absent when none ran since the gateway started. */
+  update?: AgentUpdate;
+}
+
+export interface AgentUpdate {
+  state: 'running' | 'done' | 'failed';
+  /** Unix seconds. */
+  started: number;
+  /** failed: why, as a sentence without a period. */
+  error?: string;
+  /** done: netui-agent before and after ("0.6.0-r1"). */
+  from?: string;
+  version?: string;
 }
 
 /** An access point running netui-agent that no gateway here has adopted. */
@@ -606,6 +656,11 @@ export interface SyncOutcome extends DevicePluginError {
 
 export interface SyncResult {
   devices: Record<string, SyncOutcome>;
+}
+
+/** `netui.devices ssh_key`: the gateway's SSH public key for one access point, as a line for its authorized keys. */
+export interface GatewaySshKey extends DevicePluginError {
+  key?: string;
 }
 
 export interface DeviceCredentials extends DevicePluginError {

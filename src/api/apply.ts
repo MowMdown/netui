@@ -13,7 +13,7 @@
 
 import * as uci from './uci';
 import { isHostName } from '../lib/ip';
-import { canConfirm, expireSession, getSession, saveSession, SessionExpiredError, TransportError, UbusError, UbusStatus, type Session } from './ubus';
+import { canConfirm, expireSession, getSession, MAX_SESSION_TIMEOUT_MS, saveSession, SessionExpiredError, TransportError, UbusError, UbusStatus, type Session } from './ubus';
 
 export interface ApplyPlan {
   /** Packages that were staged; reverted if the router rolls back. */
@@ -42,6 +42,12 @@ export interface ApplyPlan {
   reconnect?: string[];
   /** Ways this device may lose the router for good, warned about in the review. */
   cutoff?: string[];
+  /**
+   * Packages whose follow-up step (api/services.ts) this change does not need:
+   * the service's own reload picks it up (ad blocking's force DNS, say, where
+   * the step would download every block list again).
+   */
+  quiet?: readonly string[];
 }
 
 /** Rollback window when the user may have to reconnect this device by hand (model/reconnect.ts). */
@@ -329,7 +335,8 @@ function cleanHandoff(raw: unknown, now: number): Handoff | null {
   if (typeof h.from !== 'string' || !HOST.test(h.from)) return null;
   if (!Array.isArray(h.packages) || !h.packages.every((p) => typeof p === 'string' && PKG.test(p))) return null;
   const returnTo = typeof h.returnTo === 'string' && ROUTE.test(h.returnTo) ? h.returnTo : '/';
-  const timeoutMs = typeof s.timeoutMs === 'number' && s.timeoutMs >= 60_000 && s.timeoutMs <= 3_600_000 ? s.timeoutMs : 300_000;
+  const timeoutMs =
+    typeof s.timeoutMs === 'number' && s.timeoutMs >= 60_000 && s.timeoutMs <= MAX_SESSION_TIMEOUT_MS ? s.timeoutMs : 300_000;
   const username = typeof s.username === 'string' && /^[a-z0-9_]{1,32}$/.test(s.username) ? s.username : '';
   return {
     // The role comes from the router (acceptHandoff), never from the link.

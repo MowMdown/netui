@@ -4,7 +4,7 @@ import { seedFreeSpace } from '../../../test/fakeReads/packages';
 import { resetRouter, router } from '../../../test/fakeRouter';
 import { renderApp } from '../../../test/renderApp';
 import { applyReviewed } from '../../../test/applyFlow';
-import { type } from '../../../test/dom';
+import { pick, type } from '../../../test/dom';
 import type { UciGet } from '../../api/types';
 import recorded from '../../../test/fixtures/ubus/bench-v2/gateway.uci.get.adblock-fast.json';
 
@@ -37,6 +37,36 @@ describe('ad blocking', () => {
     expect(Object.values(cfg).find((s) => s.name === 'Hagezi - Pro')!.enabled).toBe('1');
     expect(router.calls.some((x) => x.object === 'netui.services' && x.method === 'adblock_apply')).toBe(true);
     expect(await screen.findByText(/Blocking 227,848 domains/, {}, { timeout: 8000 })).toBeTruthy();
+  }, 12_000);
+
+  it('a filter turned on turns its force DNS off, without downloading the lists again', async () => {
+    router.configs['adblock-fast']!.config!.enabled = '1';
+    await card();
+    await screen.findByRole('combobox', { name: 'Content filter for LAN' });
+    pick(document.body, 'Content filter for LAN', 'family');
+    await applyReviewed();
+    expect(router.configs['adblock-fast']!.config).toMatchObject({ force_dns: '0', netui_force_dns: '1' });
+    expect(router.calls.some((x) => x.object === 'netui.services' && x.method === 'adblock_apply')).toBe(false);
+  }, 12_000);
+
+  it('leaves devices their own DNS when asked to, without downloading the lists again (issue #25)', async () => {
+    const cfg = router.configs['adblock-fast']!;
+    cfg.config!.enabled = '1';
+    // Running as set up: a list is on, so the switch is the only change.
+    Object.values(cfg).find((x) => x.name === 'Hagezi - Pro')!.enabled = '1';
+    const c = await card();
+    const sw = (await within(c).findByRole('switch', { name: "Send devices' DNS to the router" })) as HTMLInputElement;
+    expect(sw.checked).toBe(true);
+    expect(c.textContent).toMatch(/In the firewall zone lan: .*DNS over TLS is blocked/);
+    fireEvent.click(sw);
+    expect(c.textContent).toMatch(/keep using it/);
+    fireEvent.click(within(c).getByRole('button', { name: 'Apply Changes' }));
+    await applyReviewed();
+    const after = router.configs['adblock-fast']!.config!;
+    expect(after).toMatchObject({ enabled: '1', force_dns: '0' });
+    expect(after.netui_force_dns).toBeUndefined();
+    expect(router.writes().filter((w) => w.args.config === 'adblock-fast')).toHaveLength(1);
+    expect(router.calls.some((x) => x.object === 'netui.services' && x.method === 'adblock_apply')).toBe(false);
   }, 12_000);
 
   it('does not accept a bad domain', async () => {

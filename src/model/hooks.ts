@@ -1,22 +1,24 @@
-import { useMemo } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useQueries } from '@tanstack/react-query';
-import type { ManagedDevice } from '../api/types';
+import type { BoardJson, ManagedDevice } from '../api/types';
 import {
   firstError,
   useBoardJson,
   useBridgeHosts,
   useDevices,
+  useSwitchState,
   useHostHints,
   useInterfaces,
   useLeases,
   useManagedDevices,
+  useNeighbors,
   deviceBridges,
   fetchDeviceRadios,
   deviceKeys,
   useUci,
   useWifiState,
 } from '../api/queries';
-import { mergeClients, type ApBridge } from './clients';
+import { hasRepeater, mergeClients, type ApBridge } from './clients';
 import { normalizeWan, wanExposure } from './internet';
 import { normalizeBlockRules } from './firewall';
 import { normalizeLimits } from './speedLimit';
@@ -55,29 +57,68 @@ export function useNetworks() {
   return { networks, subnets, network, dhcp, firewall, ifaces, error: firstError(network, dhcp, firewall, ifaces) };
 }
 
+/** A lazy model chunk, loaded the first time it is needed. */
+function useLazyModule<T>(need: boolean, load: () => Promise<T>): T | undefined {
+  const [mod, setMod] = useState<T>();
+  useEffect(() => {
+    if (need && !mod) void load().then(setMod);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [need, mod]);
+  return need ? mod : undefined;
+}
+
+/** model/switchChip, loaded only on a router whose board.json has a switch chip. */
+const useChipModule = (board: BoardJson | undefined) => useLazyModule(!!board?.switch, () => import('./switchChip'));
+
 /** Ports and VLANs on the LAN bridge. Link state refreshes every 10 s. */
 export function useSwitch() {
   const network = useUci('network');
   const firewall = useUci('firewall');
   const devices = useDevices(10_000);
   const board = useBoardJson();
+  // An older switch chip: its front ports' links come from the chip.
+  const chip = useSwitchState(board.data);
+  const chipModule = useChipModule(board.data);
   // board.json only refines the port list: wait for it, but carry on without
   // it if it fails (no luci-rpc).
-  const ready = network.data && !board.isPending;
+  const ready = network.data && !board.isPending && (!board.data?.switch || chipModule);
+  const sw = useMemo(() => {
+    if (!ready) return undefined;
+    const base = normalizeSwitch(network.data!, firewall.data, devices.data, board.data);
+    return chipModule ? chipModule.chipSwitch(base, network.data!, firewall.data, board.data, chip.data) : base;
+  }, [ready, network.data, firewall.data, devices.data, board.data, chip.data, chipModule]);
+  return { sw, chip: chip.data, network, firewall, devices, error: firstError(network, firewall, devices) };
+}
+
+/**
+ * Only on a router with an older switch chip: its front ports and address
+ * table, for placing wired devices. Elsewhere nothing is read or polled.
+ */
+function useSwitchChip() {
+  const board = useBoardJson();
+  const chip = useSwitchState(board.data);
+  const chipModule = useChipModule(board.data);
+  const network = useUci('network', !!board.data?.switch);
+  const firewall = useUci('firewall', !!board.data?.switch);
   const sw = useMemo(
-    () => (ready ? normalizeSwitch(network.data!, firewall.data, devices.data, board.data) : undefined),
-    [ready, network.data, firewall.data, devices.data, board.data],
+    () =>
+      chipModule && network.data && chip.data
+        ? chipModule.chipSwitch(normalizeSwitch(network.data, firewall.data, undefined, board.data), network.data, firewall.data, board.data, chip.data)
+        : undefined,
+    [chipModule, board.data, network.data, firewall.data, chip.data],
   );
-  return { sw, network, firewall, devices, error: firstError(network, firewall, devices) };
+  return { sw, chip: chip.data, onSwitchPorts: chipModule?.onSwitchPorts };
 }
 
 export function useClients() {
   const leases = useLeases();
   const hints = useHostHints();
+  const neigh = useNeighbors();
   const devices = useDevices(false);
   const { subnets, dhcp, firewall } = useNetworks();
   const { model: wifi, wireless, live } = useWifiModel({ assoc: true });
   const bridge = useBridgeHosts();
+  const { sw, chip, onSwitchPorts } = useSwitchChip();
 
   const blocks = useMemo(() => (firewall.data ? normalizeBlockRules(firewall.data) : undefined), [firewall.data]);
   const limits = useMemo(() => (firewall.data ? normalizeLimits(firewall.data) : undefined), [firewall.data]);
@@ -101,6 +142,20 @@ export function useClients() {
     return { ap, mesh };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wifiKey]);
+  // Behind an older switch chip the bridge hears every wired device on the CPU
+  // port's VLAN device (eth0.1); the chip's address table names its front port.
+  const bridgeHosts = useMemo(
+    () => (onSwitchPorts ? onSwitchPorts(bridge.data, sw, chip) : bridge.data),
+    [onSwitchPorts, bridge.data, sw, chip],
+  );
+  // Ports without a link: network devices, and an older switch chip's front ports.
+  const noLink = useMemo(() => {
+    if (!devices.data) return undefined;
+    const out = new Set(Object.keys(devices.data).filter((d) => devices.data![d]!.carrier === false));
+    if (sw?.chip && chip) for (const p of sw.ports) if (!p.carrier) out.add(p.name);
+    return out;
+  }, [devices.data, sw, chip]);
+  const ownMacs = useMemo(() => (devices.data ? routerMacs(devices.data) : undefined), [devices.data]);
   const merged = useMemo(
     () =>
       mergeClients({
@@ -110,15 +165,33 @@ export function useClients() {
         assoc: [...(wifi?.assoc ?? []), ...apAssoc],
         blocks,
         limits,
-        routerMacs: devices.data ? routerMacs(devices.data) : undefined,
+        routerMacs: ownMacs,
         subnets,
-        bridge: wifiPorts && bridge.data,
+        bridge: wifiPorts && bridgeHosts,
         wifiPorts,
         aps: apBridges,
+        noLink,
       }),
-    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, devices.data, subnets, apAssoc, bridge.data, wifiPorts, apBridges],
+    [leases.data, hints.data, dhcp.data, wifi, blocks, limits, ownMacs, subnets, apAssoc, bridgeHosts, wifiPorts, apBridges, noLink],
   );
-  const clients = useMemo(() => (infra.size ? merged.filter((c) => !infra.has(c.mac)) : merged), [merged, infra]);
+  // A repeater that puts the devices behind it under its own MAC (issue #29).
+  const repeaters = useLazyModule(
+    useMemo(() => hasRepeater(leases.data, neigh.data), [leases.data, neigh.data]),
+    () => import('./repeater'),
+  );
+  const placed = useMemo(
+    () =>
+      repeaters
+        ? repeaters.placeRepeaters(merged, {
+            leases: leases.data,
+            neigh: neigh.data,
+            routerMacs: ownMacs,
+            subnets,
+          })
+        : merged,
+    [repeaters, merged, leases.data, neigh.data, ownMacs, subnets],
+  );
+  const clients = useMemo(() => (infra.size ? placed.filter((c) => !infra.has(c.mac)) : placed), [placed, infra]);
   return {
     clients,
     subnets,
@@ -169,7 +242,8 @@ export function useEvents(refetchInterval?: number | false) {
 // --- Clients / Insights -----------------------------------------------------
 
 import { useEffect as useEffectCI, useState as useStateCI } from 'preact/hooks';
-import { stationRate, useConntrack } from '../api/queries';
+import { portRate, stationRate, useConntrack, useDevices as useDevicesCI } from '../api/queries';
+import { POLL_INTERVAL_MS } from '../lib/throughput';
 import { clientAddresses, isOffline, withRadioInfo, type Client } from './clients';
 import { localPredicate, traffic } from './traffic';
 
@@ -184,14 +258,19 @@ export interface ClientRate {
 
 /**
  * A client's current throughput, the same figure everywhere (Client
- * Devices, Insights): on WiFi from the station's counters, which see every
- * frame (connection counters miss offloaded flows and can stay at zero);
- * otherwise from its connections. A device that is gone has none.
+ * Devices, Insights, Topology): on WiFi from the station's counters, which see
+ * every frame (connection counters miss offloaded flows and can stay at
+ * zero); wired and alone on one of this router's ports, from that port's
+ * counters (same reason); otherwise from its connections. A device that is
+ * gone has none.
  */
 export function clientRate(c: Client): ClientRate | undefined {
   if (isOffline(c)) return undefined;
-  const st = c.wireless && stationRate(c.mac);
+  const st = c.wireless && stationRate(c.linkMac ?? c.mac);
   if (st && (st.down != null || st.up != null)) return { down: st.down, up: st.up, both: (st.down ?? 0) + (st.up ?? 0) };
+  const port = !c.wireless && c.wired?.alone && !c.wired.ap ? portRate(c.wired.port) : undefined;
+  // From the port's view tx is what goes to the device: its download.
+  if (port && (port.rx != null || port.tx != null)) return { down: port.tx, up: port.rx, both: (port.tx ?? 0) + (port.rx ?? 0) };
   const t = traffic.host(clientAddresses(c));
   return t && { both: t.rate };
 }
@@ -207,6 +286,8 @@ export function useClientDetails(opts: { traffic?: boolean } = {}) {
   const live = useWifiState({ assoc: true });
   const ifaces = useInterfaces();
   const ct = useConntrack(opts.traffic ?? true);
+  // Port counters every 3 s: the rate of a device alone on a port (clientRate).
+  useDevicesCI(POLL_INTERVAL_MS);
   const [, bump] = useStateCI(0);
 
   const isLocal = useMemo(() => {

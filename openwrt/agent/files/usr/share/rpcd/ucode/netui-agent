@@ -29,6 +29,13 @@
 //            and the old one comes back on release (/usr/libexec/netui-agent/monitor).
 //   set_key  the gateway's login, once: the key, for a device adopted before
 //            keys existed.
+//   ssh_key  the gateway's login: add the gateway's SSH public key to root's
+//            authorized keys (gateway-key set), and say which SSH host keys
+//            this device has. The gateway signs in with it to update
+//            netui-agent, so that works where signing in with a password is
+//            off, and only to a device with those host keys. The request and
+//            the reply are sealed with the key this device got at adoption: a
+//            session of the gateway's login alone cannot plant a key here.
 //   release  the gateway's login: forget the gateway (the device stays an AP;
 //            a monitored one gets back its own certificate and loses the login).
 //   backup   the gateway's login: whether the settings from before adoption
@@ -43,12 +50,26 @@ import { readfile, writefile, mkdir, unlink, access, popen, lsdir, chmod } from 
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 
+// One call on a connection of its own, closed again. ucode's ubus module
+// (since 2026-10) frees a connection only on disconnect(): without it rpcd
+// keeps one socket per call until ubusd runs out of descriptors.
+function ubus_call(object, method, args) {
+	const u = connect();
+	if (!u)
+		return null;
+	const r = u.call(object, method, args ?? {});
+	u.disconnect();
+	return r;
+}
+
 const STATE = '/etc/netui-agent/adopted.json';
 // Monitor-only adoption: what it added and how to take it away (monitor save).
 const MONITOR = '/usr/libexec/netui-agent/monitor';
 const MONITOR_DIR = '/etc/netui-agent/monitor';
 // Settings from before adoption (access-point save), and restore.sh.
 const BEFORE = '/etc/netui-agent/before';
+// The gateway's SSH key among root's authorized keys (set, remove, hostkeys).
+const GATEWAY_KEY = '/usr/libexec/netui-agent/gateway-key';
 const AGENT_VERSION = '@VERSION@';
 
 function shellquote(s) {
@@ -81,6 +102,10 @@ const KEY = /^[A-Za-z0-9]{32,64}$/;
 const CERT_STATE = '/etc/netui-agent/cert.json';
 const NONCE = /^[A-Za-z0-9]{16,64}$/;
 const IPV4 = /^[0-9]{1,3}(\.[0-9]{1,3}){3}$/;
+// An Ed25519 public key as SSH writes it (always these 68 characters), and
+// any SSH host key ("<type> <key>").
+const SSH_KEY = /^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+\/]{43}$/;
+const HOST_KEY = /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+\/]+=*$/;
 
 // Hex SHA-256 of a string: ucode's digest module where installed, else
 // busybox sha256sum on a private temp file (never on a command line).
@@ -101,6 +126,14 @@ function sha256(text) {
 	return match(out ?? '', /^[0-9a-f]{64}/)?.[0];
 }
 
+// What only a holder of this device's key can compute for `text`: a hash of
+// the key and a hash of the key and the text (two rounds, so a seal cannot
+// be stretched into the seal of a longer text).
+function seal(label, key, text) {
+	const inner = sha256(`${label}:${key}:${text}`);
+	return inner ? sha256(`${label}:${key}:${inner}`) : null;
+}
+
 // uhttpd's certificate and key, where it serves HTTPS and a certificate can be made.
 function https_files() {
 	const c = cursor().get_all('uhttpd', 'main');
@@ -113,24 +146,58 @@ function https_files() {
 	return { cert: c.cert ?? '/etc/uhttpd.crt', key: c.key ?? '/etc/uhttpd.key' };
 }
 
-// Make uhttpd's certificate name exactly these addresses (one name each:
-// px5g takes one per -addext). Returns true when it was replaced, and
-// uhttpd restarts to use it; false when it already did; null on failure.
+// An IPv4 address as eight hex digits ("c0a80106").
+function ip_hex(ip) {
+	return join('', map(split(ip, '.'), (n) => sprintf('%02x', +n)));
+}
+
+// The way cert_for names addresses. A certificate made another way (by an
+// earlier netui-agent) is made again.
+const CERT_NAMES = 2;
+
+// Make uhttpd's certificate name exactly these addresses, in the forms the
+// gateway's TLS library (mbedtls, through uclient-fetch) takes for a URL with
+// an IP address in it:
+// - IP:<address>, the standard form. From 3.6.8 on mbedtls accepts only this
+//   one for an address. px5g 11 and older (OpenWrt 24.10, 25.12 up to
+//   25.12.6) write it as 16 bytes for an IPv4 address, which matches nothing:
+//   checked in the result.
+// - where px5g gets that wrong, DNS:0x<address in hex> instead: the gateway
+//   then connects to https://0x<hex>/ (the same address to the resolver, a
+//   name to mbedtls).
+// - DNS:<address>, which mbedtls up to 3.6.7 accepts for the address, for a
+//   gateway whose netui only knows that form.
+// One name per -addext, as px5g wants them. Returns true when it was replaced,
+// and uhttpd restarts to use it; false when it already did; null on failure.
 function cert_for(files, ips) {
 	const want = join(' ', sort([...ips]));
 	const state = json(readfile(CERT_STATE) ?? 'null');
-	if (state?.ips == want && access(files.cert))
+	if (state?.ips == want && state?.names == CERT_NAMES && access(files.cert))
 		return false;
-	let cmd = `px5g selfsigned -der -days 3650 -newkey ec -pkeyopt ec_paramgen_curve:P-256 ` +
-		`-keyout ${shellquote(files.key + '.new')} -out ${shellquote(files.cert + '.new')} ` +
-		`-subj /CN=netui-ap -addext extendedKeyUsage=serverAuth`;
-	for (let ip in ips)
-		cmd += ` -addext subjectAltName=DNS:${ip}`;
-	if (system(`${cmd} >/dev/null 2>&1`) != 0 || !access(files.cert + '.new'))
+	const crt = files.cert + '.new', key = files.key + '.new';
+	const make = (standard) => {
+		let cmd = `px5g selfsigned -der -days 3650 -newkey ec -pkeyopt ec_paramgen_curve:P-256 ` +
+			`-keyout ${shellquote(key)} -out ${shellquote(crt)} ` +
+			`-subj /CN=netui-ap -addext extendedKeyUsage=serverAuth`;
+		for (let ip in ips)
+			cmd += ` -addext subjectAltName=DNS:${ip} -addext subjectAltName=` + (standard ? `IP:${ip}` : `DNS:0x${ip_hex(ip)}`);
+		unlink(crt);
+		if (system(`${cmd} >/dev/null 2>&1`) != 0 || !access(crt))
+			return false;
+		if (!standard)
+			return true;
+		// Tag 7 (iPAddress) of 4 bytes, then the address.
+		const der = hexenc(readfile(crt) ?? '');
+		return !length(filter(ips, (ip) => index(der, '8704' + ip_hex(ip)) < 0));
+	};
+	if (!make(true) && !make(false)) {
+		unlink(crt);
+		unlink(key);
 		return null;
-	chmod(files.key + '.new', 0600);
-	system(`mv ${shellquote(files.key + '.new')} ${shellquote(files.key)} && mv ${shellquote(files.cert + '.new')} ${shellquote(files.cert)}`);
-	writefile(CERT_STATE, sprintf('%J\n', { ips: want }));
+	}
+	chmod(key, 0600);
+	system(`mv ${shellquote(key)} ${shellquote(files.key)} && mv ${shellquote(crt)} ${shellquote(files.cert)}`);
+	writefile(CERT_STATE, sprintf('%J\n', { ips: want, names: CERT_NAMES }));
 	// After this reply: the restart drops the connection it travels on.
 	system('(sleep 1; /etc/init.d/uhttpd restart) >/dev/null 2>&1 &');
 	return true;
@@ -229,7 +296,7 @@ function switch_state(sw, mac) {
 const methods = {
 	info: {
 		call: function() {
-			const board = connect()?.call('system', 'board') ?? {};
+			const board = ubus_call('system', 'board') ?? {};
 			const state = adopted();
 			return {
 				agent: AGENT_VERSION,
@@ -269,6 +336,8 @@ const methods = {
 				return { error: 'could not create the gateway login' };
 			// Sessions of this login from before (another gateway's, a monitoring one's).
 			drop_sessions(a.username);
+			// And the SSH key of a gateway from before: this one sends its own.
+			system(`${GATEWAY_KEY} remove >/dev/null 2>&1`);
 
 			if (length(a.root_password) &&
 			    system(`(echo ${shellquote(a.root_password)}; sleep 1; echo ${shellquote(a.root_password)}) | /bin/busybox passwd root >/dev/null 2>&1`) != 0)
@@ -368,8 +437,39 @@ const methods = {
 			if (!match(request.args.key ?? '', KEY))
 				return { error: 'invalid key' };
 			state.key = request.args.key;
+			// It proves who this device is from now on. It does not open what
+			// a key given at adoption opens (ssh_key): a session of this login
+			// could have set it.
+			state.key_by = 'login';
 			save_state(state);
 			return { result: true };
+		}
+	},
+
+	ssh_key: {
+		args: { key: 'key', nonce: 'nonce', tag: 'tag' },
+		call: function(request) {
+			const a = request.args;
+			const state = adopted();
+			// A monitored device is never changed.
+			if (!state || state.monitor)
+				return { error: 'not managed' };
+			// Not with a key the gateway's login set itself (set_key): whoever
+			// holds a session of that login could have set it, and seal with it.
+			if (!state.key || state.key_by == 'login')
+				return { error: 'no key' };
+			if (!match(a.key ?? '', SSH_KEY) || !match(a.nonce ?? '', NONCE))
+				return { error: 'invalid arguments' };
+			// Root's authorized keys are more than the gateway's login may
+			// touch: the caller must hold this device's key as well.
+			const want = seal('netui-ssh', state.key, `${a.nonce}:${a.key}`);
+			if (!want || a.tag != want)
+				return { error: 'wrong tag' };
+			const rc = system(`${GATEWAY_KEY} set ${shellquote(a.key)} >/dev/null 2>&1`);
+			if (rc != 0)
+				return { error: rc == 3 ? 'no ssh' : 'could not write the key' };
+			const hostkeys = filter(split(sh(`${GATEWAY_KEY} hostkeys 2>/dev/null`) ?? '', '\n'), (l) => match(l, HOST_KEY));
+			return { result: true, hostkeys, tag: seal('netui-hostkeys', state.key, `${a.nonce}:${join('\n', hostkeys)}`) };
 		}
 	},
 
@@ -422,8 +522,9 @@ const methods = {
 		call: function() {
 			if (!access(`${BEFORE}/restore.sh`))
 				return { error: 'none' };
-			// After replying: it restarts.
-			system(`(sleep 2; sh ${BEFORE}/restore.sh) >/dev/null 2>&1 &`);
+			// After replying: it restarts. The gateway's SSH key goes too
+			// (a restore.sh saved by an older netui-agent does not know it).
+			system(`(sleep 2; ${GATEWAY_KEY} remove; sh ${BEFORE}/restore.sh) >/dev/null 2>&1 &`);
 			return { result: true };
 		}
 	},
@@ -440,6 +541,7 @@ const methods = {
 					uci.commit('rpcd');
 				}
 				unlink(STATE);
+				system(`${GATEWAY_KEY} remove >/dev/null 2>&1`);
 			}
 			// A deleted login's sessions stay valid until they time out.
 			drop_sessions(state?.username);

@@ -508,7 +508,7 @@ function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfi
   const adblock = useUci('adblock-fast');
   const doh = useUci('https-dns-proxy');
   const settings = useMemo(() => normalizeDnsSettings(dhcp), [dhcp]);
-  const force = useMemo(() => (fw ? readForceDns(fw) : undefined), [fw]);
+  const force = useMemo(() => (fw ? readForceDns(fw, network) : undefined), [fw, network]);
   const elsewhere = forcedElsewhere(adblock.data, doh.data, !!doh.data && normalizeDoh(doh.data, dhcp).active);
   const source = useMemo<SettingsDraft | undefined>(
     () =>
@@ -545,7 +545,7 @@ function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfi
   const waiting = !!fw && forceDns && !dump;
   const forceOps =
     fw && !waiting
-      ? forceDnsOps(fw, forceDns, dump ? localServers(upstreamServers(next.servers, network, dump), localNets(fw, dump)) : undefined)
+      ? forceDnsOps(fw, forceDns, dump ? localServers(upstreamServers(next.servers, network, dump), localNets(fw, dump, network)) : undefined, network)
       : [];
   const ops: UciOp[] = [...(dirty ? dnsSettingsOps(next, dhcp) : []), ...forceOps];
   const valid = Object.keys(errors).length === 0 && !(waiting && !force?.on);
@@ -636,8 +636,8 @@ function DnsSettingsCard({ dhcp, fw, network }: { dhcp: UciConfig; fw?: UciConfi
       {fw && elsewhere.length > 0 && (
         <p class="pb-2 text-xs text-muted">
           {elsewhere.join(' and ').replace(/^./, (c) => c.toUpperCase())} already {elsewhere.length > 1 ? 'send' : 'sends'}{' '}
-          devices’ DNS to the router through {elsewhere.length > 1 ? 'their' : 'its'} own setting, whether this switch is on or
-          off.
+          devices’ DNS to the router, and {elsewhere.length > 1 ? 'block' : 'blocks'} DNS over TLS, through{' '}
+          {elsewhere.length > 1 ? 'their' : 'its'} own “Send devices' DNS to the router” switch, whether this one is on or off.
         </p>
       )}
       <ToggleRow
@@ -703,7 +703,7 @@ function DnsTab({ dhcp, fw, network }: { dhcp: UciConfig | undefined; fw?: UciCo
         </div>
       </TableCard>
       <ForkSlot name="dns" />
-      {dhcp && <DohCard dhcp={dhcp} />}
+      {dhcp && <DohCard dhcp={dhcp} fw={fw} />}
       {dhcp && <DnsSettingsCard dhcp={dhcp} fw={fw} network={network} />}
       {dhcp && sel === 'new' && <RecordForm records={records ?? []} dhcp={dhcp} onClose={() => setSel(null)} />}
       {dhcp && current && (

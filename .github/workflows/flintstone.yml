@@ -1,18 +1,14 @@
 name: FlintStone build
 
-# Every pull request merged into the flintstone branch builds netui and
-# publishes it as this repository's latest release, mirrored on its Pages site, so routers pointed
-# at it (System > About > Update source) see it as an update.
-# Version: the highest vX.Y.Z tag (package.json's version if there is none),
-# plus the next build number under it: push a v0.5.2 tag and the next build
-# is v0.5.2.1, then v0.5.2.2, until a v0.5.3 tag. Each build tags itself.
+# By hand only (Actions > FlintStone build > Run workflow, on flintstone):
+# builds flintstone as it is and publishes it as the latest release, under the
+# next free build number: the highest vX.Y.Z tag (package.json's version if
+# there is none) plus .1, .2, ... The usual way is to push a tag on flintstone
+# yourself (release.yml); merging a pull request builds nothing.
 # Only runs outside msjonker/netui. Needs Settings > Pages > Source set to
 # "GitHub Actions".
 
 on:
-  pull_request:
-    branches: [flintstone]
-    types: [closed]
   workflow_dispatch:
 
 permissions:
@@ -24,8 +20,7 @@ concurrency:
 
 jobs:
   web:
-    # Merged, not just closed; or Actions > FlintStone build > Run workflow, on flintstone only.
-    if: github.repository != 'msjonker/netui' && (github.event.pull_request.merged || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/flintstone'))
+    if: github.repository != 'msjonker/netui' && github.ref == 'refs/heads/flintstone'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -33,8 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The merge commit on flintstone, not the pull request's own head.
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
           fetch-depth: 0
       - name: Version
         id: version
@@ -103,11 +96,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.web.outputs.version }}
           SHA: ${{ needs.web.outputs.sha }}
-          PR: ${{ github.event.pull_request.html_url }}
         run: |
           (cd packages && sha256sum -- * > SHA256SUMS)
           cat > notes.md <<EOF
-          FlintStone build of \`${SHA::7}\` on flintstone. ${PR}
+          FlintStone build of \`${SHA::7}\` on flintstone.
 
           On the router: \`cd /tmp && wget -O netui.apk https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/download/netui.apk && apk add --allow-untrusted netui.apk\`
           EOF

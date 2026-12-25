@@ -119,6 +119,11 @@ your router has no HTTPS yet: use **http://192.168.1.1/netui/** and add it
 under **Settings → System → Secure Access**.) Sign in as `netui` with the
 password you just chose.
 
+While a netui page is open you stay signed in. Once nothing is using it (a
+tab in the background, a computer asleep), netui signs you out after 5
+minutes. On your own computer, tick **Keep me signed in** when you sign in to
+make that up to a day; the browser remembers the tick.
+
 ![The dashboard](screenshots/dashboard.png)
 
 The bar on the left (along the bottom on a phone) has the main sections:
@@ -330,6 +335,15 @@ switch or access point shows that port). A device the router has not heard
 from in the last five minutes is **Offline**, even while it still holds its
 address for a few hours.
 
+A WiFi range extender in repeater mode usually passes on every device behind
+it under its own WiFi address. netui recognizes that: the extender is marked
+**Repeater**, and the devices behind it show **Through** and the extender's
+name, connected while their address answered there in the last five minutes.
+The router cannot tell those devices apart by their hardware address, so
+blocking, speed limits and pausing cannot single one of them out; doing it to
+the extender affects every device behind it. A device behind it that sends
+nothing at all for five minutes shows as Offline.
+
 ![A device's details](screenshots/client-connections.png)
 
 Click a device to:
@@ -440,11 +454,31 @@ trackers**, keep the suggested list, and apply; the lists download in about a
 minute. If a website stops working, put its name under **Never block**.
 (An add-on.)
 
+**Send devices' DNS to the router** (on the Ad Blocking card, and on the
+DNS over HTTPS card) is on by default: devices set to their own DNS server
+get the router's answers, so ads stay blocked on them too, and encrypted DNS
+over TLS is blocked. A phone's **Private DNS** set to a server name then
+stops working. Turn the switch off to leave such devices alone; every other
+device still uses the router. It covers the firewall zone the card names
+(`lan` unless you changed it), not guest or other networks; **Force all
+devices to use the router's DNS** below covers every network, without
+blocking encrypted DNS.
+
 ![Ad blocking](screenshots/ad-blocking.png)
 
 **Content filtering** (same tab) is for families: per network, choose
 **Malware blocking**, or **Family** to also block adult sites. It uses
-Cloudflare's free filtering service.
+Cloudflare's free filtering service. Devices on that network are given the
+filtering DNS servers, and DNS to any other server is refused on every way
+out to the internet (the VPN service's too). While a network is filtered, ad
+blocking and DNS over HTTPS stop sending its DNS to the router, which would
+answer without the filter; they do again once no network is filtered.
+**Partly applied** with a **Repair** button means something changed since
+(a second way out, or one of those turned back on): Repair puts it right.
+Through a VPN service, some providers answer every DNS lookup themselves, so
+the filter may not apply there. netui says so on the network's row; adding
+the two filtering servers it names to the VPN's **Skip the VPN** list sends
+those lookups around the tunnel.
 
 **Port Forwarding** lets something on the internet reach a device at home,
 for example a game console or a home server. Only add what a device's manual
@@ -466,13 +500,15 @@ answers DNS that devices send to any other server from the router, so local
 names, ad blocking and the VPN service's chosen sites hold for devices that
 were set to their own DNS server too. Encrypted DNS (DoT, DoH) and VPNs on
 the device are not caught, and networks with Content Filtering keep their
-filtering servers. If ad blocking or DNS over HTTPS already does this, netui
-says so.
+filtering servers. Ad blocking and DNS over HTTPS each have a switch of their
+own that does this and also blocks DNS over TLS (see above); netui says so
+here while one of them is on.
 
 **DNS over HTTPS** (**Settings → Routing & DNS → DNS**) encrypts the router's
 name lookups ("where is example.com?"), so your internet provider can no
 longer see or change them. Turn on **Encrypt DNS** and pick a provider; some
-also block malware or adult sites. (An add-on.)
+also block malware or adult sites. Its **Send devices' DNS to the router**
+switch works as on the Ad Blocking card. (An add-on.)
 
 **Policies** and **Traffic Rules** decide which networks may talk to which.
 The defaults are safe: leave them unless you know why you want a change.
@@ -482,8 +518,13 @@ anything open to the internet, WiFi without a password or with an old or
 easily guessed one, WPS, a guest network that can reach your other devices,
 automatic port forwarding (UPnP) without secure mode, a DMZ, Smart Queues or
 speed limits that hardware offloading skips, and a clock that is never set.
-Each finding says why it matters; most have a button that fixes it (through
-the usual review, see [How changes work](#4-how-changes-work)). **Ignore**
+It also looks for a router service (sign-in pages, ssh, DNS) opened to the
+internet by a rule meant for every network, or by a port forward that ends on
+the router itself. Each finding says why it matters; most have a button that
+fixes it (through the usual review, see [How changes work](#4-how-changes-work)).
+On an access point, a guest network that goes out through your LAN cannot be
+blocked from it without losing the internet: Health Check says so and points
+to a traffic rule instead. **Ignore**
 hides a finding in this browser. The dashboard shows a line when something
 needs a look.
 
@@ -753,6 +794,31 @@ If `df /overlay` shows at least 300 KB free, type
 `opkg install --force-space netui.ipk` instead. To look for a new version, your
 browser (not the router) asks GitHub once a day; switch that off under **Check
 for updates automatically**, and use **Check Now** instead.
+
+**Updating your access points.** Each access point runs a small helper,
+netui-agent, that should be as new as netui on the main router. After you
+update netui, the **Devices** page tells you which access points run an older
+one. Click **Update netui-agent**: the main router signs in to each of them
+and installs the newest one, in about a minute, and their WiFi stays on. An
+access point you only monitor is not yours to change from here: update
+netui-agent on it the way you installed it.
+
+Do this before you update the main router's firmware. Newer OpenWrt releases
+no longer accept the certificate an older netui-agent (before 0.7.0) makes,
+and the main router then loses its connection to that access point; the
+firmware update reminds you. If it happened anyway, **Update netui-agent**
+still works: it does not need that connection.
+
+The main router signs in to an access point with an SSH key of its own, which
+the access point keeps among the keys allowed to sign in as root (one line,
+marked `netui-gateway`). So updating also works if you turned off signing in
+with a password on the access point. An access point's page says whether it
+has the key, under **Settings**. One with a current netui-agent gets it by
+itself; an older one gets it the first time you update it. Only if you turned
+password sign-in off on an access point that still runs an older netui-agent
+(before 0.7.3) do you have to help once: **Show Key** on its page gives you
+the line to add there (in LuCI under **System → Administration → SSH-Keys**).
+Forgetting an access point takes the key out again.
 
 **Backups.** **Settings → System → Backup → Download** saves every setting in
 one file. Do this before big changes, and keep the file somewhere safe: it

@@ -14,7 +14,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=netui
 # CI passes the release tag without its "v" (scripts/build-package.sh).
-NETUI_VERSION ?= 0.6.1
+NETUI_VERSION ?= 0.7.4
 PKG_VERSION:=$(NETUI_VERSION)
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
@@ -70,7 +70,7 @@ define Package/netui/install
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode
 	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-devices ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-speedtest ./files/usr/share/rpcd/ucode/netui-ssh ./files/usr/share/rpcd/ucode/netui-services ./files/usr/share/rpcd/ucode/netui-users ./files/usr/share/rpcd/ucode/netui-packages ./files/usr/share/rpcd/ucode/netui-tailscale ./files/usr/share/rpcd/ucode/netui-history ./files/usr/share/rpcd/ucode/netui-config ./files/usr/share/rpcd/ucode/netui-traffic $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DIR) $(1)/usr/share/netui
-	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh ./files/usr/share/netui/repeater.sh $(1)/usr/share/netui/
+	$(INSTALL_DATA) ./files/usr/share/netui/limits.sh ./files/usr/share/netui/repeater.sh ./files/usr/share/netui/update-agent.sh $(1)/usr/share/netui/
 	$(INSTALL_DIR) $(1)/usr/share/ucode/netui
 	$(INSTALL_DATA) ./files/usr/share/ucode/netui/crypt.uc ./files/usr/share/ucode/netui/conntrack.uc ./files/usr/share/ucode/netui/bridge.uc ./files/usr/share/ucode/netui/tailscale.uc $(1)/usr/share/ucode/netui/
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
@@ -162,7 +162,7 @@ define Package/netui-agent/install
 	$(INSTALL_DATA) ./agent/files/usr/share/rpcd/acl.d/netui-agent.json $(1)/usr/share/rpcd/acl.d/
 	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/libexec/netui-agent
 	$(INSTALL_BIN) ./agent/files/usr/sbin/netui-agent $(1)/usr/sbin/
-	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point ./agent/files/usr/libexec/netui-agent/restore ./agent/files/usr/libexec/netui-agent/monitor $(1)/usr/libexec/netui-agent/
+	$(INSTALL_BIN) ./agent/files/usr/libexec/netui-agent/access-point ./agent/files/usr/libexec/netui-agent/restore ./agent/files/usr/libexec/netui-agent/monitor ./agent/files/usr/libexec/netui-agent/gateway-key $(1)/usr/libexec/netui-agent/
 	# Same firmware plugin as the gateway's; the gateway relays to it.
 	$(INSTALL_DATA) ./files/usr/share/rpcd/ucode/netui-firmware ./files/usr/share/rpcd/ucode/netui-packages $(1)/usr/share/rpcd/ucode/
 	# Password hashes made in ucode and the bridge table (shared with the gateway package).
@@ -177,6 +177,9 @@ define Package/netui-agent/postinst
 #!/bin/sh
 if [ -z "$${IPKG_INSTROOT}" ]; then
 	/etc/init.d/rpcd restart
+	# The copy of restore.sh kept with the settings from before adoption: this
+	# version's, which also takes the gateway's SSH key out.
+	[ -f /etc/netui-agent/before/restore.sh ] && cp /usr/libexec/netui-agent/restore /etc/netui-agent/before/restore.sh
 	[ -f /etc/netui-agent/adopted.json ] || echo "netui-agent: run 'netui-agent prepare', then adopt this router from the gateway's Devices page"
 fi
 exit 0
@@ -192,6 +195,25 @@ define Package/netui-agent/postrm
 # opkg runs the old package's postrm when it upgrades: nothing is removed.
 [ "$$1" = upgrade ] && exit 0
 /etc/init.d/rpcd restart
+# The gateway's SSH key among root's authorized keys (the gateway signed in
+# with it to update this package): it goes with the package.
+keys=/etc/dropbear/authorized_keys
+mark='^ssh-ed25519 [A-Za-z0-9+/]+=* netui-gateway[[:space:]]*$$'
+if [ -f "$$keys" ] && grep -q -E "$$mark" "$$keys"; then
+	left=$$(grep -c -v -E "$$mark" "$$keys")
+	grep -v -E "$$mark" "$$keys" >"$$keys.netui"
+	if [ -z "$$left" ] || [ "$$(wc -l <"$$keys.netui")" != "$$left" ]; then
+		# Not read or not written out whole (a full disk): the file stays as it is.
+		rm -f "$$keys.netui"
+	elif [ -L "$$keys" ]; then
+		cat "$$keys.netui" >"$$keys"
+		rm -f "$$keys.netui"
+	elif [ "$$left" -eq 0 ]; then
+		rm -f "$$keys.netui" "$$keys"
+	else
+		chmod 600 "$$keys.netui" && mv -f "$$keys.netui" "$$keys"
+	fi
+fi
 if [ -f /etc/netui-agent/monitor/undo.sh ]; then
 	echo "netui-agent: a netui gateway monitored this router (monitoring changed none of its settings)."
 	echo "  To remove the gateway's login (and its web certificate, if it made one):"
