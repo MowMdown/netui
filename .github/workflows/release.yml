@@ -1,7 +1,9 @@
 name: Release
 
-# Push a tag like v0.7.4 to build the OpenWrt packages and publish a release:
-#   git tag v0.7.4 && git push origin v0.7.4
+# Push a tag on flintstone, like v0.7.4 or v0.7.4.1, to build the OpenWrt
+# packages and publish them as the latest release:
+#   git tag v0.7.4.1 flintstone && git push origin v0.7.4.1
+# A tag on any other commit fails, upstream's own tags included.
 # Run it by hand (Actions tab, or `gh workflow run release.yml`) for a dry run:
 # the packages are built as workflow artifacts and nothing is published.
 
@@ -24,6 +26,14 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # every branch, for the check below
+      - name: The tag is on flintstone
+        if: github.ref_type == 'tag'
+        run: |
+          # First parents only: merges bring upstream's tagged commits in too.
+          git rev-list --first-parent origin/flintstone | grep -x "$(git rev-parse HEAD)" \
+            || { echo "$GITHUB_REF_NAME is not on flintstone: nothing is built" >&2; exit 1; }
       - name: Version from tag
         id: version
         env:
@@ -124,7 +134,7 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" packages/* --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$GITHUB_REF_NAME" packages/* \
-              --repo "$GITHUB_REPOSITORY" --title "netui $VERSION" --notes-file notes.md
+              --repo "$GITHUB_REPOSITORY" --title "netui $VERSION" --notes-file notes.md --latest
           fi
       # Routers download from the project site (github.com links hang in
       # OpenWrt's wget), so republish it with the new packages.
